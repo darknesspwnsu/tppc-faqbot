@@ -33,6 +33,8 @@ import {
 import { ForumClient } from "./forum_client.js";
 import { getSavedId, getUserText, setUserText, deleteUserText } from "../db.js";
 import { sendDm } from "../shared/dm.js";
+import { fetchWithTimeout } from "../shared/forum_scrape.js";
+import { logger } from "../shared/logger.js";
 
 const K_VERIFIED = "fuser"; // <= 8 chars (db schema)
 const K_PENDING = "fpending";
@@ -158,22 +160,13 @@ function getCooldownMsFromCfg(guildCfg) {
 }
 
 async function fetchForumPage(url, timeoutMs = 15_000) {
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; SpectreonBot/1.0; +https://forums.tppc.info/)",
-      },
-      signal: controller.signal,
+    return await fetchWithTimeout(url, { timeoutMs, metricsKey: "forum_verification_lookup" });
+  } catch (err) {
+    logger[err.expected ? "warn" : "error"]("verifyme.forum_lookup.fetch_failed", {
+      error: logger.serializeError(err),
     });
-    if (!res.ok) return null;
-    return await res.text();
-  } catch {
     return null;
-  } finally {
-    clearTimeout(t);
   }
 }
 
@@ -262,7 +255,6 @@ async function dmIdSuggestion({ guildId, member, forumUsername, baseUrl }) {
     "✅ You have successfully been verified on the TPPC Discord.\n";
 
   if (error) {
-    console.error(`[verifyme] forum ID lookup failed for "${forumUsername}": ${error}`);
     content +=
       "To link your TPPC Trainer ID, use `!id <id>` in the #botspam channel on the TPPC server.";
   } else if (ids.length) {

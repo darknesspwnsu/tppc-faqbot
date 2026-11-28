@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../../shared/metrics.js", () => ({ metrics: { incrementExternalFetch: vi.fn() } }));
+vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), error: vi.fn(), serializeError: (err) => ({ code: err.code, host: err.host, status: err.status, expected: err.expected }) } }));
 
 import { ForumClient } from "../../verification/forum_client.js";
+import { metrics } from "../../shared/metrics.js";
+import { logger } from "../../shared/logger.js";
 
 function makeResponse({ status = 200, body = "", cookies = [] } = {}) {
   return {
@@ -20,6 +24,32 @@ describe("ForumClient", () => {
 
   it("throws when credentials are missing", () => {
     expect(() => new ForumClient({ username: "", password: "" })).toThrow(/missing credentials/i);
+  });
+
+  it("stops before submitting credentials when the login page is challenged", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("challenge body", {
+      status: 403, headers: { "cf-mitigated": "challenge" },
+    }));
+    global.fetch = fetchMock;
+    const client = new ForumClient({ username: "bot", password: "secret-password" });
+    const result = await client.sendVerificationPm({ forumUsername: "User", token: "secret-token" });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("Cloudflare challenge") });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(metrics.incrementExternalFetch).toHaveBeenCalledExactlyOnceWith("forum_verification", "error", {
+      error_code: "CLOUDFLARE_CHALLENGE", host: "forums.tppc.info", http_status: 403,
+    });
+    expect(logger.warn).toHaveBeenCalledWith("forum.verification.fetch_failed", expect.objectContaining({
+      error: expect.objectContaining({ code: "CLOUDFLARE_CHALLENGE", expected: true }),
+    }));
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/secret-password|secret-token|challenge body/);
+  });
+
+  it("rejects a challenge page served with HTTP 200 instead of assuming login succeeded", async () => {
+    global.fetch = vi.fn().mockResolvedValue(new Response('<script>window._cf_chl_opt = {};</script>'));
+    const client = new ForumClient({ username: "bot", password: "pass" });
+    await expect(client.login()).rejects.toMatchObject({ code: "CLOUDFLARE_CHALLENGE", status: 200 });
+    expect(client.loggedIn).toBe(false);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("sends verification PM on success", async () => {
@@ -133,6 +163,6 @@ describe("ForumClient", () => {
     });
 
     expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/network down/i);
+    expect(res.error).toMatch(/network request failed/i);
   });
 });

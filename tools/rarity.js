@@ -461,9 +461,11 @@ async function refresh() {
     rarityNorm = idx.norm;
     console.log(`[RARITY] Loaded ${Object.keys(rarity).length} entries`);
     void metrics.increment("rarity.refresh", { kind: "main", status: "ok" });
+    return { ok: true, meta };
   } catch (e) {
     console.warn("[RARITY] Refresh failed:", e?.message ?? e);
     void metrics.increment("rarity.refresh", { kind: "main", status: "error" });
+    return { ok: false, error: e };
   }
 }
 
@@ -651,9 +653,9 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
   const retryMs = normalizeRefreshIntervalMs();
   const windowMs = normalizeRefreshWindowMs();
 
-  const scheduleNextWindow = () => {
+  const scheduleNextWindow = ({ resumeActiveWindow = false } = {}) => {
     const state = getRefreshWindowState(DAILY_REFRESH_ET, REFRESH_WINDOW_MINUTES, new Date());
-    if (state.kind === "active") {
+    if (resumeActiveWindow && state.kind === "active") {
       console.log(
         `[${label}] Active ET refresh window detected for ${DAILY_REFRESH_ET}; starting bounded retries now`
       );
@@ -661,7 +663,9 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
       return;
     }
 
-    let delay = state.start.getTime() - Date.now();
+    // Completing a window must advance to the next daily target, even if the
+    // current window has time left. Re-entering it here creates a tight loop.
+    let delay = nextRunInEastern(DAILY_REFRESH_ET).getTime() - Date.now();
     if (!Number.isFinite(delay) || delay < 0) delay = 60_000;
     console.log(
       `[${label}] Next daily refresh window scheduled for ET ${DAILY_REFRESH_ET} (in ${Math.round(delay / 1000)}s)`
@@ -687,10 +691,11 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
 
     const attempt = async () => {
       attempts += 1;
+      let failureReason = "fetch_failed";
       try {
         const result = await refreshFn();
         const currentMeta = result?.meta ?? meta;
-        if (isMetaFreshForToday(currentMeta)) {
+        if (result?.ok === true && isMetaFreshForToday(currentMeta)) {
           console.log(
             `[${label}] Fresh rarity confirmed after ${attempts} attempt(s): ${describeMeta(currentMeta)}`
           );
@@ -699,9 +704,16 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
           return;
         }
 
-        console.log(
-          `[${label}] Rarity still stale after attempt ${attempts}; latest payload is ${describeMeta(currentMeta)}`
-        );
+        if (result?.ok === true) {
+          failureReason = "stale_data";
+          console.log(
+            `[${label}] Rarity still stale after attempt ${attempts}; latest payload is ${describeMeta(currentMeta)}`
+          );
+        } else {
+          logger.error("rarity.refresh.attempt_failed", {
+            label, attempts, error: logger.serializeError(result?.error),
+          });
+        }
       } catch (err) {
         logger.error("rarity.refresh.error", { error: logger.serializeError(err) });
         console.error(`[${label}] Refresh attempt failed:`, err);
@@ -709,10 +721,10 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
 
       const remainingMs = windowEndMs - Date.now();
       if (remainingMs <= retryMs) {
-        console.warn(
-          `[${label}] Refresh window closed without seeing fresh rarity data for today`
-        );
-        void metrics.incrementSchedulerRun(label, "error");
+        logger[failureReason === "stale_data" ? "warn" : "error"]("rarity.refresh.window_exhausted", {
+          label, attempts, reason: failureReason, latestPayload: describeMeta(meta),
+        });
+        void metrics.incrementSchedulerRun(label, "error", { reason: failureReason });
         scheduleNextWindow();
         return;
       }
@@ -726,7 +738,7 @@ function scheduleDailyRefresh(refreshFn, label = "RARITY") {
     await attempt();
   };
 
-  scheduleNextWindow();
+  scheduleNextWindow({ resumeActiveWindow: true });
 }
 
 function buildRarityRetryCustomId(command, name, extraArgs = "", userId) {
@@ -1252,6 +1264,7 @@ export const __testables = {
   getRefreshWindowState,
   normalizeRaritySourceUrl,
   nextRunInEastern,
+  scheduleDailyRefresh,
   getZonedDateParts,
   getTimeZoneOffset,
   zonedTimeToUtc,

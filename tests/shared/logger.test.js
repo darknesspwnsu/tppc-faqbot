@@ -14,6 +14,8 @@ describe("shared/logger.js", () => {
 
   it("defaults to error level and text format", async () => {
     process.env = { ...originalEnv };
+    delete process.env.LOG_LEVEL;
+    delete process.env.LOG_FORMAT;
     const { logger } = await import("../../shared/logger.js");
 
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -66,5 +68,20 @@ describe("shared/logger.js", () => {
     const out = logger.serializeError(err);
     expect(out.message).toBe("boom");
     expect(out.name).toBe("Error");
+  });
+
+  it("retains structured failure diagnostics and bounded causes, excluding request data", async () => {
+    const { logger } = await import("../../shared/logger.js");
+    const cause = Object.assign(new Error("socket failed"), { code: "ECONNRESET", request: { cookie: "secret" } });
+    const err = Object.assign(new Error("upstream failed", { cause }), {
+      code: "NETWORK_ERROR", host: "forums.tppc.info", status: 403, expected: false,
+      response: { body: "secret body" },
+    });
+    cause.cause = err;
+    const out = logger.serializeError(err);
+    expect(out).toMatchObject({ code: "NETWORK_ERROR", status: 403, host: "forums.tppc.info", expected: false });
+    expect(out.cause).toMatchObject({ code: "ECONNRESET" });
+    expect(JSON.stringify(out)).not.toContain("secret");
+    expect(out.cause.cause.message).toBe("[circular error cause]");
   });
 });

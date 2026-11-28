@@ -226,6 +226,19 @@ If DB is unavailable, some features safely degrade (e.g. promos fall back to mem
 
 ## 📦 Deployment (Production)
 
+Dashboard metrics snapshots publish every six hours at 00:00, 06:00, 12:00 and
+18:00 UTC. Metrics are still recorded in hourly buckets with a rolling 90-day
+history. Admins can run `!exportmetrics` for an on-demand snapshot.
+
+Forum fetch logs and metrics distinguish confirmed Cloudflare challenges
+(`CLOUDFLARE_CHALLENGE`) from HTTP errors, timeouts and network failures, with the
+host and HTTP status where available. Set `LOG_LEVEL=warn` to include expected
+challenge warnings; unexpected forum fetch failures are logged at error level.
+Historical counters cannot be reclassified. Rarity refresh window failures carry
+`reason=stale_data` or `reason=fetch_failed` to distinguish an old upstream list
+from a failed request. Wiki lookups use the local title index and do not fetch
+the Cloudflare-protected wiki.
+
 ```bash
 git clone <repo>
 cd <repo>

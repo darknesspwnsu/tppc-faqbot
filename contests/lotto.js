@@ -297,7 +297,7 @@ async function refreshThreadCombos(state, { force = false } = {}) {
 
       return { ok: true, reason: "ok" };
     } catch (err) {
-      logger.warn("lotto.refresh.failed", { error: logger.serializeError(err) });
+      logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("lotto.refresh.failed", { error: logger.serializeError(err) });
       return { ok: false, reason: "fetch_failed" };
     } finally {
       state.inFlight = null;
@@ -362,7 +362,7 @@ async function scrapeInvalidEntries(state) {
 
     return { ok: true, invalid };
   } catch (err) {
-    logger.warn("lotto.invalid.scrape_failed", { error: logger.serializeError(err) });
+    logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("lotto.invalid.scrape_failed", { error: logger.serializeError(err) });
     return { ok: false, reason: "fetch_failed" };
   }
 }

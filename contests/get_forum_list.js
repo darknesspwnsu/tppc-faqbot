@@ -30,6 +30,7 @@ import {
   htmlToText,
 } from "../shared/forum_scrape.js";
 import { dmChunked } from "./helpers.js";
+import { logger } from "../shared/logger.js";
 
 const FETCH_TIMEOUT_MS = 30_000;
 const PAGE_DELAY_MS = 500;
@@ -264,8 +265,10 @@ export function registerForumList(register) {
             phrase: phrase || null,
           });
         } catch (e) {
-          console.warn("[getforumlist] scrape failed:", e);
-          await interaction.editReply("❌ Failed to scrape that thread (network/HTML issue). Try again later.");
+          logger[e?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("getforumlist.scrape_failed", { error: logger.serializeError(e) });
+          await interaction.editReply(e?.code === "CLOUDFLARE_CHALLENGE"
+            ? "❌ The forums returned a Cloudflare challenge. Try again later."
+            : "❌ Failed to scrape that thread (network/HTML issue). Try again later.");
           return;
         }
 

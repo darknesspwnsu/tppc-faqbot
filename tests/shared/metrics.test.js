@@ -53,4 +53,28 @@ describe("metrics", () => {
     expect(params[3]).toBe(JSON.stringify({ method: "GET" }));
     expect(params[4]).toBe(1);
   });
+
+  it("adds only the supported request failure tags to external fetch counters", async () => {
+    const execute = vi.fn().mockResolvedValue([]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    await metrics.incrementExternalFetch("forumlist", "error", {
+      error_code: "CLOUDFLARE_CHALLENGE", host: "forums.tppc.info", http_status: 403,
+      url: "https://forums.tppc.info/?token=secret", body: "secret body",
+    });
+    expect(JSON.parse(execute.mock.calls[0][1][3])).toEqual({
+      source: "forumlist", status: "error", error_code: "CLOUDFLARE_CHALLENGE",
+      host: "forums.tppc.info", http_status: "403",
+    });
+  });
+
+  it("records the scheduler failure reason without retaining request details", async () => {
+    const execute = vi.fn().mockResolvedValue([]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    await metrics.incrementSchedulerRun("RARITY", "error", {
+      reason: "stale_data", url: "https://example.test/?token=secret", body: "secret body",
+    });
+    expect(JSON.parse(execute.mock.calls[0][1][3])).toEqual({
+      name: "RARITY", status: "error", reason: "stale_data",
+    });
+  });
 });

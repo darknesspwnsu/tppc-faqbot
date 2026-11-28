@@ -76,12 +76,15 @@ async function increment(metric, tags = {}, count = 1) {
   }
 }
 
-function incrementExternalFetch(source, status) {
-  return increment("external.fetch", { source, status });
+function incrementExternalFetch(source, status, diagnostics = {}) {
+  // Keep diagnostics bounded: no request paths, usernames, headers or bodies.
+  const { error_code, host, http_status } = diagnostics;
+  return increment("external.fetch", { source, status, error_code, host, http_status });
 }
 
-function incrementSchedulerRun(name, status) {
-  return increment("scheduler.run", { name, status });
+function incrementSchedulerRun(name, status, diagnostics = {}) {
+  const { reason } = diagnostics;
+  return increment("scheduler.run", { name, status, reason });
 }
 
 async function cleanupOldCounters() {

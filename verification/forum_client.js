@@ -16,6 +16,9 @@
 // - We try multiple ways to read Set-Cookie for compatibility with different fetch impls.
 
 import crypto from "crypto";
+import { logger } from "../shared/logger.js";
+import { metrics } from "../shared/metrics.js";
+import { externalFetchErrorTags, responseError, withFetchContext } from "../shared/external_fetch_error.js";
 
 function dbg(...args) {
   if (String(process.env.FORUM_DEBUG || "").trim()) console.log("[FORUM]", ...args);
@@ -120,7 +123,7 @@ export class ForumClient {
       const [name, value] = pair;
       this.cookies.set(name, value);
     }
-    if (setCookies.length) dbg("cookies updated:", setCookies.map((s) => s.split(";")[0]));
+    if (setCookies.length) dbg("cookie names updated:", setCookies.map((s) => s.split("=", 1)[0]));
   }
 
   async _fetch(pathOrUrl, { method = "GET", headers = {}, body = null } = {}) {
@@ -130,6 +133,7 @@ export class ForumClient {
 
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), this.timeoutMs);
+    let status;
 
     try {
       const cookie = this._cookieHeader();
@@ -145,9 +149,27 @@ export class ForumClient {
         redirect: "manual", // we want 302s sometimes
         signal: controller.signal,
       });
+      status = res.status;
 
+      const headerError = responseError(res, { url, allowRedirects: true });
+      if (headerError?.code === "CLOUDFLARE_CHALLENGE") {
+        try { await res.body?.cancel?.(); } catch {}
+        throw headerError;
+      }
+      const html = await res.text();
+      const failure = responseError(res, { url, body: html, allowRedirects: true });
+      if (failure) throw failure;
       this._updateCookies(res);
-      return res;
+      void metrics.incrementExternalFetch("forum_verification", "ok");
+      return { status: res.status, html };
+    } catch (err) {
+      const failure = withFetchContext(err, { url, status, timedOut: controller.signal.aborted });
+      void metrics.incrementExternalFetch("forum_verification", "error", externalFetchErrorTags(failure));
+      logger[failure.expected ? "warn" : "error"]("forum.verification.fetch_failed", {
+        method,
+        error: logger.serializeError(failure),
+      });
+      throw failure;
     } finally {
       clearTimeout(t);
     }
@@ -160,7 +182,7 @@ export class ForumClient {
 
     // 1) GET login page to pick up cookies + token
     const loginPage = await this._fetch("/login.php", { method: "GET" });
-    const loginHtml = await loginPage.text();
+    const loginHtml = loginPage.html;
     const securitytoken = parseSecurityToken(loginHtml) || "guest";
 
     // 2) POST login
@@ -194,10 +216,7 @@ export class ForumClient {
     }
 
     // Heuristic: if response body contains "You have entered an invalid username or password"
-    let bodyText = "";
-    try {
-      bodyText = await res.text();
-    } catch {}
+    const bodyText = res.html;
     if (bodyText && /invalid username|invalid password|log in again/i.test(bodyText)) {
       this.loggedIn = false;
       throw new Error("Forum login rejected (invalid username/password).");
@@ -216,14 +235,14 @@ export class ForumClient {
     try {
       await this.login();
     } catch (err) {
-      return { ok: false, error: err?.message || "Forum login failed." };
+      return { ok: false, error: `Forum login failed: ${err?.message || "request failed"}` };
     }
 
     let securitytoken = null;
     try {
       // GET new PM page
       const newPm = await this._fetch("/private.php?do=newpm", { method: "GET" });
-      const html = await newPm.text();
+      const html = newPm.html;
       securitytoken = parseSecurityToken(html);
     } catch (err) {
       return { ok: false, error: err?.message || "Forum PM fetch failed." };
@@ -265,7 +284,7 @@ export class ForumClient {
 
     if (res.status === 302) return { ok: true };
 
-    const text = await res.text().catch(() => "");
+    const text = res.html;
     if (res.status === 200 && isUserNotFound(text)) {
       return { ok: false, error: "The username could not be found." };
     }

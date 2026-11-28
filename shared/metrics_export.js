@@ -13,6 +13,7 @@ const DEFAULT_WINDOW_DAYS = 90;
 const DEFAULT_BRANCH = "gh-pages";
 const DEFAULT_EXPORT_DIR = ".metrics_export";
 const DEFAULT_EXPORT_PATH = "data/generated/metrics_export.json";
+const EXPORT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 let exportSchedulerBooted = false;
 let warnedMissingConfig = false;
@@ -417,23 +418,22 @@ export async function exportMetricsSnapshot({ reason = "scheduled" } = {}) {
   return exportInFlight;
 }
 
-function msUntilNextHour(nowMs = Date.now()) {
-  const d = new Date(nowMs);
-  d.setUTCMinutes(0, 0, 0);
-  const next = d.getTime() + 60 * 60 * 1000;
-  return Math.max(0, next - nowMs);
+function msUntilNextExport(nowMs = Date.now()) {
+  // Publish at 00:00, 06:00, 12:00 and 18:00 UTC, including after restarts.
+  const next = (Math.floor(nowMs / EXPORT_INTERVAL_MS) + 1) * EXPORT_INTERVAL_MS;
+  return next - nowMs;
 }
 
 export function scheduleMetricsExport() {
   if (exportSchedulerBooted) return;
   exportSchedulerBooted = true;
 
-  const delay = msUntilNextHour();
+  const delay = msUntilNextExport();
   setTimeout(() => {
     void exportMetricsSnapshot({ reason: "scheduled" });
     const timer = setInterval(() => {
       void exportMetricsSnapshot({ reason: "scheduled" });
-    }, 60 * 60 * 1000);
+    }, EXPORT_INTERVAL_MS);
     if (typeof timer.unref === "function") timer.unref();
   }, delay);
 }
@@ -444,5 +444,5 @@ export const __testables = {
   parseTags,
   isErrorMetric,
   isUsableGitRepo,
-  msUntilNextHour,
+  msUntilNextExport,
 };

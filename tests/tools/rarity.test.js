@@ -119,8 +119,20 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...originalEnv };
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+async function loadRarityScheduler(now) {
+  global.setTimeout.mockRestore();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date(now));
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { __testables } = await loadRarityModule();
+  const { metrics } = await import("../../shared/metrics.js");
+  return { scheduleDailyRefresh: __testables.scheduleDailyRefresh, metrics };
+}
 
 describe("rarity.js", () => {
   it("registerRarity serves entries and suggestions", async () => {
@@ -649,5 +661,73 @@ describe("rarity.js", () => {
     expect(
       __testables.isMetaFreshForToday({ lastUpdatedText: "03-20-2026 06:34 EDT" })
     ).toBe(false);
+  });
+
+  it("resumes an active window once and waits until tomorrow after fresh data", async () => {
+    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:30:00Z");
+    // A second immediate fetch stays pending so a regression cannot spin forever.
+    const refresh = vi.fn(() => new Promise(() => {})).mockResolvedValueOnce({
+      ok: true,
+      meta: { lastUpdatedText: "01-01-2026 06:30 EST" },
+    });
+
+    scheduleDailyRefresh(refresh);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "ok");
+
+    await vi.advanceTimersByTimeAsync(23 * 60 * 60_000 + 39 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds stale retries and records one failure before waiting for the next day", async () => {
+    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:00:00Z");
+    const stale = { ok: true, meta: { lastUpdatedText: "12-31-2025 06:30 EST" } };
+    const refresh = vi.fn(() => new Promise(() => {}));
+    for (let attempt = 0; attempt < 12; attempt += 1) refresh.mockResolvedValueOnce(stale);
+
+    scheduleDailyRefresh(refresh);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(101 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(12);
+    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "error", {
+      reason: "stale_data",
+    });
+
+    await vi.advanceTimersByTimeAsync(22 * 60 * 60_000 + 9 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(12);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(refresh).toHaveBeenCalledTimes(13);
+  });
+
+  it("does not count a failed fetch as success when today's cached metadata remains", async () => {
+    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:30:00Z");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = {
+      ok: false,
+      meta: { lastUpdatedText: "01-01-2026 06:30 EST" },
+    };
+    const refresh = vi.fn(() => new Promise(() => {}));
+    for (let attempt = 0; attempt < 10; attempt += 1) refresh.mockResolvedValueOnce(failed);
+
+    scheduleDailyRefresh(refresh);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(metrics.incrementSchedulerRun).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(metrics.incrementSchedulerRun).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(80 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(10);
+    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "error", {
+      reason: "fetch_failed",
+    });
   });
 });

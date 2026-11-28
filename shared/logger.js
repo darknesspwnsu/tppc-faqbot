@@ -26,13 +26,23 @@ function shouldLog(level) {
   return LEVELS[level] <= LEVELS[current];
 }
 
-function serializeError(err) {
+function serializeError(err, depth = 0, seen = new Set()) {
   if (!err) return null;
-  return {
+  if (typeof err !== "object") return { message: String(err) };
+  if (seen.has(err)) return { message: "[circular error cause]" };
+  seen.add(err);
+  const out = {
     name: err.name,
     message: err.message,
     stack: err.stack,
   };
+  // Deliberate allowlist: do not serialize requests, responses, headers, cookies
+  // or arbitrary error properties that could contain credentials or page HTML.
+  for (const key of ["code", "status", "host", "expected"]) {
+    if (["string", "number", "boolean"].includes(typeof err[key])) out[key] = err[key];
+  }
+  if (err.cause && depth < 3) out.cause = serializeError(err.cause, depth + 1, seen);
+  return out;
 }
 
 function formatLine({ level, message, fields }) {

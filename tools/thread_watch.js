@@ -458,7 +458,7 @@ async function handleSubCommand({ message, tokens }) {
   try {
     threadMeta = await fetchThreadMeta(parsed.threadUrl);
   } catch (err) {
-    logger.warn("threadwatch.thread_fetch_failed", { error: logger.serializeError(err) });
+    logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("threadwatch.thread_fetch_failed", { error: logger.serializeError(err) });
     await message.reply("❌ Unable to fetch that forum thread right now. Try again later.");
     return;
   }
@@ -488,7 +488,7 @@ async function handleSubCommand({ message, tokens }) {
         return;
       }
     } catch (err) {
-      logger.warn("threadwatch.user_lookup_failed", { error: logger.serializeError(err) });
+      logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("threadwatch.user_lookup_failed", { error: logger.serializeError(err) });
       await message.reply("❌ Could not verify that forum user right now. Try again later.");
       return;
     }
@@ -751,7 +751,7 @@ async function pollSubscriptions() {
       try {
         postsResult = await fetchPostsSince(entry.threadUrl, minPostId);
       } catch (err) {
-        logger.warn("threadwatch.poll.fetch_failed", { threadId, error: logger.serializeError(err) });
+        logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("threadwatch.poll.fetch_failed", { threadId, error: logger.serializeError(err) });
         continue;
       }
 

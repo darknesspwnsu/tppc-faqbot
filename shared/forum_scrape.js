@@ -3,6 +3,7 @@
 // Shared utilities for scraping TPPC forum thread pages.
 
 import { metrics } from "./metrics.js";
+import { externalFetchErrorTags, responseError, withFetchContext } from "./external_fetch_error.js";
 
 const DEFAULT_USER_AGENT =
   "Mozilla/5.0 (compatible; SpectreonBot/1.0; +https://forums.tppc.info/)";
@@ -20,6 +21,7 @@ export async function fetchWithTimeout(url, { timeoutMs = DEFAULT_TIMEOUT_MS, me
 
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), timeoutMs);
+  let status;
 
   try {
     const res = await fetch(url, {
@@ -29,12 +31,23 @@ export async function fetchWithTimeout(url, { timeoutMs = DEFAULT_TIMEOUT_MS, me
         "User-Agent": DEFAULT_USER_AGENT,
       },
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    status = res.status;
+    // Check headers before reading the body so a challenge is identified even if
+    // its response stream fails. Check HTML too for older challenge templates.
+    const headerError = responseError(res, { url });
+    if (headerError?.code === "CLOUDFLARE_CHALLENGE") {
+      try { await res.body?.cancel?.(); } catch {}
+      throw headerError;
+    }
+    const html = await res.text();
+    const failure = responseError(res, { url, body: html });
+    if (failure) throw failure;
     if (metricsKey) void metrics.incrementExternalFetch(metricsKey, "ok");
-    return await res.text();
+    return html;
   } catch (err) {
-    if (metricsKey) void metrics.incrementExternalFetch(metricsKey, "error");
-    throw err;
+    const failure = withFetchContext(err, { url, status, timedOut: controller.signal.aborted });
+    if (metricsKey) void metrics.incrementExternalFetch(metricsKey, "error", externalFetchErrorTags(failure));
+    throw failure;
   } finally {
     clearTimeout(t);
   }

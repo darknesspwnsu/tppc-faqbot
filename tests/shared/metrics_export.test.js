@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { __testables } from "../../shared/metrics_export.js";
 
 const execFileAsync = promisify(execFile);
-const { buildMetricsSnapshot, msUntilNextHour, isUsableGitRepo } = __testables;
+const { buildMetricsSnapshot, msUntilNextExport, isUsableGitRepo } = __testables;
 
 describe("metrics export snapshot", () => {
   it("builds overview and timeseries from rows", () => {
@@ -43,10 +43,17 @@ describe("metrics export snapshot", () => {
     expect(snapshot.timeseries["command.invoked"][0].count).toBe(5);
   });
 
-  it("computes ms until next hour", () => {
+  it("waits for the next six-hour UTC export boundary", () => {
     const now = Date.parse("2026-01-04T10:30:15Z");
-    const ms = msUntilNextHour(now);
-    expect(ms).toBe(29 * 60 * 1000 + 45 * 1000);
+    expect(msUntilNextExport(now)).toBe(89 * 60 * 1000 + 45 * 1000);
+  });
+
+  it("waits a full interval when starting exactly on an export boundary", () => {
+    expect(msUntilNextExport(Date.parse("2026-01-04T12:00:00Z"))).toBe(6 * 60 * 60 * 1000);
+  });
+
+  it("advances to midnight UTC across the date boundary", () => {
+    expect(msUntilNextExport(Date.parse("2026-01-04T23:59:59.999Z"))).toBe(1);
   });
 
   it("detects corrupted git repos as unusable", async () => {
