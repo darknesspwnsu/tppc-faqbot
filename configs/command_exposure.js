@@ -49,6 +49,7 @@ export const SLASH_EXPOSURE_BY_GUILD = {
   // },
   "329934860388925442": {
     giveaway: "off",
+    claim: "off", // Temporarily disable /claim only; !claim remains enabled.
   },
 };
 
