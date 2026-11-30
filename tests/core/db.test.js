@@ -118,6 +118,27 @@ describe("db.js", () => {
     if (legacyColumns) expect(conversions[0][0]).toContain("CONVERT TO CHARACTER SET utf8mb4");
   });
 
+  it("seeds the shared NG row only when missing and clears it without deleting the row", async () => {
+    const execute = vi.fn(async () => [[]]);
+    const { initDb, getNgText, setNgText } = await loadDbModule({
+      env: { DB_HOST: "127.0.0.1", DB_USER: "bot", DB_NAME: "tppc" },
+      pool: { execute },
+    });
+    await initDb();
+    const [seedSql, seedParams] = execute.mock.calls.find(([sql]) => /INSERT INTO user_texts/.test(sql));
+    expect(seedSql).toMatch(/ON DUPLICATE KEY UPDATE kind = kind/i);
+    expect(seedParams[3]).toMatch(/Kangaskhan.*\n.*Stantler/);
+    const key = seedParams.slice(0, 3);
+    const recipe = "Slot 1\n\nSlot 2 💛";
+    await setNgText(recipe);
+    expect(execute).toHaveBeenLastCalledWith(expect.stringMatching(/UPDATE text = VALUES\(text\)/), [...key, recipe]);
+    execute.mockResolvedValueOnce([[{ text: recipe }]]);
+    expect(await getNgText()).toBe(recipe);
+    expect(execute).toHaveBeenLastCalledWith(expect.stringContaining("SELECT text FROM user_texts"), key);
+    await setNgText("");
+    expect(execute).toHaveBeenLastCalledWith(expect.stringMatching(/UPDATE text = VALUES\(text\)/), [...key, ""]);
+  });
+
   it("does not finish DB initialization if the Advent charset conversion fails", async () => {
     const execute = vi.fn(async (sql) => {
       if (sql.includes("TABLE_NAME = 'advent_claims'")) return [[{ total: 1 }]];

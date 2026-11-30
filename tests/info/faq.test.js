@@ -15,6 +15,11 @@ const authMocks = vi.hoisted(() => ({
 
 vi.mock("../../auth.js", () => authMocks);
 
+vi.mock("../../db.js", () => ({
+  getNgText: vi.fn(async () => "Pikachu\nEevee"),
+  setNgText: vi.fn(),
+}));
+
 const embeddingMocks = vi.hoisted(() => ({
   embedTexts: vi.fn(async (texts) =>
     (Array.isArray(texts) ? texts : [texts]).map((text) => {
@@ -238,7 +243,6 @@ describe("faq service", () => {
           { id: "proto_1", question: "Can I macro or automate clicking?", answer: "lorem ipsum" },
         ],
       }),
-      "data/ngs.json": JSON.stringify(["Pikachu", "Eevee"]),
       "data/glossary.json": JSON.stringify({ ul: "Unleveled" }),
       "data/wiki_titles.json": JSON.stringify(["Pokemon"]),
     });
@@ -265,7 +269,7 @@ describe("faq service", () => {
     expect(msg.reply).toHaveBeenCalledWith(expect.stringContaining("q1"));
 
     await ngHandler({ message: msg });
-    expect(msg.reply).toHaveBeenCalledWith(expect.stringContaining("Current NGs"));
+    expect(msg.reply).toHaveBeenCalledWith(expect.objectContaining({ content: "Pikachu\nEevee" }));
 
     await glossaryHandler({ message: msg, rest: "ul" });
     expect(msg.reply).toHaveBeenCalledWith(expect.stringContaining("Unleveled"));
@@ -276,7 +280,6 @@ describe("faq service", () => {
       "data/faq.json": JSON.stringify({
         entries: [{ id: "q1", q: "How do I play", a: "Do this." }],
       }),
-      "data/ngs.json": JSON.stringify(["Pikachu", "Eevee"]),
       "data/glossary.json": JSON.stringify({ ul: "Unleveled" }),
       "data/wiki_titles.json": JSON.stringify(["Origin Tower", "Trading", "Mega Stones"]),
     });
@@ -305,7 +308,6 @@ describe("faq service", () => {
           { id: "proto_2", question: "Can I gamble?", answer: "ipsum lorem" }
         ],
       }),
-      "data/ngs.json": JSON.stringify(["Pikachu", "Eevee"]),
       "data/glossary.json": JSON.stringify({ ul: "Unleveled" }),
       "data/wiki_titles.json": JSON.stringify(["Pokemon"]),
     });
@@ -325,7 +327,6 @@ describe("faq service", () => {
       "data/faq.json": JSON.stringify({
         entries: [{ id: "q1", q: "How do I play", a: "Do this." }],
       }),
-      "data/ngs.json": JSON.stringify(["Pikachu", "Eevee"]),
       "data/glossary.json": JSON.stringify({ ul: "Unleveled" }),
       "data/wiki_titles.json": JSON.stringify(["Pokemon"]),
     });

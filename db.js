@@ -6,6 +6,8 @@ import { SHOP_SCHEMA } from "./tools/shop_schema.js";
 
 let pool;
 
+const NG_TEXT_KEY = { guildId: "__global__", userId: "__guild__", kind: "ng" };
+
 /**
  * Get a singleton MySQL pool.
  * Uses env vars so it works the same locally + in production.
@@ -157,6 +159,20 @@ export async function initDb() {
   `,
     [],
     "init.user_texts_charset"
+  );
+
+  // Migrate the former NG list once. The empty row left by !ng clear is also
+  // an existing value and must survive restarts.
+  await execDb(
+    db,
+    `INSERT INTO user_texts (guild_id, user_id, kind, text)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE kind = kind`,
+    [NG_TEXT_KEY.guildId, NG_TEXT_KEY.userId, NG_TEXT_KEY.kind, [
+      "• Kangaskhan (Kangaskhan + Leftovers // Drampa + Upgrade // Pidgey + Silph Scope)",
+      "• Stantler (Stantler + Swap Token // Turtwig + Small Charm // Gible + Rough Pearl)",
+    ].join("\n")],
+    "init.ng_text"
   );
 
   await execDb(
@@ -1034,6 +1050,14 @@ export async function getUserText({ guildId, userId, kind }) {
     "getUserText"
   );
   return rows?.[0]?.text ?? null;
+}
+
+export function getNgText() {
+  return getUserText(NG_TEXT_KEY);
+}
+
+export function setNgText(text) {
+  return setUserText({ ...NG_TEXT_KEY, text });
 }
 
 export async function getUserTextRow({ guildId, userId, kind }) {

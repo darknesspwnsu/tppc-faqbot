@@ -123,8 +123,18 @@ Searches the TPPC wiki and posts matching links.
 - **No matches:** no response.
 
 ### `!ng` / `!ngs`
-Shows the current NG list.
-- **No NGs:** no response.
+Anyone can read the shared NG message. Admins and privileged users in any server running the bot can update it for everyone. Changes take effect immediately and persist across restarts.
+
+- `!ng set <text>` replaces the entire message. Paste as many lines as you need in one Discord message.
+- `!ng clear` clears the message. Readers then see “No NG message is set.”
+
+For example, send this as a single message:
+
+```text
+!ng set
+Kangaskhan: Kangaskhan + Leftovers // Drampa + Upgrade // Pidgey + Silph Scope
+Stantler: Stantler + Swap Token // Turtwig + Small Charm // Gible + Rough Pearl
+```
 
 ### `!rules [discord|rpg|forums]`
 Returns relevant rules links.

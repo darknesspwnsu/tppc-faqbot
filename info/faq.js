@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Fuse from "fuse.js";
 import { createWikiService } from "./wiki.js";
+import { registerNg } from "./ng.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { embedTexts, getDefaultLocalEmbeddingModel } from "../shared/local_embeddings.js";
 
@@ -858,24 +859,6 @@ function formatFaqDebug(result) {
   ].join("\n");
 }
 
-function loadNgsOnce() {
-  const filePath = path.join(process.cwd(), "data", "ngs.json");
-  const raw = fs.readFileSync(filePath, "utf8");
-  const data = JSON.parse(raw);
-
-  // Allow either ["A","B"] or {"ngs":["A","B"]}
-  const ngs = Array.isArray(data)
-    ? data
-    : Array.isArray(data?.ngs)
-      ? data.ngs
-      : null;
-  if (!ngs) {
-    throw new Error("data/ngs.json must be an array of strings, or { ngs: [...] }");
-  }
-
-  return ngs.map((x) => String(x).trim()).filter(Boolean);
-}
-
 function loadGlossaryOnce() {
   const filePath = path.join(process.cwd(), "data", "glossary.json");
   const raw = fs.readFileSync(filePath, "utf8");
@@ -1251,7 +1234,6 @@ export function registerInfoCommands(register) {
     console.warn("[FAQ] warmup failed:", error?.message ?? error);
   });
 
-  const ngs = loadNgsOnce();
   const glossary = loadGlossaryOnce();
 
   register(
@@ -1332,24 +1314,7 @@ export function registerInfoCommands(register) {
     { aliases: ["!w"] }
   );
 
-  // !ng — show current NG list (first few)
-  register(
-    "!ng",
-    async ({ message }) => {
-      if (!ngs.length) return;
-
-      const maxShow = 5;
-      const shown = ngs.slice(0, maxShow);
-      const extra = ngs.length - shown.length;
-
-      const body =
-        shown.map((x) => `• ${x}`).join("\n") + (extra > 0 ? `\n…and ${extra} more.` : "");
-
-      await message.reply(`**Current NGs:**\n${body}`);
-    },
-    "!ng — shows the current NG list",
-    { aliases: ["!ngs"] }
-  );
+  registerNg(register);
 
   // !rules <discord/rpg/forums> OR !rules (all)
   register(
