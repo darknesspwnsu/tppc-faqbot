@@ -1,27 +1,40 @@
 import { PermissionsBitField } from "discord.js";
-import fs from "fs";
-import path from "path";
+import { tsImport } from "tsx/esm/api";
 
-// Load privileged users from JSON
-let PRIVILEGED_USERS = {};
+// Load only this TypeScript config through tsx; node bot.js still works on the
+// supported Node versions without enabling a loader for the whole application.
+let PRIVILEGED_ACCESS = {};
 
 try {
-  const filePath = path.resolve(process.cwd(), "configs", "privileged_users.json");
-  const raw = fs.readFileSync(filePath, "utf8");
-  PRIVILEGED_USERS = JSON.parse(raw);
-  console.log("[AUTH] Loaded privileged users:", Object.keys(PRIVILEGED_USERS));
+  const { default: config } = await tsImport("./configs/privileged_users.ts", {
+    parentURL: import.meta.url,
+    tsconfig: false,
+  });
+  const isStringArray = (value) => Array.isArray(value) && value.every((id) => typeof id === "string");
+  if (!config || typeof config !== "object" || Array.isArray(config) ||
+      !Object.values(config).every((entry) => entry &&
+        isStringArray(entry.users) && isStringArray(entry.roles))) {
+    throw new TypeError("Privileged access must map server IDs to user and role ID arrays.");
+  }
+  PRIVILEGED_ACCESS = config;
+  console.log("[AUTH] Loaded privileged users and roles:", Object.keys(PRIVILEGED_ACCESS));
 } catch (err) {
-  console.warn("[AUTH] Could not load configs/privileged_users.json — privileged users disabled");
-  PRIVILEGED_USERS = {};
+  console.warn("[AUTH] Could not load configs/privileged_users.ts — privileged users and roles disabled");
+  PRIVILEGED_ACCESS = {};
 }
 
 function isAdmin(message) {
-  if (!message.member) return false;
-  const perms = message.member.permissions;
-  return (
-    perms?.has(PermissionsBitField.Flags.Administrator) ||
-    perms?.has(PermissionsBitField.Flags.ManageGuild)
-  );
+  const permissions = message.memberPermissions ?? message.member?.permissions;
+  if (permissions == null) return false;
+  try {
+    // Uncached interactions can contain a raw permission bitfield string.
+    const perms = typeof permissions.has === "function"
+      ? permissions : new PermissionsBitField(permissions);
+    return perms.has(PermissionsBitField.Flags.Administrator) ||
+      perms.has(PermissionsBitField.Flags.ManageGuild);
+  } catch {
+    return false;
+  }
 }
 
 function isPrivileged(message) {
@@ -29,10 +42,14 @@ function isPrivileged(message) {
   const uid = message.user?.id || message.member?.user?.id || message.author?.id;
   if (!gid || !uid) return false;
 
-  const list = PRIVILEGED_USERS[gid];
-  if (!Array.isArray(list) || list.length === 0) return false;
+  const access = PRIVILEGED_ACCESS[gid];
+  if (!access) return false;
+  if (access.users.includes(uid)) return true;
 
-  return list.includes(uid);
+  const roles = message.member?.roles;
+  if (Array.isArray(roles)) return access.roles.some((id) => roles.includes(id));
+  if (typeof roles?.cache?.has === "function") return access.roles.some((id) => roles.cache.has(id));
+  return false;
 }
 
 export function isAdminOrPrivileged(message) {

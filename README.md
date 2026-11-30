@@ -140,7 +140,8 @@ Slash command exposure can be controlled per guild in `configs/command_exposure.
 │   ├── verifyme.js
 │   └── whois.js
 ├── configs/
-│   └── command_exposure.js
+│   ├── command_exposure.js
+│   └── privileged_users.ts    # Per-server user/role access, with name comments
 ├── shared/
 │   └── time_utils.js
 ├── shared/
@@ -148,8 +149,7 @@ Slash command exposure can be controlled per guild in `configs/command_exposure.
 ├── data/
 │   ├── wiki_data.json
 │   ├── pokedex_map.json
-│   ├── pokemon_evolutions.json
-│   └── privileged_users.json
+│   └── pokemon_evolutions.json
 └── .env.example
 
 ````
@@ -184,6 +184,16 @@ npm start
 Optional Docker helpers (macOS):
 - `npm run start:dev:docker` — starts Docker Desktop, ensures `tppc-mysql` is running, then runs `start:dev`.
 - `npm run stop:dev:docker` — stops the dev bot, stops `tppc-mysql`, and quits Docker Desktop.
+
+Privileged access is configured in `configs/privileged_users.ts`. Each server ID
+has `users` and `roles` arrays; a matching user ID or a current role membership
+grants access to commands that use the privileged check. Use quoted Discord IDs
+and add `// name` comments to identify users and roles. Access is scoped to that
+server; Administrator and Manage Server permissions also continue to work.
+Restart the bot after editing. The `tsx` production dependency loads this one
+TypeScript config, so the existing Node requirements and start commands stay the
+same. If the config cannot be loaded or has an invalid shape, configured user
+and role privileges are disabled while native administrator checks remain active.
 
 ---
 

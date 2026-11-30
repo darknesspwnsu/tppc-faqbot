@@ -32,7 +32,8 @@
     "fuse.js": "^7.1.0",
     "luxon": "^3.7.2",
     "mysql2": "^3.16.0",
-    "node-html-parser": "^6.1.13"
+    "node-html-parser": "^6.1.13",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^4.0.16",
