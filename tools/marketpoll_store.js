@@ -670,6 +670,60 @@ export async function listMarketPollLeaderboard({ limit = 10 }) {
   }));
 }
 
+// Keep every page on the same snapshot so polls opening/closing during an export
+// cannot change the exported rows. Include legacy rows exactly as stored.
+export async function* iterateMarketPollExportPages({ guildId, startMs, endExclusiveMs }) {
+  if (typeof guildId !== "string" || !guildId.trim()) throw new Error("MarketPoll export requires a guild ID.");
+  const filters = ["guild_id = ?"];
+  const params = [guildId];
+  for (const [bound, predicate] of [[startMs, "started_at_ms >= ?"], [endExclusiveMs, "started_at_ms < ?"]]) {
+    if (bound == null) continue;
+    if (!Number.isSafeInteger(bound)) throw new Error("MarketPoll export requires integer date bounds.");
+    filters.push(predicate);
+    params.push(bound);
+  }
+  if (startMs != null && endExclusiveMs != null && startMs >= endExclusiveMs) {
+    throw new Error("MarketPoll export requires the start to precede the exclusive end.");
+  }
+  const pageSize = 500;
+  const connection = await getDb().getConnection();
+  let started = false;
+  try {
+    await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await connection.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    started = true;
+    let afterId = "0";
+    for (;;) {
+      const [rows] = await connection.query({
+        sql: `SELECT * FROM goldmarket_poll_runs
+              WHERE ${filters.join(" AND ")} AND id > CAST(? AS UNSIGNED)
+              ORDER BY id ASC LIMIT ?`,
+        supportBigNumbers: true,
+        bigNumberStrings: true,
+        dateStrings: true,
+      }, [...params, afterId, pageSize]);
+      if (!rows.length) return;
+      afterId = rows[rows.length - 1].id;
+      const finalPage = rows.length < pageSize;
+      yield rows;
+      if (finalPage) return;
+    }
+  } finally {
+    if (started) {
+      try {
+        await connection.rollback();
+      } catch (error) {
+        connection.destroy();
+        throw error;
+      }
+      connection.release();
+    } else {
+      // A failed START may have left pending transaction settings on the session.
+      connection.destroy();
+    }
+  }
+}
+
 export async function listMarketPollHistory({ assetKey = null, limit = 10 }) {
   const db = getDb();
   const safeLimit = normalizeLimit(limit, { fallback: 10, max: 200 });

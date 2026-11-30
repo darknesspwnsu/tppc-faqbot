@@ -1,5 +1,13 @@
 # MarketPoll production audit
 
+For the raw spreadsheet, run `!marketpoll export` in the Discord server with the Administrator permission. The bot DMs you every stored poll for that server, including open, failed, low-turnout, and exhibition polls. Each CSV includes a header and complete rows. Large exports arrive in numbered parts of up to 8 MiB each. Import the ID columns as text to keep all their digits.
+
+For final vote totals before a break, run `!marketpoll config enabled off` and leave the bot running until `!marketpoll status` shows zero open polls. You can then export while polling is paused.
+
+To export one day, use `!marketpoll export 2026-11-30`. To export a month, use `!marketpoll export 2026-11-01 2026-11-30`. Both dates are inclusive and refer to the day the poll started in TPPC time (America/New_York). The CSV also contains UTC timestamps.
+
+## Audit report from the command line
+
 Run from a checkout with dependencies installed (`npm ci`), on a machine that can reach the production MySQL/MariaDB database. Node 20.19+ is required, as for the bot.
 
 ```bash

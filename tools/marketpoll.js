@@ -12,6 +12,8 @@ import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { startInterval, clearTimer, startTimeout } from "../shared/timer_utils.js";
 import { resolveRarityEntry } from "./rarity.js";
+import { parseMarketPollExportDates } from "./marketpoll_export.js";
+import { deliverMarketPollExport } from "./marketpoll_export_delivery.js";
 import {
   ensureMarketPollSettings,
   getMarketPollSettings,
@@ -454,13 +456,14 @@ async function loadSeedState(force = false) {
   }
 }
 
-function buildHelpText(prefix = "!") {
+function buildHelpText(prefix = "!", showExport = false) {
   return [
     "**MarketPoll Commands**",
     `• \`${prefix}marketpoll help\``,
     `• \`${prefix}marketpoll status\``,
     `• \`${prefix}marketpoll history [asset_or_name] [gender] [limit]\``,
     `• \`${prefix}marketpoll leaderboard [limit]\``,
+    ...(showExport ? [`• \`${prefix}marketpoll export [YYYY-MM-DD] [YYYY-MM-DD]\` — DM polls from this server (Administrator). Dates use TPPC time and include both days. Omit dates for all history.`] : []),
     "",
     "**Admin/Privileged**",
     `• \`${prefix}marketpoll config show\``,
@@ -1876,9 +1879,25 @@ export function registerMarketPoll(register) {
       const tokens = tokenizeArgs(rest);
       const sub = String(tokens.shift() || "help").toLowerCase();
       const isAdmin = isAdminOrPrivileged(message);
+      const canExport = isAdmin && isAdminOrPrivileged(message, { administratorOnly: true });
 
       if (sub === "help") {
-        await message.reply(buildHelpText(prefix));
+        await message.reply(buildHelpText(prefix, canExport));
+        return;
+      }
+
+      if (sub === "export") {
+        if (!canExport) {
+          await message.reply("You need the Discord Administrator permission to export this server’s polls.");
+          return;
+        }
+        const dates = parseMarketPollExportDates(tokens);
+        if (!dates.ok) {
+          await message.reply(`${dates.error} Use \`${prefix}marketpoll export [YYYY-MM-DD] [YYYY-MM-DD]\`. Dates use TPPC time.`);
+          return;
+        }
+        const status = await deliverMarketPollExport(message, dates);
+        await message.reply(status);
         return;
       }
 
@@ -1933,7 +1952,7 @@ export function registerMarketPoll(register) {
         return;
       }
 
-      await message.reply(buildHelpText(prefix));
+      await message.reply(buildHelpText(prefix, canExport));
     },
     help: "!marketpoll <help|status|history|leaderboard|config|seeds|tiers|poll now> — market poll tools",
     opts: {

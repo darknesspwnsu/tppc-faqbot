@@ -23,7 +23,7 @@ try {
   PRIVILEGED_ACCESS = {};
 }
 
-function isAdmin(message) {
+function isAdmin(message, administratorOnly) {
   const permissions = message.memberPermissions ?? message.member?.permissions;
   if (permissions == null) return false;
   try {
@@ -31,7 +31,7 @@ function isAdmin(message) {
     const perms = typeof permissions.has === "function"
       ? permissions : new PermissionsBitField(permissions);
     return perms.has(PermissionsBitField.Flags.Administrator) ||
-      perms.has(PermissionsBitField.Flags.ManageGuild);
+      (!administratorOnly && perms.has(PermissionsBitField.Flags.ManageGuild));
   } catch {
     return false;
   }
@@ -52,6 +52,6 @@ function isPrivileged(message) {
   return false;
 }
 
-export function isAdminOrPrivileged(message) {
-  return isAdmin(message) || isPrivileged(message);
+export function isAdminOrPrivileged(message, { administratorOnly = false } = {}) {
+  return isAdmin(message, administratorOnly) || (!administratorOnly && isPrivileged(message));
 }
