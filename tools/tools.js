@@ -18,6 +18,7 @@ import { registerTrivia, registerTriviaScheduler } from "./trivia.js";
 import { registerLoot, registerLootScheduler } from "./loot.js";
 import { registerShuffle } from "./shuffle.js";
 import { registerShop } from "./shop.js";
+import { registerVote } from "./vote.js";
 import { logRegisterFailure } from "../shared/logging_helpers.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { scheduleMetricsCleanup } from "../shared/metrics.js";
@@ -25,6 +26,7 @@ import { scheduleMetricsCleanup } from "../shared/metrics.js";
 const TOOL_MODULES = [
   { id: "shuffle", register: registerShuffle },
   { id: "shop", register: registerShop },
+  { id: "vote", register: registerVote },
   { id: "links", register: registerLinks },
   { id: "promo", register: registerPromo, registerScheduler: registerPromoScheduler },
   { id: "calculator", register: registerCalculator },

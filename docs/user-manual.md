@@ -356,6 +356,14 @@ Multi-purpose calculations (game/tool specific). Follow prompts and usage output
 - `!calc la 100 200 300`
 - `!calc buy 500000000`
 
+### `!vote`
+Adds voting reactions to the message you reply to, or the latest message before your command in the current channel. Available to everyone in server channels where commands are enabled.
+- `!vote` — adds standard 👍 and 👎 reactions.
+- `!vote range A:E` — adds 🇦 through 🇪.
+- `!vote range 1:5` — adds 1️⃣ through 5️⃣.
+- Ranges must ascend within A–Z or 0–10, with at most 20 choices.
+- The bot deletes your `!vote` command after adding all reactions, with no success reply. It needs reaction/emoji access and **Manage Messages** to clean up your command.
+
 ### `/sortbox`
 Sorts a TPPC trainer box and DMs you BBCode as a text file.
 - **Input:** `id` or `ids` (comma/space-separated). If omitted, uses saved IDs for you (or `user`).
@@ -625,6 +633,10 @@ Lightweight utilities or fun responses.
 - `!curse @user` — curse someone with anti‑RNG
 - `!slap @user` — playful slap command
 - `!m8ball <question>` (alias: `!8ball`) — magic 8‑ball answer (15s cooldown for normal users)
+- `!say <channel/thread> <message>` — admin/privileged users can post as the bot within the same server. Accepts an ID, a channel mention such as `#general`, or a unique literal `#channel-name`. Use an ID or mention for threads or duplicate channel names. Works from any server channel the bot can see, including outside its configured channel allowlist; unavailable in DMs. Supports multiline text up to 2,000 characters and requires the bot to have view/send access to the destination.
+- `/say channel_id:<channel/thread> message:<message>` — the same posting behavior with a private invocation, confirmation, and errors. The delivered message is visible in the destination channel or thread.
+- `!edit <channel/thread> <message id> <message>` — admin/privileged users can replace the text of a message sent by this bot, using the same channel references and source-channel access as `!say`. Requires view/history access to fetch the message. Example: `!edit #general_chat 1307745361862983742 This is a test`.
+- `/edit channel_id:<channel/thread> message_id:<message id> message:<message>` — edits a bot message with a private invocation, confirmation, and errors. Supports multiline text up to 2,000 characters.
 - Passive: messages containing “intbkty” get a boot reaction
 
 ---

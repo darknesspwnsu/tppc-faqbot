@@ -1,8 +1,21 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MessageFlags, PermissionsBitField, PermissionFlagsBits } from "discord.js";
+
+vi.mock("../auth.js", () => ({
+  isAdminOrPrivileged: vi.fn(() => false),
+}));
+
 import { registerToybox } from "../toybox.js";
+import { isAdminOrPrivileged } from "../auth.js";
+
+beforeEach(() => {
+  isAdminOrPrivileged.mockReturnValue(false);
+});
 
 function makeRegister() {
   const handlers = {};
+  const slashHandlers = {};
+  const slashDefinitions = {};
   let listener = null;
   const register = (cmd, handler, _help, opts = {}) => {
     handlers[cmd] = handler;
@@ -26,7 +39,11 @@ function makeRegister() {
   register.listener = (fn) => {
     listener = fn;
   };
-  return { register, handlers, getListener: () => listener };
+  register.slash = (def, handler, opts = {}) => {
+    slashHandlers[def.name] = handler;
+    slashDefinitions[def.name] = { def, opts };
+  };
+  return { register, handlers, slashHandlers, slashDefinitions, getListener: () => listener };
 }
 
 function makeMessage({
@@ -48,6 +65,344 @@ function makeMessage({
     react: vi.fn(),
   };
 }
+
+describe("say command", () => {
+  const channelId = "123456789012345678";
+
+  beforeEach(() => {
+    isAdminOrPrivileged.mockReturnValue(true);
+  });
+
+  function setup({ thread = false } = {}) {
+    const { register, handlers } = makeRegister();
+    registerToybox(register);
+    const channel = {
+      id: channelId,
+      guildId: "g1",
+      isSendable: () => true,
+      isThread: () => thread,
+      permissionsFor: vi.fn(() => new PermissionsBitField([
+        PermissionFlagsBits.ViewChannel,
+        thread ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
+      ])),
+      send: vi.fn(async () => ({})),
+    };
+    const message = makeMessage();
+    message.guildId = "g1";
+    message.guild = { id: "g1", channels: { fetch: vi.fn(async () => channel) } };
+    message.client = { user: { id: "bot1" } };
+    return { message, channel, run: (rest) => handlers["!say"]({ message, rest }) };
+  }
+
+  it.each([false, true])("posts to a destination with thread=%s and confirms delivery", async (thread) => {
+    const { message, channel, run } = setup({ thread });
+
+    await run(`${channelId} Hello, world!`);
+
+    expect(message.guild.channels.fetch).toHaveBeenCalledWith(channelId);
+    expect(channel.permissionsFor).toHaveBeenCalledWith(message.client.user);
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith("Hello, world!");
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(`✅ Sent to <#${channelId}>.`);
+    expect(message.channel.send).not.toHaveBeenCalled();
+  });
+
+  it("silently rejects users without admin or privileged access", async () => {
+    const { message, channel, run } = setup();
+    isAdminOrPrivileged.mockReturnValue(false);
+
+    await run(`${channelId} Hello`);
+
+    expect(message.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it("ignores DMs even if the authorization check would pass", async () => {
+    const { message, channel, run } = setup();
+    const fetch = message.guild.channels.fetch;
+    message.guild = null;
+    message.guildId = null;
+
+    await run(`${channelId} Hello`);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "", "not-an-id Hello", channelId, `${channelId}\n  `])(
+    "explains usage for invalid input %j",
+    async (rest) => {
+      const { message, channel, run } = setup();
+
+      await run(rest);
+
+      expect(message.reply).toHaveBeenCalledWith("Usage: `!say <channel/thread> <message>`");
+      expect(message.guild.channels.fetch).not.toHaveBeenCalled();
+      expect(channel.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("preserves multiline text and Discord formatting", async () => {
+    const { channel, run } = setup();
+    const content = "**Hello!**\n\n  Indented line\n<@123456789012345679> !rig";
+
+    await run(`${channelId}\t${content}`);
+
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith(content);
+  });
+
+  it("accepts 2,000 characters and rejects longer messages before fetching", async () => {
+    const { message, channel, run } = setup();
+    await run(`${channelId} ${"a".repeat(2000)}`);
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith("a".repeat(2000));
+
+    vi.clearAllMocks();
+    await run(`${channelId} ${"a".repeat(2001)}`);
+    expect(message.reply).toHaveBeenCalledWith("The message must be 2,000 characters or fewer.");
+    expect(message.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing", "unsendable", "other-server", "dm"])(
+    "rejects a %s destination",
+    async (kind) => {
+      const { message, channel, run } = setup();
+      if (kind === "missing") message.guild.channels.fetch.mockResolvedValue(null);
+      if (kind === "unsendable") channel.isSendable = () => false;
+      if (kind === "other-server") channel.guildId = "g2";
+      if (kind === "dm") channel.guildId = null;
+
+      await run(`${channelId} Hello`);
+
+      expect(channel.send).not.toHaveBeenCalled();
+      expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+        "I couldn't find a messageable channel or thread with that ID or name in this server."
+      );
+    }
+  );
+
+  it("handles inaccessible channels without throwing", async () => {
+    const { message, channel, run } = setup();
+    message.guild.channels.fetch.mockRejectedValue(new Error("Missing access"));
+
+    await run(`${channelId} Hello`);
+
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+      "I couldn't find a messageable channel or thread with that ID or name in this server."
+    );
+  });
+
+  it.each([
+    [false, [PermissionFlagsBits.ViewChannel]],
+    [true, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]],
+    [false, [PermissionFlagsBits.SendMessages]],
+    [false, null],
+  ])("requires destination view/send access (thread=%s, permissions=%s)", async (thread, flags) => {
+    const { message, channel, run } = setup({ thread });
+    channel.permissionsFor.mockReturnValue(flags ? new PermissionsBitField(flags) : null);
+
+    await run(`${channelId} Hello`);
+
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+      "I need permission to view and send messages in that channel or thread."
+    );
+  });
+
+  it("reports send failures without confirming delivery", async () => {
+    const { message, channel, run } = setup({ thread: true });
+    channel.send.mockRejectedValue(new Error("Thread is locked"));
+
+    await run(`${channelId} Hello`);
+
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+      "I couldn't send the message. Check my access and whether the thread is locked or archived."
+    );
+  });
+
+  it("does not report failed delivery if only the acknowledgement fails", async () => {
+    const { message, channel, run } = setup();
+    message.reply.mockRejectedValue(new Error("Source channel disappeared"));
+
+    await expect(run(`${channelId} Hello`)).rejects.toThrow("Source channel disappeared");
+
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith("Hello");
+    expect(message.reply).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("say slash command", () => {
+  const channelId = "123456789012345678";
+
+  beforeEach(() => {
+    isAdminOrPrivileged.mockReturnValue(true);
+  });
+
+  function setup({ thread = false, targetId = channelId, content = "Hello, world!" } = {}) {
+    const { register, slashHandlers, slashDefinitions } = makeRegister();
+    registerToybox(register);
+    const channel = {
+      id: channelId,
+      guildId: "g1",
+      isSendable: () => true,
+      isThread: () => thread,
+      permissionsFor: vi.fn(() => new PermissionsBitField([
+        PermissionFlagsBits.ViewChannel,
+        thread ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
+      ])),
+      send: vi.fn(async () => ({})),
+    };
+    const user = { id: "u1", bot: false };
+    const memberPermissions = new PermissionsBitField([PermissionFlagsBits.Administrator]);
+    const interaction = {
+      user,
+      guildId: "g1",
+      guild: { id: "g1", channels: { fetch: vi.fn(async () => channel) } },
+      member: { user, permissions: memberPermissions, roles: { cache: new Map() } },
+      memberPermissions,
+      client: { user: { id: "bot1" } },
+      options: {
+        getString: vi.fn((name) => ({ channel_id: targetId, message: content })[name]),
+      },
+      reply: vi.fn(async () => ({})),
+      deferReply: vi.fn(async () => ({})),
+      editReply: vi.fn(async () => ({})),
+    };
+    return {
+      interaction,
+      channel,
+      definition: slashDefinitions.say,
+      run: () => slashHandlers.say({ interaction }),
+    };
+  }
+
+  it("registers a guild-only slash command with required ID/text options and privileged help", () => {
+    const { definition } = setup();
+
+    expect(definition.def).toMatchObject({ name: "say", dm_permission: false });
+    expect(definition.def.options).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "channel_id", type: 3, required: true, min_length: 1, max_length: 101 }),
+      expect.objectContaining({ name: "message", type: 3, required: true, min_length: 1, max_length: 2000 }),
+    ]));
+    expect(definition.opts).toMatchObject({ admin: true, adminCategory: "Fun" });
+  });
+
+  it.each([false, true])("privately confirms delivery to a destination with thread=%s", async (thread) => {
+    const content = "**Hello!**\n\n  Indented line\n<@123456789012345679>";
+    const { interaction, channel, run } = setup({ thread, content });
+
+    await run();
+
+    expect(isAdminOrPrivileged).toHaveBeenCalledWith(interaction);
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(interaction.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
+      interaction.guild.channels.fetch.mock.invocationCallOrder[0]
+    );
+    expect(interaction.guild.channels.fetch).toHaveBeenCalledWith(channelId);
+    expect(channel.permissionsFor).toHaveBeenCalledWith(interaction.client.user);
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith(content);
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${channelId}>.` });
+    expect(interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it.each(["unauthorized", "dm"])("privately rejects %s invocation before looking up the destination", async (kind) => {
+    const { interaction, channel, run } = setup();
+    const fetch = interaction.guild.channels.fetch;
+    if (kind === "unauthorized") isAdminOrPrivileged.mockReturnValue(false);
+    if (kind === "dm") {
+      interaction.guild = null;
+      interaction.guildId = null;
+    }
+
+    await run();
+
+    expect(interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      flags: MessageFlags.Ephemeral,
+      content: expect.any(String),
+    }));
+    expect(interaction.deferReply).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { targetId: "not-an-id" },
+    { targetId: "1234567890123456" },
+    { targetId: "123456789012345678901" },
+    { content: "" },
+    { content: " \n\t " },
+  ])("privately rejects invalid ID/text before fetching or sending (%s)", async (input) => {
+    const { interaction, channel, run } = setup(input);
+
+    await run();
+
+    expect(interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      flags: MessageFlags.Ephemeral,
+      content: expect.any(String),
+    }));
+    expect(interaction.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(interaction.deferReply).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it("accepts 2,000 characters and privately rejects longer messages before fetching", async () => {
+    const content = "a".repeat(2000);
+    const { interaction, channel, run } = setup({ content });
+
+    await run();
+
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith(content);
+
+    vi.clearAllMocks();
+    interaction.options.getString.mockImplementation((name) => name === "message" ? "a".repeat(2001) : channelId);
+    await run();
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: "The message must be 2,000 characters or fewer." });
+    expect(interaction.reply).not.toHaveBeenCalled();
+    expect(interaction.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["fetch", "wrong-guild", "permissions", "send"])("keeps %s failure feedback private", async (kind) => {
+    const { interaction, channel, run } = setup({ thread: true });
+    if (kind === "fetch") interaction.guild.channels.fetch.mockRejectedValue(new Error("Missing access"));
+    if (kind === "wrong-guild") channel.guildId = "g2";
+    if (kind === "permissions") channel.permissionsFor.mockReturnValue(new PermissionsBitField([
+      PermissionFlagsBits.ViewChannel,
+      PermissionFlagsBits.SendMessages,
+    ]));
+    if (kind === "send") channel.send.mockRejectedValue(new Error("Thread is locked"));
+
+    await run();
+
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(interaction.reply).not.toHaveBeenCalled();
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: kind === "fetch" || kind === "wrong-guild"
+        ? "I couldn't find a messageable channel or thread with that ID or name in this server."
+        : kind === "permissions"
+          ? "I need permission to view and send messages in that channel or thread."
+          : "I couldn't send the message. Check my access and whether the thread is locked or archived.",
+    });
+    if (kind !== "send") expect(channel.send).not.toHaveBeenCalled();
+  });
+
+  it("does not send if the private acknowledgement cannot be established", async () => {
+    const { interaction, channel, run } = setup();
+    interaction.deferReply.mockRejectedValue(new Error("Unknown interaction"));
+
+    await expect(run()).rejects.toThrow("Unknown interaction");
+
+    expect(interaction.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(interaction.reply).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+});
 
 describe("toybox commands", () => {
   it("rig blesses mentioned or author user", async () => {

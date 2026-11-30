@@ -122,6 +122,7 @@ export function buildCommandRegistry({ client } = {}) {
       help,
       admin: Boolean(opts.admin),
       adminCategory: opts.adminCategory || null,
+      allowOutsideAllowedChannels: Boolean(opts.allowOutsideAllowedChannels),
       canonical: true,
       canonicalName: key,
       category: opts.category || "Other",
@@ -670,8 +671,7 @@ export function buildCommandRegistry({ client } = {}) {
     };
   }
 
-  async function dispatchMessage(message) {
-    const dryRun = Boolean(message?.__dryRun || message?.__preflightOnly);
+  function parseMessageCommand(message) {
     const content = (message.content ?? "").trim();
     const isDevPrefix = content.startsWith("!!") || content.startsWith("??");
     const isDevEnv = String(process.env.ENV || "").toLowerCase() === "dev";
@@ -708,8 +708,21 @@ export function buildCommandRegistry({ client } = {}) {
       entry = bang.get(cmd);
     }
 
+    return { isBang, isQ, cmd, rest, entry, aprilFoolsBypass: Boolean(aprilFoolsBypass) };
+  }
+
+  function canBypassChannelAllowlist(message) {
+    if (!message?.guild || message.author?.bot || !isAdminOrPrivileged(message)) return false;
+    const { cmd, entry } = parseMessageCommand(message);
+    return Boolean(entry?.allowOutsideAllowedChannels && preflightBangCommand(message, cmd, entry).ok);
+  }
+
+  async function dispatchMessage(message, { skipMessageHooks = false } = {}) {
+    const dryRun = Boolean(message?.__dryRun || message?.__preflightOnly);
+    const { isBang, isQ, cmd, rest, entry, aprilFoolsBypass } = parseMessageCommand(message);
+
     // Passive listeners run for ALL messages (not just !/? commands)
-    if (!dryRun) {
+    if (!dryRun && !skipMessageHooks) {
       await dispatchMessageHooks(message, {
         isCommand: Boolean(entry?.handler),
         commandName: entry?.handler ? cmd : null,
@@ -1176,6 +1189,7 @@ export function buildCommandRegistry({ client } = {}) {
 
   return {
     dispatchMessage,
+    canBypassChannelAllowlist,
     dispatchMessageHooks,
     dispatchInteraction,
 

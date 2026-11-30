@@ -114,7 +114,11 @@ client.on("messageCreate", async (message) => {
       }
       return;
     }
-    if (!inAllowedChannel(message.channelId)) return;
+    if (!inAllowedChannel(message.channelId)) {
+      if (!commands.canBypassChannelAllowlist(message)) return;
+      await commands.dispatchMessage(message, { skipMessageHooks: true });
+      return;
+    }
 
     await commands.dispatchMessage(message);
   } catch (err) {

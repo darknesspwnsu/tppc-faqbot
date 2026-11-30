@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { MessageFlags } from "discord.js";
 
 vi.mock("../../auth.js", () => ({
   isAdminOrPrivileged: vi.fn(() => false),
@@ -40,6 +41,8 @@ import { buildCommandRegistry } from "../../commands.js";
 import { isAdminOrPrivileged } from "../../auth.js";
 import { registerInfo } from "../../info/info.js";
 import { registerTrades } from "../../trades/trades.js";
+import { registerTools } from "../../tools/tools.js";
+import { registerToybox } from "../../toybox.js";
 import { handleRarityInteraction } from "../../tools/rarity.js";
 import { handlePokedexInteraction } from "../../rpg/pokedex.js";
 
@@ -56,6 +59,14 @@ function lastCall(mockFn) {
   return mockFn.mock.calls[mockFn.mock.calls.length - 1] || [];
 }
 
+function makeBypassMessage({ guildId = "g0", ...opts } = {}) {
+  return {
+    ...makeMessage({ guildId, ...opts }),
+    guild: guildId ? { id: guildId } : null,
+    author: { id: "u1", bot: false },
+  };
+}
+
 describe("commands registry", () => {
   it("preserves a multiline list after a newline or tab command separator", async () => {
     const handler = vi.fn(async () => {});
@@ -69,11 +80,242 @@ describe("commands registry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     registerTrades.mockReset();
+    registerTools.mockReset();
+    registerToybox.mockReset();
     isAdminOrPrivileged.mockReturnValue(false);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("allows only opted-in registered commands to bypass the channel allowlist", () => {
+    isAdminOrPrivileged.mockReturnValue(true);
+    registerTrades.mockImplementation((register) => {
+      register("!say", vi.fn(), "", { allowOutsideAllowedChannels: true });
+      register("!regular", vi.fn(), "", { admin: true });
+    });
+    const reg = buildCommandRegistry({});
+
+    for (const content of ["!say", " !SAY\t123 hello\nworld "]) {
+      expect(reg.canBypassChannelAllowlist(makeBypassMessage({ content }))).toBe(true);
+    }
+    for (const content of ["!saymore 123 hello", "?say 123 hello", "!regular", "hello !say"]) {
+      expect(reg.canBypassChannelAllowlist(makeBypassMessage({ content }))).toBe(false);
+    }
+  });
+
+  it("rejects allowlist bypass for ordinary users, DMs, and bot messages", () => {
+    registerTrades.mockImplementation((register) => {
+      register("!say", vi.fn(), "", { allowOutsideAllowedChannels: true });
+    });
+    const reg = buildCommandRegistry({});
+    const message = makeBypassMessage({ content: "!say 123 hello" });
+
+    expect(reg.canBypassChannelAllowlist(message)).toBe(false);
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(reg.canBypassChannelAllowlist({ ...message, guild: null, guildId: null })).toBe(false);
+    expect(reg.canBypassChannelAllowlist({ ...message, author: { id: "bot", bot: true } })).toBe(false);
+  });
+
+  it("respects exposure and channel policy before bypassing the global allowlist", () => {
+    isAdminOrPrivileged.mockReturnValue(true);
+    registerTrades.mockImplementation((register) => {
+      register.expose({
+        logicalId: "ping",
+        name: "ping",
+        handler: vi.fn(),
+        opts: { allowOutsideAllowedChannels: true },
+      });
+    });
+    const reg = buildCommandRegistry({});
+
+    expect(reg.canBypassChannelAllowlist(makeBypassMessage({ guildId: "g1", content: "!ping" }))).toBe(false);
+    expect(reg.canBypassChannelAllowlist(makeBypassMessage({ guildId: "g1", content: "?ping" }))).toBe(true);
+    expect(reg.canBypassChannelAllowlist(makeBypassMessage({ guildId: "g2", content: "!ping" }))).toBe(false);
+    expect(reg.canBypassChannelAllowlist(makeBypassMessage({ guildId: "g3", content: "!ping" }))).toBe(false);
+    expect(reg.canBypassChannelAllowlist(makeBypassMessage({ guildId: "g3", channelId: "c-allowed", content: "!ping" }))).toBe(true);
+  });
+
+  it("shares development and April Fools prefix parsing with allowlist bypass", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-31T12:00:00Z"));
+    isAdminOrPrivileged.mockReturnValue(true);
+    registerTrades.mockImplementation((register) => {
+      register("!say", vi.fn(), "", { allowOutsideAllowedChannels: true });
+    });
+    const reg = buildCommandRegistry({});
+    const devMessage = makeBypassMessage({ content: "!!say 123 hello" });
+
+    vi.stubEnv("ENV", "prod");
+    expect(reg.canBypassChannelAllowlist(devMessage)).toBe(false);
+    vi.stubEnv("ENV", "dev");
+    expect(reg.canBypassChannelAllowlist(devMessage)).toBe(true);
+
+    for (const prefix of ["!?", "?!", "!!!"]) {
+      expect(reg.canBypassChannelAllowlist(makeBypassMessage({ content: `${prefix}say 123 hello` }))).toBe(false);
+    }
+    vi.setSystemTime(new Date("2026-04-01T12:00:00Z"));
+    for (const prefix of ["!?", "?!", "!!!"]) {
+      expect(reg.canBypassChannelAllowlist(makeBypassMessage({ content: `${prefix}say 123 hello` }))).toBe(true);
+    }
+  });
+
+  it("can dispatch outside allowed channels without running passive message hooks", async () => {
+    const handler = vi.fn();
+    const hook = vi.fn();
+    registerTrades.mockImplementation((register) => {
+      register("!say", handler, "", { allowOutsideAllowedChannels: true });
+      register.onMessage(hook);
+    });
+    const reg = buildCommandRegistry({});
+    const message = makeBypassMessage({ content: "!say 123 hello\nworld" });
+
+    await reg.dispatchMessage(message, { skipMessageHooks: true });
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ rest: "123 hello\nworld" }));
+    expect(hook).not.toHaveBeenCalled();
+
+    await reg.dispatchMessage(message);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(hook).toHaveBeenCalledWith(expect.objectContaining({ message, isCommand: true, commandName: "!say" }));
+  });
+
+  it("integrates Toybox say authorization, help, and multiline delivery outside allowed channels", async () => {
+    const actualToybox = await vi.importActual("../../toybox.js");
+    registerToybox.mockImplementation(actualToybox.registerToybox);
+    isAdminOrPrivileged.mockReturnValue(true);
+    const reg = buildCommandRegistry({});
+    const targetId = "123456789012345678";
+    const target = {
+      id: targetId,
+      guildId: "g0",
+      isSendable: () => true,
+      isThread: () => false,
+      permissionsFor: () => ({ has: () => true }),
+      send: vi.fn(),
+    };
+    const message = makeBypassMessage({ content: `!say ${targetId} hello intbkty\n  world` });
+    message.guild.channels = { fetch: vi.fn(async () => target) };
+    message.client = { user: { id: "bot" } };
+    message.react = vi.fn();
+
+    expect(reg.canBypassChannelAllowlist(message)).toBe(true);
+    const privilegedHelp = reg.helpModel("g0", message).find((page) => page.category === "Fun");
+    expect(privilegedHelp.lines).toContain("!say <channel/thread> <message> — post a message as the bot (admin/privileged)");
+    expect(privilegedHelp.lines.some((line) => line.startsWith("/say "))).toBe(true);
+    expect(reg.listSlash()).toContain("say");
+
+    await reg.dispatchMessage(message, { skipMessageHooks: true });
+    expect(message.guild.channels.fetch).toHaveBeenCalledWith(targetId);
+    expect(target.send).toHaveBeenCalledWith("hello intbkty\n  world");
+    expect(message.reply).toHaveBeenCalledWith(`✅ Sent to <#${targetId}>.`);
+    expect(message.react).not.toHaveBeenCalled();
+
+    const interaction = {
+      isChatInputCommand: () => true,
+      commandName: "say",
+      guildId: message.guildId,
+      guild: message.guild,
+      client: message.client,
+      user: message.author,
+      options: { getString: (name) => name === "channel_id" ? targetId : "hello privately\n  world" },
+      reply: vi.fn(),
+      deferReply: vi.fn(async () => {}),
+      editReply: vi.fn(async () => {}),
+    };
+    await reg.dispatchInteraction(interaction);
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(target.send).toHaveBeenLastCalledWith("hello privately\n  world");
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${targetId}>.` });
+    expect(interaction.reply).not.toHaveBeenCalled();
+
+    isAdminOrPrivileged.mockReturnValue(false);
+    expect(reg.canBypassChannelAllowlist(message)).toBe(false);
+    const ordinaryHelp = reg.helpModel("g0", message).find((page) => page.category === "Fun");
+    expect(ordinaryHelp.lines.some((line) => line.startsWith("!say "))).toBe(false);
+    expect(ordinaryHelp.lines.some((line) => line.startsWith("/say "))).toBe(false);
+  });
+
+  it("integrates privileged edit routing, help, and private slash delivery", async () => {
+    const actualToybox = await vi.importActual("../../toybox.js");
+    registerToybox.mockImplementation(actualToybox.registerToybox);
+    isAdminOrPrivileged.mockReturnValue(true);
+    const reg = buildCommandRegistry({});
+    const channelId = "123456789012345678";
+    const messageId = "234567890123456789";
+    const target = { author: { id: "bot" }, edit: vi.fn() };
+    const channel = {
+      id: channelId,
+      guildId: "g0",
+      isSendable: () => true,
+      permissionsFor: () => ({ has: () => true }),
+      messages: { fetch: vi.fn(async () => target) },
+    };
+    const message = makeBypassMessage({ content: `!edit <#${channelId}> ${messageId} updated\n  text` });
+    message.guild.channels = { fetch: vi.fn(async () => channel) };
+    message.client = { user: { id: "bot" } };
+
+    vi.stubEnv("ENV", "prod");
+    expect(reg.canBypassChannelAllowlist(message)).toBe(true);
+    const devMessage = { ...message, content: `!${message.content}` };
+    expect(reg.canBypassChannelAllowlist(devMessage)).toBe(false);
+    vi.stubEnv("ENV", "dev");
+    expect(reg.canBypassChannelAllowlist(devMessage)).toBe(true);
+    await reg.dispatchMessage(devMessage, { skipMessageHooks: true });
+    expect(channel.messages.fetch).toHaveBeenCalledWith(messageId);
+    expect(target.edit).toHaveBeenCalledWith({ content: "updated\n  text" });
+
+    const interaction = {
+      isChatInputCommand: () => true,
+      commandName: "edit",
+      guildId: message.guildId,
+      guild: message.guild,
+      client: message.client,
+      user: message.author,
+      options: { getString: (name) => ({ channel_id: channelId, message_id: messageId, message: "slash update" })[name] },
+      reply: vi.fn(),
+      deferReply: vi.fn(),
+      editReply: vi.fn(),
+    };
+    expect(reg.listSlash()).toContain("edit");
+    const privilegedHelp = reg.helpModel("g0", message).find((page) => page.category === "Fun");
+    expect(privilegedHelp.lines.some((line) => line.startsWith("!edit "))).toBe(true);
+    expect(privilegedHelp.lines.some((line) => line.startsWith("/edit "))).toBe(true);
+    await reg.dispatchInteraction(interaction);
+    expect(target.edit).toHaveBeenLastCalledWith({ content: "slash update" });
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Edited message ${messageId} in <#${channelId}>.` });
+    expect(interaction.reply).not.toHaveBeenCalled();
+
+    isAdminOrPrivileged.mockReturnValue(false);
+    expect(reg.canBypassChannelAllowlist(message)).toBe(false);
+    const ordinaryHelp = reg.helpModel("g0", message).find((page) => page.category === "Fun");
+    expect(ordinaryHelp.lines.some((line) => /^[!/]edit\b/.test(line))).toBe(false);
+  });
+
+  it("exposes vote in Tools help and dispatches it without an allowlist bypass", async () => {
+    const actualVote = await vi.importActual("../../tools/vote.js");
+    registerTools.mockImplementation(actualVote.registerVote);
+    const reg = buildCommandRegistry({});
+    const message = makeBypassMessage({ content: "!vote range A:C" });
+    message.id = "123456789012345678";
+    message.delete = vi.fn();
+    const target = { guildId: message.guildId, channelId: message.channelId, react: vi.fn() };
+    message.channel = { messages: { fetch: vi.fn(async () => ({ first: () => target })) } };
+
+    const toolsHelp = reg.helpModel(message.guildId, message).find((page) => page.category === "Tools");
+    expect(toolsHelp.lines.some((line) => line.startsWith("!vote "))).toBe(true);
+    expect(reg.canBypassChannelAllowlist(message)).toBe(false);
+    const result = await reg.dispatchMessage(message);
+    expect(result).toMatchObject({ ok: true, executed: true, canonicalCmd: "!vote" });
+    expect(message.channel.messages.fetch).toHaveBeenCalledWith({ limit: 1, before: message.id });
+    expect(target.react.mock.calls.map(([emoji]) => emoji)).toEqual(["🇦", "🇧", "🇨"]);
+    expect(message.delete).toHaveBeenCalledTimes(1);
+    expect(message.delete.mock.invocationCallOrder[0]).toBeGreaterThan(target.react.mock.invocationCallOrder[2]);
+    expect(message.reply).not.toHaveBeenCalled();
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(reg.canBypassChannelAllowlist(message)).toBe(false);
   });
 
   it("ignores dev prefixes in prod mode", async () => {

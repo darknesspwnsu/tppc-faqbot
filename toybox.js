@@ -2,11 +2,13 @@
 
 import fs from "fs/promises";
 import path from "path";
+import { ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { isAdminOrPrivileged } from "./auth.js";
 import { logger } from "./shared/logger.js";
 
 const M8BALL_CONFIG_PATH = path.resolve("configs", "m8ball_config.json");
 const M8BALL_COOLDOWN_MS = 15_000;
+const CHANNEL_REFERENCE_PATTERN = /^(?:\d{17,20}|<#\d{17,20}>|#[^\s#<>]{1,100})$/;
 let m8ballConfigCache = null;
 
 /* ------------------------------- small helpers ------------------------------ */
@@ -68,10 +70,234 @@ async function buildM8BallReply(entry) {
   }
 }
 
+async function resolveToyboxChannel({ guild }, reference, reply, command) {
+  let channel;
+  let matches;
+  try {
+    const id = reference.match(/^(?:<#(\d{17,20})>|(\d{17,20}))$/);
+    if (id) {
+      // The guild manager also fetches threads and rejects other servers' channels.
+      channel = await guild.channels.fetch(id[1] ?? id[2]);
+    } else {
+      const channels = await guild.channels.fetch();
+      matches = [...channels.values()].filter((entry) =>
+        entry?.name === reference.slice(1) && entry.guildId === guild.id && entry.isSendable()
+      );
+      channel = matches[0];
+    }
+  } catch (err) {
+    logger.warn(`toybox.${command}.channel_fetch_failed`, {
+      guildId: guild.id,
+      channel: reference,
+      error: logger.serializeError(err),
+    });
+  }
+
+  if (matches?.length > 1) {
+    await reply(`Multiple channels are named ${reference}. Use a channel mention or ID.`);
+    return null;
+  }
+  if (!channel || channel.guildId !== guild.id || !channel.isSendable()) {
+    await reply("I couldn't find a messageable channel or thread with that ID or name in this server.");
+    return null;
+  }
+  return channel;
+}
+
+async function sendSay(context, reference, content, reply) {
+  if (content.length > 2000) {
+    await reply("The message must be 2,000 characters or fewer.");
+    return;
+  }
+
+  const channel = await resolveToyboxChannel(context, reference, reply, "say");
+  if (!channel) return;
+
+  const permissions = channel.permissionsFor(context.client.user);
+  const sendPermission = channel.isThread()
+    ? PermissionFlagsBits.SendMessagesInThreads
+    : PermissionFlagsBits.SendMessages;
+  if (!permissions?.has([PermissionFlagsBits.ViewChannel, sendPermission])) {
+    await reply("I need permission to view and send messages in that channel or thread.");
+    return;
+  }
+
+  try {
+    await channel.send(content);
+  } catch (err) {
+    logger.warn("toybox.say.send_failed", {
+      guildId: context.guild.id,
+      channelId: channel.id,
+      error: logger.serializeError(err),
+    });
+    await reply("I couldn't send the message. Check my access and whether the thread is locked or archived.");
+    return;
+  }
+
+  await reply(`✅ Sent to <#${channel.id}>.`);
+}
+
+async function editToyboxMessage(context, reference, messageId, content, reply) {
+  if (content.length > 2000) {
+    await reply("The message must be 2,000 characters or fewer.");
+    return;
+  }
+
+  const channel = await resolveToyboxChannel(context, reference, reply, "edit");
+  if (!channel) return;
+
+  const permissions = channel.permissionsFor(context.client.user);
+  if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) {
+    await reply("I need permission to view that channel or thread and read its message history.");
+    return;
+  }
+
+  let target;
+  try {
+    target = await channel.messages.fetch(messageId);
+  } catch (err) {
+    logger.warn("toybox.edit.message_fetch_failed", {
+      guildId: context.guild.id,
+      channelId: channel.id,
+      messageId,
+      error: logger.serializeError(err),
+    });
+  }
+  if (!target) {
+    await reply("I couldn't find that message in the selected channel or thread.");
+    return;
+  }
+  if (target.author?.id !== context.client.user.id || target.webhookId) {
+    await reply("I can only edit messages sent by this bot.");
+    return;
+  }
+
+  try {
+    await target.edit({ content });
+  } catch (err) {
+    logger.warn("toybox.edit.message_edit_failed", {
+      guildId: context.guild.id,
+      channelId: channel.id,
+      messageId,
+      error: logger.serializeError(err),
+    });
+    await reply("I couldn't edit that message. Check my access and whether the thread is locked or archived.");
+    return;
+  }
+
+  await reply(`✅ Edited message ${messageId} in <#${channel.id}>.`);
+}
+
 /* -------------------------------- registry -------------------------------- */
 
 export function registerToybox(register) {
   const m8ballCooldowns = new Map();
+  // ------------------------------- Say --------------------------------------
+  register(
+    "!say",
+    async ({ message, rest }) => {
+      if (!message.guild || !isAdminOrPrivileged(message)) return;
+
+      const args = norm(rest).match(/^(\S+)\s+([\s\S]+)$/);
+      if (!args || !CHANNEL_REFERENCE_PATTERN.test(args[1])) {
+        await message.reply("Usage: `!say <channel/thread> <message>`");
+        return;
+      }
+
+      const [, channelId, content] = args;
+      await sendSay(message, channelId, content, (text) => message.reply(text));
+    },
+    "!say <channel/thread> <message> — post a message as the bot (admin/privileged)",
+    { admin: true, adminCategory: "Fun", allowOutsideAllowedChannels: true }
+  );
+
+  register(
+    "!edit",
+    async ({ message, rest }) => {
+      if (!message.guild || !isAdminOrPrivileged(message)) return;
+
+      const args = norm(rest).match(/^(\S+)\s+(\d{17,20})\s+([\s\S]+)$/);
+      if (!args || !CHANNEL_REFERENCE_PATTERN.test(args[1])) {
+        await message.reply("Usage: `!edit <channel/thread> <message id> <message>`");
+        return;
+      }
+
+      const [, reference, messageId, content] = args;
+      await editToyboxMessage(message, reference, messageId, content, (text) => message.reply(text));
+    },
+    "!edit <channel/thread> <message id> <message> — edit a message sent by the bot (admin/privileged)",
+    { admin: true, adminCategory: "Fun", allowOutsideAllowedChannels: true }
+  );
+
+  for (const command of ["say", "edit"]) {
+    const isEdit = command === "edit";
+    register.slash(
+      {
+        name: command,
+        description: isEdit
+          ? "Edit a message sent by the bot (admin/privileged; private confirmation)"
+          : "Post a message as the bot (admin/privileged; private confirmation)",
+        dm_permission: false,
+        options: [
+          {
+            type: ApplicationCommandOptionType.String,
+            name: "channel_id",
+            description: "Channel/thread ID, channel mention, or unique #channel name in this server",
+            required: true,
+            min_length: 1,
+            max_length: 101,
+          },
+          ...(isEdit ? [{
+            type: ApplicationCommandOptionType.String,
+            name: "message_id",
+            description: "ID of the bot's message to edit",
+            required: true,
+            min_length: 17,
+            max_length: 20,
+          }] : []),
+          {
+            type: ApplicationCommandOptionType.String,
+            name: "message",
+            description: isEdit ? "New message text" : "Message to post",
+            required: true,
+            min_length: 1,
+            max_length: 2000,
+          },
+        ],
+      },
+      async ({ interaction }) => {
+        const replyPrivately = (content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+        if (!interaction.guild) {
+          await replyPrivately("This command can only be used in a server.");
+          return;
+        }
+        if (!isAdminOrPrivileged(interaction)) {
+          await replyPrivately("You must be an admin or privileged user to use this command.");
+          return;
+        }
+
+        const reference = norm(interaction.options.getString("channel_id"));
+        const messageId = isEdit ? norm(interaction.options.getString("message_id")) : null;
+        const content = interaction.options.getString("message") ?? "";
+        if (!CHANNEL_REFERENCE_PATTERN.test(reference) || !content.trim() ||
+            (isEdit && !/^\d{17,20}$/.test(messageId))) {
+          const messageArg = isEdit ? " message_id:<message id>" : "";
+          await replyPrivately(`Usage: \`/${command} channel_id:<channel/thread>${messageArg} message:<message>\``);
+          return;
+        }
+
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const reply = (text) => interaction.editReply({ content: text });
+        if (isEdit) {
+          await editToyboxMessage(interaction, reference, messageId, content, reply);
+        } else {
+          await sendSay(interaction, reference, content, reply);
+        }
+      },
+      { admin: true, adminCategory: "Fun" }
+    );
+  }
+
   // ------------------------------- Bang: rig --------------------------------
   register(
     "!rig",

@@ -16,6 +16,7 @@ async function loadBotModule({
   };
 
   const dispatchMessage = vi.fn(async () => {});
+  const canBypassChannelAllowlist = vi.fn(() => false);
   const dispatchMessageHooks = vi.fn(async () => {});
   const dispatchInteraction = vi.fn(async () => {});
   const syncSlashCommands = vi.fn(async () => {});
@@ -24,6 +25,7 @@ async function loadBotModule({
 
   const buildCommandRegistry = vi.fn(() => ({
     dispatchMessage,
+    canBypassChannelAllowlist,
     dispatchMessageHooks,
     dispatchInteraction,
     listBang,
@@ -76,6 +78,7 @@ async function loadBotModule({
   return {
     buildCommandRegistry,
     dispatchMessage,
+    canBypassChannelAllowlist,
     dispatchMessageHooks,
     dispatchInteraction,
     syncSlashCommands,
@@ -138,6 +141,35 @@ describe("bot.js", () => {
 
     await handler({ guild: {}, author: { bot: true, id: "user1" }, channelId: "c1" });
     expect(dispatchMessageHooks).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispatches approved commands outside allowed channels without passive hooks", async () => {
+    const { client, dispatchMessage, dispatchMessageHooks, canBypassChannelAllowlist } = await loadBotModule({
+      allowedChannels: "c1",
+    });
+    canBypassChannelAllowlist.mockReturnValue(true);
+    const handler = client._events.on.get("messageCreate");
+    const message = { guild: {}, author: { id: "u1", bot: false }, channelId: "c2", content: "!say 123 hello" };
+
+    await handler(message);
+    expect(canBypassChannelAllowlist).toHaveBeenCalledWith(message);
+    expect(dispatchMessage).toHaveBeenCalledWith(message, { skipMessageHooks: true });
+    expect(dispatchMessageHooks).not.toHaveBeenCalled();
+  });
+
+  it("keeps DMs and bots blocked even if a command could bypass channel restrictions", async () => {
+    const { client, dispatchMessage, dispatchMessageHooks, canBypassChannelAllowlist } = await loadBotModule({
+      allowedChannels: "c1",
+    });
+    canBypassChannelAllowlist.mockReturnValue(true);
+    const handler = client._events.on.get("messageCreate");
+
+    await handler({ guild: null, author: { bot: false }, channelId: "dm", content: "!say 123 hello" });
+    await handler({ guild: {}, author: { id: "other-bot", bot: true }, channelId: "c2", content: "!say 123 hello" });
+    await handler({ guild: {}, author: { id: "user1", bot: true }, channelId: "c2", content: "!say 123 hello" });
+    expect(canBypassChannelAllowlist).not.toHaveBeenCalled();
+    expect(dispatchMessage).not.toHaveBeenCalled();
+    expect(dispatchMessageHooks).not.toHaveBeenCalled();
   });
 
   it("dispatches interactions through the registry", async () => {
