@@ -52,6 +52,7 @@ import {
   channelMention,
   nowMs,
 } from "./framework.js";
+import { logger } from "../shared/logger.js";
 
 const LAST_BY_GUILD = new Map(); // guildId -> snapshot
 
@@ -574,6 +575,15 @@ export function registerDealOrNoDeal(register) {
       if (!offer) return void (await reply({ message }, "Usage: `!dondoffer <banker offer text>`"));
 
       await message.channel.send(`📞 **BANKER OFFER:** ${offer}`);
+      try {
+        await message.delete();
+      } catch (err) {
+        logger.warn("games.dond.offer_cleanup_failed", {
+          guildId: message.guildId,
+          channelId: message.channelId,
+          error: logger.serializeError(err),
+        });
+      }
     },
     "!dondoffer <text> — announce banker offer",
     { admin: true, hideFromHelp: true }

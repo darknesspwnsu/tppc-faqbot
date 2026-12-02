@@ -633,6 +633,7 @@ Game commands generally follow a `!game` and `!game help` pattern. Many support 
 - `!rps`
 - `!bingo`
 - `!dond` (Deal or No Deal)
+- `!dondoffer <offer>` — post the formatted banker offer, then remove your command message (requires the bot's Manage Messages permission).
 - `!sz` (Safari Zone) — aliases: `!safari`, `!safarizone`
 - `!ev` (Exploding Voltorbs) — alias: `!voltorb`
 - `!ee` (Exploding Electrode) — alias: `!electrode`

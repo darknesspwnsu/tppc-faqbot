@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { __testables } from "../../games/deal_or_no_deal.js";
+import { describe, it, expect, vi } from "vitest";
+import { registerDealOrNoDeal, __testables } from "../../games/deal_or_no_deal.js";
 
 const { normalizePrizeLine, parsePrizesFromLines, unopenedIndices, otherUnopenedIndex, snapshotGame, revealAllText } =
   __testables;
@@ -61,4 +61,88 @@ describe("deal_or_no_deal helpers", () => {
     const text = revealAllText(snap);
     expect(typeof text).toBe("string");
   });
+});
+
+describe("dondoffer command cleanup", () => {
+  async function setup({ start = true } = {}) {
+    const commands = new Map();
+    const components = new Map();
+    const register = (name, handler) => commands.set(name, handler);
+    register.slash = vi.fn();
+    register.component = (prefix, handler) => components.set(prefix, handler);
+    registerDealOrNoDeal(register);
+
+    const channel = { id: "channel", send: vi.fn(async () => ({ id: "announcement" })) };
+    if (start) {
+      await components.get("dond_modal:")({
+        interaction: {
+          isModalSubmit: () => true,
+          customId: "dond_modal:2:contestant",
+          guildId: "guild",
+          channel,
+          user: { id: "host" },
+          fields: { getTextInputValue: () => "$1\n$2" },
+          reply: vi.fn(async () => {}),
+        },
+      });
+      channel.send.mockClear();
+    }
+
+    const message = {
+      guildId: "guild",
+      channelId: channel.id,
+      channel,
+      author: { id: "host" },
+      reply: vi.fn(async () => {}),
+      delete: vi.fn(async () => {}),
+    };
+    return { offer: commands.get("!dondoffer"), message, channel };
+  }
+
+  it("posts the banker announcement before deleting the host's command", async () => {
+    const { offer, message, channel } = await setup();
+    let finishSend;
+    channel.send.mockImplementationOnce(() => new Promise((resolve) => { finishSend = resolve; }));
+
+    const task = offer({ message, rest: "  A GoldenPikachu  " });
+    await vi.waitFor(() => expect(channel.send).toHaveBeenCalledWith("📞 **BANKER OFFER:** A GoldenPikachu"));
+    expect(message.delete).not.toHaveBeenCalled();
+
+    finishSend({ id: "offer" });
+    await task;
+    expect(message.delete).toHaveBeenCalledOnce();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it("keeps the announcement if deleting the command fails", async () => {
+    const { offer, message, channel } = await setup();
+    message.delete.mockRejectedValueOnce(Object.assign(new Error("Missing Permissions"), { code: 50013 }));
+
+    await expect(offer({ message, rest: "$100" })).resolves.toBeUndefined();
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith("📞 **BANKER OFFER:** $100");
+    expect(message.delete).toHaveBeenCalledOnce();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it("retains the command when sending the offer fails", async () => {
+    const { offer, message, channel } = await setup();
+    channel.send.mockRejectedValueOnce(new Error("Cannot send"));
+
+    await expect(offer({ message, rest: "$100" })).rejects.toThrow("Cannot send");
+    expect(message.delete).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing game", "wrong channel", "unauthorized user", "empty offer"])(
+    "retains the command for %s",
+    async (reason) => {
+      const { offer, message, channel } = await setup({ start: reason !== "missing game" });
+      if (reason === "wrong channel") message.channelId = "other-channel";
+      if (reason === "unauthorized user") message.author.id = "other-user";
+
+      await offer({ message, rest: reason === "empty offer" ? "  " : "$100" });
+      expect(channel.send).not.toHaveBeenCalled();
+      expect(message.delete).not.toHaveBeenCalled();
+      expect(message.reply).toHaveBeenCalledOnce();
+    }
+  );
 });
