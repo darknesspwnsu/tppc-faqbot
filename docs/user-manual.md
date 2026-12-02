@@ -527,6 +527,7 @@ the bot asks the reporter to retry and does not send an incomplete report.
 - `!advent claims today` or `/advent claims date:today` — today's report so far.
 - `!advent claims 2026-12-24` or `/advent claims date:2026-12-24` — one specific
   day's report, including previous years. Reports remain available after Advent.
+- `!advent claims count [today|yesterday|YYYY-MM-DD]` or `/advent claims mode:count [date:today|yesterday|YYYY-MM-DD]` — just the dated claim count, without a CSV or DM; defaults to yesterday. Slash counts are private replies. Omit `mode` or use `mode:report` for a CSV report by DM.
 - `!advent config` or `/advent config` — view this server's settings.
 - `!advent config role <role ID or mention>` — change the participant role.
 - `!advent config channel <thread ID or mention>` — change the public claim thread.

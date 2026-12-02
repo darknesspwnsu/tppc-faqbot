@@ -5,7 +5,7 @@ import { sendDm } from "../shared/dm.js";
 import { logger } from "../shared/logger.js";
 import { clearTimer, startTimeout } from "../shared/timer_utils.js";
 import { ADVENT_DEFAULT_PERIOD, ADVENT_TIME_ZONE, getAdventClaimPeriod } from "../configs/advent.js";
-import { getAdventSettings, updateAdventSettings, insertAdventClaim, getAdventClaims } from "./advent_store.js";
+import { getAdventSettings, updateAdventSettings, insertAdventClaim, getAdventClaims, countAdventClaims } from "./advent_store.js";
 
 const memberRequests = new Map();
 const roleCountSnapshots = new Map();
@@ -99,6 +99,7 @@ function helpText(prefix = "!", period = ADVENT_DEFAULT_PERIOD) {
     `• \`${prefix}claim\` or \`/claim\` — claim in the configured Advent thread; the participant role is required.`,
     "**Privileged users / Advent host:**",
     `• \`${prefix}advent claims [today|yesterday|YYYY-MM-DD]\` or \`/advent claims\` — DM one day's report (default: yesterday).`,
+    `• \`${prefix}advent claims count [today|yesterday|YYYY-MM-DD]\` or \`/advent claims mode:count\` — show just the count, without a CSV or DM (default: yesterday).`,
     `• \`${prefix}advent config\` — show settings.`,
     `• \`${prefix}advent config role|channel|host <ID or mention>\` or \`/advent config\` — update this server's settings.`,
     `• \`${prefix}rolecount <role ID or mention>\` or \`/rolecount\` — count current members with a role.`,
@@ -196,10 +197,14 @@ async function waitForClaims(guildId, date) {
   }
 }
 
-async function report(ctx, rawDate) {
+async function report(ctx, rawDate, { countOnly = false } = {}) {
   await requireManager(ctx);
   const date = reportDate(rawDate, ctx.atMs, ctx.period);
   if (date < eventDate(Date.now()).toISODate()) await waitForClaims(ctx.guildId, date);
+  if (countOnly) {
+    const count = await countAdventClaims({ guildId: ctx.guildId, date });
+    return respond(ctx, `Advent claims for **${date}** (TPPC time): **${count}**.`);
+  }
   const rows = await getAdventClaims({ guildId: ctx.guildId, date });
   const reportedAt = eventDate(Date.now());
   const result = await sendDm({
@@ -353,8 +358,10 @@ export function registerAdvent(register) {
       const [action = "help", ...args] = String(rest || "").trim().split(/\s+/).filter(Boolean);
       return run(ctx, action.toLowerCase(), async () => {
         if (action.toLowerCase() === "claims") {
-          if (args.length > 1) throw new AdventInputError("Reports accept one date at a time.");
-          return report(ctx, args[0]);
+          const countOnly = args[0]?.toLowerCase() === "count";
+          const dates = countOnly ? args.slice(1) : args;
+          if (dates.length > 1) throw new AdventInputError("Reports accept one date at a time.");
+          return report(ctx, dates[0], { countOnly });
         }
         if (action.toLowerCase() === "config") {
           if (!args.length) return configure(ctx, {});
@@ -372,8 +379,12 @@ export function registerAdvent(register) {
   register.slash({
     name: "advent", description: "Advent reports and server settings (privileged users or Advent host)", dm_permission: false,
     options: [
-      { type: Option.Subcommand, name: "claims", description: "DM a single day's Advent report, including past events",
-        options: [{ type: Option.String, name: "date", description: "today, yesterday (default), or YYYY-MM-DD" }] },
+      { type: Option.Subcommand, name: "claims", description: "Get a single day's Advent report or count, including past events",
+        options: [
+          { type: Option.String, name: "date", description: "today, yesterday (default), or YYYY-MM-DD" },
+          { type: Option.String, name: "mode", description: "DM a CSV report (default) or show just the count",
+            choices: [{ name: "Report (CSV by DM)", value: "report" }, { name: "Count only", value: "count" }] },
+        ] },
       { type: Option.Subcommand, name: "config", description: "Show or update this server's Advent role, public thread, and host",
         options: [
           { type: Option.Role, name: "role", description: "Participant role" },
@@ -385,7 +396,9 @@ export function registerAdvent(register) {
     const ctx = context(interaction, true);
     const sub = interaction.options.getSubcommand();
     return run(ctx, sub, () => {
-      if (sub === "claims") return report(ctx, interaction.options.getString("date"));
+      if (sub === "claims") return report(ctx, interaction.options.getString("date"), {
+        countOnly: interaction.options.getString("mode") === "count",
+      });
       const patch = {};
       const role = interaction.options.getRole("role");
       const channel = interaction.options.getChannel("channel");

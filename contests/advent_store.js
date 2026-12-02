@@ -52,3 +52,11 @@ export async function getAdventClaims({ guildId, date }) {
   );
   return rows;
 }
+
+export async function countAdventClaims({ guildId, date }) {
+  const [rows] = await getDb().execute(
+    "SELECT COUNT(*) AS total FROM advent_claims WHERE guild_id = ? AND claim_date = ?",
+    [String(guildId), date]
+  );
+  return Number(rows[0]?.total || 0);
+}

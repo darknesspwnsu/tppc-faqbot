@@ -6,7 +6,7 @@ vi.mock("../../configs/advent.js", () => ({
   ADVENT_DEFAULTS: { roleId: "00000", channelId: "11111", hostId: "22222" },
   ADVENT_BY_GUILD: { "12345": { hostId: "33333" } },
 }));
-import { getAdventSettings, updateAdventSettings, insertAdventClaim, getAdventClaims } from "../../contests/advent_store.js";
+import { getAdventSettings, updateAdventSettings, insertAdventClaim, getAdventClaims, countAdventClaims } from "../../contests/advent_store.js";
 
 beforeEach(() => mocks.execute.mockResolvedValue([[]]));
 
@@ -39,5 +39,14 @@ describe("Advent persistence", () => {
   it("queries exactly one guild and full date without filtering historical role membership", async () => {
     await getAdventClaims({ guildId: "12345", date: "2025-12-01" });
     expect(mocks.execute).toHaveBeenLastCalledWith(expect.stringContaining("WHERE guild_id = ? AND claim_date = ?"), ["12345", "2025-12-01"]);
+  });
+
+  it.each([0, "42"])("counts claims with a guild/date-scoped aggregate (%s)", async (total) => {
+    mocks.execute.mockResolvedValueOnce([[{ total }]]);
+    expect(await countAdventClaims({ guildId: "12345", date: "2025-12-01" })).toBe(Number(total));
+    expect(mocks.execute).toHaveBeenLastCalledWith(
+      "SELECT COUNT(*) AS total FROM advent_claims WHERE guild_id = ? AND claim_date = ?",
+      ["12345", "2025-12-01"]
+    );
   });
 });

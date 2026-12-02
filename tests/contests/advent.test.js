@@ -3,7 +3,7 @@ import { ChannelType } from "discord.js";
 import { ADVENT_DEV_BOT_ID } from "../../configs/advent.js";
 
 const mocks = vi.hoisted(() => ({
-  getAdventSettings: vi.fn(), updateAdventSettings: vi.fn(), insertAdventClaim: vi.fn(), getAdventClaims: vi.fn(),
+  getAdventSettings: vi.fn(), updateAdventSettings: vi.fn(), insertAdventClaim: vi.fn(), getAdventClaims: vi.fn(), countAdventClaims: vi.fn(),
   isAdminOrPrivileged: vi.fn(), sendDm: vi.fn(), error: vi.fn(),
 }));
 vi.mock("../../contests/advent_store.js", () => mocks);
@@ -70,6 +70,7 @@ beforeEach(async () => {
     return true;
   });
   mocks.getAdventClaims.mockResolvedValue([]);
+  mocks.countAdventClaims.mockResolvedValue(0);
   mocks.isAdminOrPrivileged.mockReturnValue(false);
   mocks.sendDm.mockResolvedValue({ ok: true });
   const register = vi.fn();
@@ -175,6 +176,134 @@ describe("public Advent claims", () => {
 });
 
 describe("Advent reports and access", () => {
+  it.each([
+    ["", "2026-12-09", 0],
+    [" today", "2026-12-10", 123],
+    [" yesterday", "2026-12-09", 4],
+    [" 2025-12-24", "2025-12-24", 19],
+  ])("returns only a count for claims count%s without a CSV or DM", async (date, expected, count) => {
+    mocks.countAdventClaims.mockResolvedValue(count);
+    const src = source({ userId: SETTINGS.hostId });
+    await bang("advent", src, `claims count${date}`);
+    expect(mocks.countAdventClaims).toHaveBeenCalledWith({ guildId: "12345", date: expected });
+    expect(output(src)).toBe(`Advent claims for **${expected}** (TPPC time): **${count}**.`);
+    expect(src.reply.mock.calls[0][0].files).toBeUndefined();
+    expect(mocks.getAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [null, "2026-12-09"],
+    ["today", "2026-12-10"],
+    ["yesterday", "2026-12-09"],
+    ["2025-12-24", "2025-12-24"],
+  ])("supports slash count mode for date %s without a CSV or DM", async (date, expected) => {
+    mocks.countAdventClaims.mockResolvedValue(12);
+    const src = source({ userId: SETTINGS.hostId });
+    src.options.getString.mockImplementation((name) => name === "mode" ? "count" : date);
+    await interaction("advent", src);
+    expect(mocks.countAdventClaims).toHaveBeenCalledWith({ guildId: "12345", date: expected });
+    expect(output(src)).toBe(`Advent claims for **${expected}** (TPPC time): **12**.`);
+    expect(src.deferReply).toHaveBeenCalledWith({ flags: 64 });
+    expect(src.editReply.mock.calls[0][0].files).toBeUndefined();
+    expect(mocks.getAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+  });
+
+  it("offers an optional slash mode with report and count choices", () => {
+    const config = slash.get("advent").def;
+    expect(config.dm_permission).toBe(false);
+    const mode = config.options.find((option) => option.name === "claims").options.find((option) => option.name === "mode");
+    expect(mode.required).not.toBe(true);
+    expect(mode.choices.map((choice) => choice.value)).toEqual(["report", "count"]);
+  });
+
+  it("keeps the explicit slash report mode as a CSV sent by DM", async () => {
+    const src = source({ userId: SETTINGS.hostId });
+    src.options.getString.mockImplementation((name) => name === "mode" ? "report" : "today");
+    await interaction("advent", src);
+    expect(mocks.getAdventClaims).toHaveBeenCalledWith({ guildId: "12345", date: "2026-12-10" });
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm.mock.calls[0][0].payload.files).toHaveLength(1);
+  });
+
+  it("denies nonstaff slash count requests", async () => {
+    const src = source();
+    src.options.getString.mockImplementation((name) => name === "mode" ? "count" : "today");
+    await interaction("advent", src);
+    expect(output(src)).toContain("Only privileged");
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+  });
+
+  it("allows privileged users to count claims in the current server", async () => {
+    mocks.isAdminOrPrivileged.mockReturnValue(true);
+    await bang("advent", source({ guildId: "54321" }), "CLAIMS COUNT today");
+    expect(mocks.countAdventClaims).toHaveBeenCalledWith({ guildId: "54321", date: "2026-12-10" });
+  });
+
+  it.each(["2026-12-25", "2026-11-30", "2026-12-32", "today yesterday"])("rejects invalid or batch count date %s", async (date) => {
+    await bang("advent", source({ userId: SETTINGS.hostId }), `claims count ${date}`);
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.getAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+  });
+
+  it("denies nonstaff and DM count requests", async () => {
+    const src = source();
+    await bang("advent", src, "claims count today");
+    expect(output(src)).toContain("Only privileged");
+    const dm = source({ userId: SETTINGS.hostId, guildId: null });
+    await bang("advent", dm, "claims count today");
+    expect(output(dm)).toContain("Use this command in the server");
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+  });
+
+  it("does not turn a failed count query into a zero count", async () => {
+    mocks.countAdventClaims.mockRejectedValue(new Error("connection lost"));
+    const src = source({ userId: SETTINGS.hostId });
+    await bang("advent", src, "claims count today");
+    expect(output(src)).toContain("couldn't complete");
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+  });
+
+  it("waits for a pre-midnight claim before counting yesterday", async () => {
+    vi.setSystemTime(new Date("2026-12-25T05:00:01Z"));
+    const entered = deferred(), finish = deferred();
+    const claimant = source({ timestamp: Date.parse("2026-12-25T04:59:59Z") });
+    claimant.guild.members.fetch.mockImplementation(() => { entered.resolve(); return finish.promise; });
+    mocks.countAdventClaims.mockImplementation(async () => claims.size);
+    const claimTask = bang("claim", claimant);
+    await entered.promise;
+    const reporter = source({ userId: SETTINGS.hostId });
+    const countTask = bang("advent", reporter, "claims count");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+    finish.resolve(member());
+    await Promise.all([claimTask, countTask]);
+    expect(output(reporter)).toBe("Advent claims for **2026-12-24** (TPPC time): **1**.");
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not return an incomplete count if a closed day's claims exceed the wait", async () => {
+    vi.setSystemTime(new Date("2026-12-25T05:00:01Z"));
+    const entered = deferred(), finish = deferred();
+    const claimant = source({ timestamp: Date.parse("2026-12-25T04:59:59Z") });
+    claimant.guild.members.fetch.mockImplementation(() => { entered.resolve(); return finish.promise; });
+    const claimTask = bang("claim", claimant);
+    await entered.promise;
+    const reporter = source({ userId: SETTINGS.hostId });
+    const countTask = bang("advent", reporter, "claims count");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await countTask;
+    expect(output(reporter)).toContain("still being saved");
+    expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+    expect(mocks.sendDm).not.toHaveBeenCalled();
+    finish.resolve(member()); await claimTask;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(["today", "yesterday", "2025-12-24"])("lets the nonprivileged host query %s", async (date) => {
     const src = source({ userId: SETTINGS.hostId });
     await bang("advent", src, `claims ${date}`);
