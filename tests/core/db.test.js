@@ -94,10 +94,30 @@ describe("db.js", () => {
         expect.stringMatching(/ALTER TABLE goldmarket_poll_runs[\s\S]*score_mode/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS notify_me/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS forum_thread_subscriptions/),
-        expect.stringMatching(/CREATE TABLE IF NOT EXISTS reminders/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS reminders[\s\S]*repeat_interval_ms BIGINT UNSIGNED NULL[\s\S]*repeat_timezone VARCHAR\(64\) NULL/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS scheduled_contest_commands/),
       ])
     );
+  });
+
+  it.each([0, 1])("migrates missing reminder recurrence columns only (existing=%s)", async (existing) => {
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("TABLE_NAME = 'reminders'")) return [[{ total: existing }]];
+      return [[]];
+    });
+    const { initDb } = await loadDbModule({
+      env: { DB_HOST: "127.0.0.1", DB_USER: "bot", DB_NAME: "tppc" }, pool: { execute },
+    });
+    await initDb();
+    const migrations = execute.mock.calls.filter(([sql]) => sql.includes("ALTER TABLE reminders"));
+    expect(migrations).toHaveLength(existing ? 0 : 3);
+    if (!existing) {
+      expect(migrations.map(([sql]) => sql)).toEqual([
+        "ALTER TABLE reminders ADD COLUMN repeat_interval_ms BIGINT UNSIGNED NULL",
+        "ALTER TABLE reminders ADD COLUMN repeat_timezone VARCHAR(64) NULL",
+        "ALTER TABLE reminders ADD COLUMN repeat_anchor_ms BIGINT UNSIGNED NULL",
+      ]);
+    }
   });
 
   it.each([0, 2])("converts Advent claim columns only when their charset needs migration (count=%s)", async (legacyColumns) => {

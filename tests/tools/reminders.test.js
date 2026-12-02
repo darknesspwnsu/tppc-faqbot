@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMocks = vi.hoisted(() => ({
   getDb: vi.fn(),
@@ -29,6 +29,7 @@ function makeInteraction({
   messageId,
   time,
   at,
+  repeat,
   userId = "u1",
   isAdmin = false,
 } = {}) {
@@ -50,6 +51,7 @@ function makeInteraction({
         if (key === "message_id") return messageId;
         if (key === "time") return time;
         if (key === "at") return at;
+        if (key === "repeat") return repeat;
         if (key === "notify_id") return phrase;
         if (key === "reminder_id") return phrase;
         return null;
@@ -89,6 +91,11 @@ describe("tools/reminders", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __testables.resetState();
+  });
+
+  afterEach(() => {
+    __testables.resetState();
+    vi.useRealTimers();
   });
 
   it("sets a notifyme phrase", async () => {
@@ -754,6 +761,212 @@ describe("tools/reminders", () => {
     expectReminderSetReply(interaction.reply, Math.floor(expectedMs / 1000));
 
     vi.useRealTimers();
+  });
+
+  it.each(["nope", "0", "30s", "2y"])("rejects invalid repeat interval %s without saving", async (repeat) => {
+    const execute = vi.fn(async () => [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "set", phrase: "advent", time: "10m", repeat });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({
+      content: expect.stringContaining("repeat interval from 1 minute to 1 year"),
+    }));
+    expect(interaction.user.send).not.toHaveBeenCalled();
+    expect(execute.mock.calls.some(([sql]) => sql.includes("INSERT INTO reminders"))).toBe(false);
+  });
+
+  it("persists recurring reminders and advances their original cadence after each delivery", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("INSERT INTO reminders")) return [{ insertId: 20 }];
+      if (sql.includes("UPDATE reminders")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "set", phrase: "advent", time: "1s", repeat: "1m" });
+    const send = vi.fn(async () => {});
+    interaction.client.users.fetch.mockResolvedValue({ send });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    const first = Date.now() + 1000;
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO reminders"),
+      ["u1", "g1", "c1", null, "advent", first, 60000, null, null]);
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({
+      content: expect.stringContaining("Repeats every 1 minute until removed"),
+    }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [first + 60000, 20, "u1"]);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [first + 120000, 20, "u1"]);
+    expect(execute.mock.calls.some(([sql]) => sql.includes("DELETE FROM reminders"))).toBe(false);
+  });
+
+  it.each([
+    ["1d", "2026-03-07T12:00:00Z", "2026-03-08T11:00:00Z", "America/New_York"],
+    ["daily", "2026-10-31T11:00:00Z", "2026-11-01T12:00:00Z", "America/New_York"],
+    ["1w", "2026-03-01T12:00:00Z", "2026-03-08T11:00:00Z", "America/New_York"],
+    ["24h", "2026-03-07T12:00:00Z", "2026-03-08T12:00:00Z", null],
+  ])("keeps %s on the requested calendar or elapsed-time schedule", async (repeat, first, next, zone) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(new Date(first).getTime() - 1000));
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("INSERT INTO reminders")) return [{ insertId: 21 }];
+      if (sql.includes("UPDATE reminders")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "set", phrase: "advent", time: "1s", repeat });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    expect(execute.mock.calls.find(([sql]) => sql.includes("INSERT INTO reminders"))[1][7]).toBe(zone);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [new Date(next).getTime(), 21, "u1"]);
+  });
+
+  it("uses an explicit fixed-offset timezone for daily alarms", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-07T11:00:00Z"));
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("INSERT INTO reminders")) return [{ insertId: 22 }];
+      if (sql.includes("UPDATE reminders")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "set", phrase: "advent", at: "7am -05:00", repeat: "1d" });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    expect(execute.mock.calls.find(([sql]) => sql.includes("INSERT INTO reminders"))[1])
+      .toEqual(["u1", "g1", "c1", null, "advent", Date.parse("2026-03-07T12:00:00Z"), 86400000, "-05:00", Date.parse("2026-03-07T12:00:00Z")]);
+    await vi.advanceTimersByTimeAsync(3600000);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [Date.parse("2026-03-08T12:00:00Z"), 22, "u1"]);
+  });
+
+  it("loads overdue recurring reminders after restart, delivers once, and skips missed occurrences", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-05T12:00:00Z"));
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("SELECT id, user_id, guild_id")) return [[{
+        id: 23, user_id: "u1", phrase: "advent", remind_at_ms: Date.parse("2026-01-01T12:00:00Z"),
+        repeat_interval_ms: 86400000, repeat_timezone: "America/New_York",
+      }]];
+      if (sql.includes("UPDATE reminders")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "list" });
+    const send = vi.fn(async () => {});
+    interaction.client.users.fetch.mockResolvedValue({ send });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [Date.parse("2026-01-06T12:00:00Z"), 23, "u1"]);
+    await vi.advanceTimersByTimeAsync(86400000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("restores the requested local time after a daylight-saving gap and restart", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-08T07:30:00Z"));
+    // 02:30 was shifted to 03:30 for the spring gap; retain the original 02:30 anchor.
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("SELECT id, user_id, guild_id")) return [[{
+        id: 25, user_id: "u1", phrase: "advent", remind_at_ms: Date.now(),
+        repeat_interval_ms: 86400000, repeat_timezone: "America/New_York",
+        repeat_anchor_ms: Date.parse("2026-03-07T07:30:00Z"),
+      }]];
+      if (sql.includes("UPDATE reminders")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction: makeInteraction({ sub: "list" }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE reminders"), [Date.parse("2026-03-09T06:30:00Z"), 25, "u1"]);
+  });
+
+  it("clears pending timers for the requesting user while retaining other users' reminders", async () => {
+    vi.useFakeTimers();
+    const execute = vi.fn(async () => [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "clear" });
+    const send = vi.fn(async () => {});
+    interaction.client.users.fetch.mockResolvedValue({ send });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction: makeInteraction({ sub: "list" }) });
+    __testables.scheduleReminder({ id: 26, userId: "u1", phrase: "advent", remindAtMs: Date.now() + 1000, repeatIntervalMs: 60000 });
+    __testables.scheduleReminder({ id: 27, userId: "u2", phrase: "trade", remindAtMs: Date.now() + 1000 });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(interaction.client.users.fetch).toHaveBeenCalledExactlyOnceWith("u2");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["unset", "clear"])("cancels a recurring reminder with %s during delivery without rearming", async (sub) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("SELECT id, phrase, message_id")) return [[{ id: 24, phrase: "advent", remind_at_ms: Date.now() }]];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub, phrase: "1" });
+    let finishSend;
+    const send = vi.fn(() => new Promise((resolve) => { finishSend = resolve; }));
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction: makeInteraction({ sub: "list" }) });
+    __testables.setBootClient(interaction.client);
+    interaction.client.users.fetch.mockResolvedValue({ send });
+    __testables.scheduleReminder({ id: 24, userId: "u1", phrase: "advent", remindAtMs: Date.now() + 1000, repeatIntervalMs: 60000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    finishSend();
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls.some(([sql]) => sql.includes("UPDATE reminders"))).toBe(false);
+  });
+
+  it("does not rearm a recurring reminder deleted while its next time is being saved", async () => {
+    vi.useFakeTimers();
+    let finishUpdate;
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("UPDATE reminders")) return new Promise((resolve) => { finishUpdate = resolve; });
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "clear" });
+    const send = vi.fn(async () => {});
+    interaction.client.users.fetch.mockResolvedValue({ send });
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction: makeInteraction({ sub: "list" }) });
+    __testables.setBootClient(interaction.client);
+    __testables.scheduleReminder({ id: 28, userId: "u1", phrase: "advent", remindAtMs: Date.now() + 1000, repeatIntervalMs: 60000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(finishUpdate).toBeTypeOf("function");
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+    finishUpdate([{ affectedRows: 1 }]);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows recurrence and next delivery in the reminder list", async () => {
+    expect(__testables.renderRemindList([{
+      phrase: "advent", remindAtMs: 1767268800000, repeatIntervalMs: 86400000, repeatTimezone: "America/New_York",
+    }])).toContain("advent — <t:1767268800:R> — repeats every 1 day (America/New_York)");
   });
 
   it("sets a remindme using an absolute datetime (default timezone)", async () => {

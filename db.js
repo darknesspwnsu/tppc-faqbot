@@ -856,6 +856,9 @@ export async function initDb() {
       message_id VARCHAR(32),
       phrase TEXT,
       remind_at_ms BIGINT UNSIGNED NOT NULL,
+      repeat_interval_ms BIGINT UNSIGNED NULL,
+      repeat_timezone VARCHAR(64) NULL,
+      repeat_anchor_ms BIGINT UNSIGNED NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (id),
       KEY reminder_user_idx (user_id),
@@ -865,6 +868,23 @@ export async function initDb() {
     [],
     "init.reminders"
   );
+
+  for (const [column, definition] of [
+    ["repeat_interval_ms", "BIGINT UNSIGNED NULL"],
+    ["repeat_timezone", "VARCHAR(64) NULL"],
+    ["repeat_anchor_ms", "BIGINT UNSIGNED NULL"],
+  ]) {
+    const [rows] = await execDb(
+      db,
+      `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'reminders' AND COLUMN_NAME = ?`,
+      [process.env.DB_NAME, column],
+      `init.reminders_${column}_check`
+    );
+    if (!Number(rows?.[0]?.total || 0)) {
+      await execDb(db, `ALTER TABLE reminders ADD COLUMN ${column} ${definition}`, [], `init.reminders_${column}`);
+    }
+  }
 
   await execDb(
     db,

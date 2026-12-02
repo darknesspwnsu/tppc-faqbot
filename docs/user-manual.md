@@ -410,6 +410,7 @@ Tracks message counts in configured channels (may include forum threads if your 
 - `/remindme set messageID:<id> <time>`
 - `/remindme set phrase:<phrase> at:<datetime>`
 - `/remindme set messageID:<id> at:<datetime>`
+- `/remindme set phrase:Claim advent at:7am repeat:1d` — daily alarm
 - `/remindme list`
 - `/remindme unset <number from /remindme list>`
 - `/remindme clear` — clear all reminders
@@ -422,6 +423,8 @@ Tracks message counts in configured channels (may include forum threads if your 
 - `time` supports fractional values like `1.5h`
 - `at:` accepts common formats like `2026-01-18 19:30`, `01/18/2026 7:30 PM`, `Jan 18 2026 7:30 PM`, or `7am tomorrow`
 - Timezone defaults to America/New_York; add `UTC`, `ET`, or an offset like `-05:00` to override
+- Optional `repeat:` accepts intervals from `1m` to `1y` (also `hourly`, `daily`, `weekly`). Whole days/weeks keep the same local time across daylight-saving changes; hours/minutes use elapsed time.
+- Recurring reminders survive restarts and continue until `/remindme unset` or `/remindme clear`. Missed occurrences produce one catch-up reminder, then resume the schedule.
 
 ---
 

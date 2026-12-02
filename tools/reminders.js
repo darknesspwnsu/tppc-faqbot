@@ -14,6 +14,7 @@ import { startTimeout, clearTimer } from "../shared/timer_utils.js";
 const MAX_NOTIFY_PER_USER = 10;
 const MAX_NOTIFY_IGNORED_USERS = 25;
 const MAX_REMIND_PER_USER = 10;
+const MIN_REPEAT_MS = 60_000;
 const MAX_DURATION_SECONDS = 365 * 24 * 60 * 60;
 const MAX_TIMEOUT_MS = 2_000_000_000; // ~23 days (setTimeout limit safety)
 const DEFAULT_REMINDME_TZ = "America/New_York";
@@ -128,6 +129,46 @@ function parseDurationExtended(raw) {
   if (u === "mo" || u === "mon" || u.startsWith("month")) return v * 30 * 86400;
   if (u.startsWith("y")) return v * 365 * 86400;
   return null;
+}
+
+function parseRepeat(raw, zone) {
+  const value = String(raw || "").trim().toLowerCase();
+  if (!value) return { repeatIntervalMs: null, repeatTimezone: null };
+  const interval = { hourly: "1h", daily: "1d", weekly: "1w" }[value] || value;
+  const repeatIntervalMs = parseDurationExtended(interval) * 1000;
+  if (!Number.isSafeInteger(repeatIntervalMs) || repeatIntervalMs < MIN_REPEAT_MS ||
+      repeatIntervalMs > MAX_DURATION_SECONDS * 1000) return null;
+  // Whole days/weeks follow the local clock across daylight-saving changes.
+  const calendarDays = /^\d+\s*(d|day|days|w|week|weeks)$/.test(interval);
+  return { repeatIntervalMs, repeatTimezone: calendarDays ? zone : null };
+}
+
+function repeatLabel(reminder) {
+  const ms = reminder.repeatIntervalMs;
+  if (!ms) return "";
+  const units = [[604800000, "week"], [86400000, "day"], [3600000, "hour"], [60000, "minute"], [1000, "second"]];
+  const [size, unit] = units.find(([size]) => ms % size === 0) || units.at(-1);
+  const count = ms / size;
+  const zone = reminder.repeatTimezone ? ` (${reminder.repeatTimezone})` : "";
+  return `every ${count} ${unit}${count === 1 ? "" : "s"}${zone}`;
+}
+
+function nextReminderTime(reminder, nowMs = Date.now()) {
+  const intervalMs = reminder.repeatIntervalMs;
+  if (!intervalMs) return null;
+  if (reminder.repeatTimezone) {
+    const days = intervalMs / 86400000;
+    const due = DateTime.fromMillis(reminder.remindAtMs, { zone: reminder.repeatTimezone });
+    const anchor = DateTime.fromMillis(reminder.repeatAnchorMs ?? reminder.remindAtMs, { zone: reminder.repeatTimezone });
+    const clock = { hour: anchor.hour, minute: anchor.minute, second: anchor.second, millisecond: anchor.millisecond };
+    const elapsedDays = DateTime.fromMillis(nowMs, { zone: reminder.repeatTimezone })
+      .startOf("day").diff(due.startOf("day"), "days").days;
+    let next = due.plus({ days: Math.max(1, Math.floor(elapsedDays / days)) * days }).set(clock);
+    if (next.toMillis() <= nowMs) next = next.plus({ days }).set(clock);
+    return next.toMillis();
+  }
+  const steps = Math.max(1, Math.floor((nowMs - reminder.remindAtMs) / intervalMs) + 1);
+  return reminder.remindAtMs + steps * intervalMs;
 }
 
 function formatQuoteBlock(text) {
@@ -413,7 +454,7 @@ async function countNotifyEntries({ userId }) {
 async function listReminders({ userId }) {
   const db = getDb();
   const [rows] = await db.execute(
-    `SELECT id, phrase, message_id, channel_id, guild_id, remind_at_ms
+    `SELECT id, phrase, message_id, channel_id, guild_id, remind_at_ms, repeat_interval_ms, repeat_timezone, repeat_anchor_ms
      FROM reminders
      WHERE user_id = ?
      ORDER BY remind_at_ms ASC`,
@@ -426,6 +467,9 @@ async function listReminders({ userId }) {
     channelId: row.channel_id ? String(row.channel_id) : "",
     guildId: row.guild_id ? String(row.guild_id) : "",
     remindAtMs: Number(row.remind_at_ms),
+    repeatIntervalMs: Number(row.repeat_interval_ms) || null,
+    repeatTimezone: row.repeat_timezone || null,
+    repeatAnchorMs: Number(row.repeat_anchor_ms) || null,
   }));
 }
 
@@ -436,11 +480,14 @@ async function addReminder({
   messageId,
   phrase,
   remindAtMs,
+  repeatIntervalMs,
+  repeatTimezone,
+  repeatAnchorMs,
 }) {
   const db = getDb();
   const [result] = await db.execute(
-    `INSERT INTO reminders (user_id, guild_id, channel_id, message_id, phrase, remind_at_ms)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO reminders (user_id, guild_id, channel_id, message_id, phrase, remind_at_ms, repeat_interval_ms, repeat_timezone, repeat_anchor_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       String(userId),
       guildId ? String(guildId) : null,
@@ -448,6 +495,9 @@ async function addReminder({
       messageId ? String(messageId) : null,
       phrase ? String(phrase) : null,
       Number(remindAtMs),
+      repeatIntervalMs || null,
+      repeatTimezone || null,
+      repeatAnchorMs || null,
     ]
   );
   const id = Number(result?.insertId);
@@ -465,12 +515,15 @@ async function deleteReminder({ id, userId }) {
 async function clearReminders({ userId }) {
   const db = getDb();
   await db.execute(`DELETE FROM reminders WHERE user_id = ?`, [String(userId)]);
+  for (const [id, entry] of remindersById) {
+    if (entry.reminder.userId === userId) clearReminderTimeout(id);
+  }
 }
 
 async function loadAllReminders() {
   const db = getDb();
   const [rows] = await db.execute(
-    `SELECT id, user_id, guild_id, channel_id, message_id, phrase, remind_at_ms
+    `SELECT id, user_id, guild_id, channel_id, message_id, phrase, remind_at_ms, repeat_interval_ms, repeat_timezone, repeat_anchor_ms
      , created_at
      FROM reminders`
   );
@@ -483,27 +536,23 @@ async function loadAllReminders() {
       messageId: row.message_id ? String(row.message_id) : "",
       phrase: row.phrase ? String(row.phrase) : "",
       remindAtMs: Number(row.remind_at_ms),
+      repeatIntervalMs: Number(row.repeat_interval_ms) || null,
+      repeatTimezone: row.repeat_timezone || null,
+      repeatAnchorMs: Number(row.repeat_anchor_ms) || null,
       createdAtMs: row.created_at ? new Date(row.created_at).getTime() : null,
     };
-    if (reminder.remindAtMs <= Date.now()) {
-      void fireReminder(reminder);
-    } else {
-      scheduleReminder(reminder);
-    }
+    scheduleReminder(reminder);
   }
 }
 
 async function boot(client) {
+  if (client) boot.client = client;
   if (booted) return;
   booted = true;
   try {
     await loadAllReminders();
   } catch (err) {
     console.error("[reminders] failed to load reminders:", err);
-  }
-  // keep reference to client for reminder delivery
-  if (client) {
-    boot.client = client;
   }
 }
 
@@ -516,6 +565,8 @@ function clearReminderTimeout(id) {
 function scheduleReminder(reminder) {
   if (!reminder || !Number.isFinite(reminder.remindAtMs)) return;
   clearReminderTimeout(reminder.id);
+  const entry = { reminder, timeout: null, firing: false };
+  remindersById.set(reminder.id, entry);
 
   const delay = reminder.remindAtMs - Date.now();
   if (delay <= 0) {
@@ -524,20 +575,19 @@ function scheduleReminder(reminder) {
   }
 
   const wait = Math.min(delay, MAX_TIMEOUT_MS);
-  const timeout = startTimeout({
+  entry.timeout = startTimeout({
     label: `reminder:${reminder.id}`,
     ms: wait,
     fn: () => {
-    const remaining = reminder.remindAtMs - Date.now();
-    if (remaining > 0) {
-      scheduleReminder(reminder);
-      return;
-    }
-    void fireReminder(reminder);
+      if (remindersById.get(reminder.id) !== entry) return;
+      const remaining = reminder.remindAtMs - Date.now();
+      if (remaining > 0) {
+        scheduleReminder(reminder);
+        return;
+      }
+      void fireReminder(reminder);
     },
   });
-
-  remindersById.set(reminder.id, { reminder, timeout });
 }
 
 function formatSetTimestamp(fromMs) {
@@ -546,20 +596,25 @@ function formatSetTimestamp(fromMs) {
 }
 
 async function fireReminder(reminder) {
-  clearReminderTimeout(reminder.id);
+  const entry = remindersById.get(reminder.id);
+  if (!entry || entry.firing) return;
+  entry.firing = true;
+  clearTimer(entry.timeout, `reminder:${reminder.id}`);
+  entry.timeout = null;
 
   try {
     const client = boot.client;
     if (!client) return;
     const user = await client.users.fetch(reminder.userId);
-    if (!user) return;
+    if (!user || remindersById.get(reminder.id) !== entry) return;
     const link = formatLink({
       guildId: reminder.guildId,
       channelId: reminder.channelId,
       messageId: reminder.messageId,
     });
     const setAt = formatSetTimestamp(reminder.createdAtMs);
-    const suffix = setAt ? ` (set ${setAt})` : "";
+    const repeat = repeatLabel(reminder);
+    const suffix = `${setAt ? ` (set ${setAt})` : ""}${repeat ? ` — repeats ${repeat}; cancel with /remindme unset or /remindme clear.` : ""}`;
     let res = { ok: true };
     if (reminder.messageId && link) {
       res = await sendDm({
@@ -582,11 +637,32 @@ async function fireReminder(reminder) {
     void metrics.increment("remindme.trigger", { status: "error" });
     console.warn("[reminders] failed to deliver reminder:", err);
   } finally {
+    if (remindersById.get(reminder.id) !== entry) return;
+    const nextMs = nextReminderTime(reminder);
+    if (nextMs) {
+      try {
+        const [result] = await getDb().execute(
+          `UPDATE reminders SET remind_at_ms = ? WHERE id = ? AND user_id = ?`,
+          [nextMs, reminder.id, reminder.userId]
+        );
+        if (result?.affectedRows === 0) {
+          clearReminderTimeout(reminder.id);
+          return;
+        }
+      } catch (err) {
+        console.warn("[reminders] failed to save next reminder time:", err);
+      }
+      if (remindersById.get(reminder.id) === entry) {
+        scheduleReminder({ ...reminder, remindAtMs: nextMs });
+      }
+      return;
+    }
     try {
       await deleteReminder({ id: reminder.id, userId: reminder.userId });
     } catch (err) {
       console.warn("[reminders] failed to delete reminder:", err);
     }
+    if (remindersById.get(reminder.id) === entry) clearReminderTimeout(reminder.id);
   }
 }
 
@@ -648,7 +724,8 @@ function renderRemindList(items) {
   const lines = items.map((x, idx) => {
     const label = x.phrase || `Message ${x.messageId}`;
     const when = x.remindAtMs ? `<t:${Math.floor(x.remindAtMs / 1000)}:R>` : "";
-    return `${idx + 1}. ${label}${when ? ` — ${when}` : ""}`;
+    const repeat = repeatLabel(x);
+    return `${idx + 1}. ${label}${when ? ` — ${when}` : ""}${repeat ? ` — repeats ${repeat}` : ""}`;
   });
   return `Your reminders:\n${lines.join("\n")}`;
 }
@@ -1167,6 +1244,12 @@ export function registerReminders(register) {
             },
             {
               type: 3,
+              name: "repeat",
+              description: "Repeat interval, 1m–1y (e.g. 1d, 1w, 2h); omit for a one-time reminder",
+              required: false,
+            },
+            {
+              type: 3,
               name: "message_id",
               description: "Message ID to link",
               required: false,
@@ -1210,6 +1293,7 @@ export function registerReminders(register) {
         const messageId = norm(interaction.options?.getString?.("message_id"));
         const timeRaw = norm(interaction.options?.getString?.("time"));
         const atRaw = norm(interaction.options?.getString?.("at"));
+        const repeatRaw = norm(interaction.options?.getString?.("repeat"));
         if ((phrase && messageId) || (!phrase && !messageId)) {
           await interaction.reply({
             content: "Please provide exactly one of `phrase` or `message_id`.",
@@ -1234,6 +1318,7 @@ export function registerReminders(register) {
 
         let remindAtMs = null;
         let tzNote = "";
+        let zone = DEFAULT_REMINDME_TZ;
         if (timeRaw) {
           const seconds = parseDurationExtended(timeRaw);
           if (!Number.isFinite(seconds) || seconds <= 0) {
@@ -1261,6 +1346,7 @@ export function registerReminders(register) {
             return;
           }
           remindAtMs = parsed.dt.toMillis();
+          zone = parsed.zone;
           if (!parsed.explicitZone) {
             tzNote = " (No timezone specified in input, assuming TPPC time (EST).)";
           }
@@ -1280,6 +1366,16 @@ export function registerReminders(register) {
             return;
           }
         }
+
+        const recurrence = parseRepeat(repeatRaw, zone);
+        if (!recurrence) {
+          await interaction.reply({
+            content: "Please provide a repeat interval from 1 minute to 1 year (e.g. 10m, 2h, 1d, 1w).",
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+        recurrence.repeatAnchorMs = recurrence.repeatTimezone ? remindAtMs : null;
 
         const dmOk = await ensureDmAvailable(interaction.user, "remindme");
         if (!dmOk) {
@@ -1326,6 +1422,7 @@ export function registerReminders(register) {
           messageId: messageId || "",
           phrase: phrase || "",
           remindAtMs,
+          ...recurrence,
         });
         if (!id) {
           await interaction.reply({
@@ -1343,13 +1440,14 @@ export function registerReminders(register) {
           messageId: messageId || "",
           phrase: phrase || "",
           remindAtMs,
+          ...recurrence,
           createdAtMs: Date.now(),
         });
 
         const whenLabel = `<t:${Math.floor(remindAtMs / 1000)}:f>`;
         void metrics.increment("remindme.set", { status: "ok" });
         await interaction.reply({
-          content: `✅ Reminder set for ${whenLabel}.${tzNote}`,
+          content: `✅ Reminder set for ${whenLabel}.${tzNote}${recurrence.repeatIntervalMs ? ` Repeats ${repeatLabel(recurrence)} until removed with /remindme unset or /remindme clear.` : ""}`,
           flags: MessageFlags.Ephemeral,
         });
         return;
