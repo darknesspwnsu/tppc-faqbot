@@ -21,7 +21,7 @@ function setup(sub = "add", values = {}) {
   const definitions = {};
   const expose = vi.fn();
   registerPoints({ expose, slash: (def, handler, opts) => { definitions[def.name] = { def, handler, opts }; } });
-  const inputs = { user: "123", amount: 20, reason: "Contest adjustment", from: "123", to: "456", ...values };
+  const inputs = { user: sub === "balance" ? null : "123", amount: 20, reason: "Contest adjustment", from: "123", to: "456", ...values };
   const interaction = {
     guildId: "g1", channelId: "c1", user: { id: "999" }, deferred: false, replied: false,
     deferReply: vi.fn(async () => { interaction.deferred = true; }), editReply: vi.fn(), reply: vi.fn(),
@@ -68,6 +68,7 @@ describe("slash wallet command visibility", () => {
     expect(expose).not.toHaveBeenCalled();
     expect(Object.keys(definitions)).toEqual(["balance", "currency"]);
     expect(definitions.balance.def).toMatchObject({ name: "balance", dm_permission: false });
+    expect(definitions.balance.def.options).toEqual([expect.objectContaining({ name: "user", type: 6, required: false })]);
     expect(definitions.currency.opts).toMatchObject({ admin: true });
     const subs = definitions.currency.def.options;
     expect(subs.map(sub => sub.name)).toEqual(["add", "remove", "set", "transfer", "history"]);
@@ -81,7 +82,7 @@ describe("slash wallet command visibility", () => {
   });
 
   it("shows the invoking member's wallet in a private card after acknowledging", async () => {
-    const fixture = setup();
+    const fixture = setup("balance");
     await fixture.balance();
     expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
     expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "999");
@@ -90,6 +91,37 @@ describe("slash wallet command visibility", () => {
     expect(fixture.content()).toContain("**1,250 points**");
     expect(fixture.content()).toContain("loot, trivia, and scramble");
     expect(fixture.payload().allowedMentions.parse).toEqual([]);
+  });
+
+  it("lets an ordinary member explicitly select their own wallet", async () => {
+    const fixture = setup("balance", { user: "999" });
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "999");
+    expect(fixture.content()).toContain("Your wallet");
+  });
+
+  it("privately rejects an ordinary member targeting someone else before reading their wallet", async () => {
+    const fixture = setup("balance", { user: "123" });
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(fixture.content()).toContain("You can only view your own balance");
+    expect(store.walletBalance).not.toHaveBeenCalled();
+    expect(fixture.interaction.guild.members.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows a staff-selected wallet privately within the invoking server without changing points", async () => {
+    const fixture = setup("balance", { user: "123" });
+    fixture.interaction.guildId = "g2";
+    isAdminOrPrivileged.mockReturnValue(true);
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g2", "123");
+    expect(fixture.content()).toContain("Member wallet\n<@123>\n**1,250 points**");
+    expect(fixture.payload().allowedMentions.parse).toEqual([]);
+    expect(store.adjustPoints).not.toHaveBeenCalled();
+    expect(store.setPoints).not.toHaveBeenCalled();
+    expect(store.transferPoints).not.toHaveBeenCalled();
   });
 
   it("rejects direct-message balance reads and staff writes", async () => {
@@ -147,7 +179,7 @@ describe("shop-only balance channel rules", () => {
 
   it("shows an ordinary member's balance privately inside the configured shop channel", async () => {
     restrictShop();
-    const fixture = setup();
+    const fixture = setup("balance");
     fixture.interaction.channelId = "shop-channel";
     vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
     await fixture.balance();
@@ -158,13 +190,24 @@ describe("shop-only balance channel rules", () => {
 
   it("lets privileged staff check their balance outside the shop and global channel lists", async () => {
     restrictShop();
-    const fixture = setup();
+    const fixture = setup("balance");
     isAdminOrPrivileged.mockReturnValue(true);
     vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
     await fixture.balance();
     expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
     expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "999");
     expect(fixture.content()).toContain("Your wallet");
+  });
+
+  it("lets privileged staff check another wallet privately outside the shop and global channel lists", async () => {
+    restrictShop();
+    const fixture = setup("balance", { user: "123" });
+    isAdminOrPrivileged.mockReturnValue(true);
+    vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "123");
+    expect(fixture.content()).toContain("Member wallet");
   });
 
   it("keeps currency management public and available outside the shop channel when globally allowed", async () => {

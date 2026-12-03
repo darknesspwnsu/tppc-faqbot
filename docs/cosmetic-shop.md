@@ -116,7 +116,7 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | `/shop` | Public catalogue with category selection, item prices, Buy buttons, and pagination |
 | `/inventory` | Public collection with wallet balance, ownership, equipped state, purchase/refund amounts, and owner-only style controls |
 | `/refund` | Private refundable-item picker, refund amount, and confirmation |
-| `/balance` | Private shared-wallet balance |
+| `/balance [user]` | Private shared-wallet balance; another member's balance requires admin/privileged access |
 
 The shop shows five items per page. Preset roles are grouped into Basic icons,
 Premium icons, and Name colours; custom listings appear in Other. Buy buttons
@@ -155,7 +155,12 @@ icon, so staff and booster displays need testing alongside shop styles.
 ## Staff points management
 
 Admin/privileged members can award contest prizes, apply penalties, and move
-wallet funds when an account is replaced. Use actual member mentions or replace
+wallet funds when an account is replaced. Use `/balance user:@Member` to check
+another member's current wallet privately. The optional user field is visible to
+everyone, but ordinary members can only view their own wallet; `/balance` without a
+user always checks your own wallet. Selecting someone else returns a private
+denial for ordinary members. `/currency history` lists staff adjustments,
+not the current balance. Use actual member mentions or replace
 the uppercase user ID placeholders below with numeric Discord user IDs:
 
 Select a `/currency` subcommand in Discord and fill its named fields:

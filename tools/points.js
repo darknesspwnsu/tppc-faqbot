@@ -119,10 +119,18 @@ export function registerPoints(register) {
   };
 
   register.slash(
-    new SlashCommandBuilder().setName("balance").setDescription("Check your points wallet privately").setDMPermission(false).toJSON(),
+    new SlashCommandBuilder().setName("balance").setDescription("Check your points wallet privately").setDMPermission(false)
+      .addUserOption(option => option.setName("user").setDescription("Member to check; viewing another member requires staff access"))
+      .toJSON(),
     guarded(async (interaction, respond) => {
-      const balance = await walletBalance(interaction.guildId, interaction.user.id);
-      return respond(card("Your wallet", `**${displayAmount(balance)} points**\n\nEarn points through loot, trivia, and scramble. Spend them on permanent cosmetics in /shop.`));
+      const target = interaction.options.getUser("user");
+      const targetId = target ? userId(target.id) : interaction.user.id;
+      const isOwnWallet = targetId === interaction.user.id;
+      if (!isOwnWallet && !isAdminOrPrivileged(interaction)) throw new PointsError("You can only view your own balance. Run /balance without a user, or select yourself.");
+      const balance = await walletBalance(interaction.guildId, targetId);
+      return respond(card(isOwnWallet ? "Your wallet" : "Member wallet", isOwnWallet
+        ? `**${displayAmount(balance)} points**\n\nEarn points through loot, trivia, and scramble. Spend them on permanent cosmetics in /shop.`
+        : `<@${targetId}>\n**${displayAmount(balance)} points**`));
     }), { category: "Tools" }
   );
 
