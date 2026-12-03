@@ -1,9 +1,45 @@
-# Pokémon trivia sources
+# Trivia question sources
 
 The bundled Pokémon bank contains 496 reviewed multiple-choice questions: 424
 general questions (including 108 hard questions) and 72 National Pokédex landmarks.
 Runtime selection gives dex questions a 15% chance, then selects other topics evenly. The bank is local;
 rounds do not scrape websites or depend on a trivia API being available.
+
+The TPPC bank contains 66 wiki-based questions: 26 on history and retired
+features, 20 on staff profiles, and 20 on Pokémon-page notes. These replace the
+original 12 Golden Day and beginner-rule questions. All questions are selected
+randomly from the bundled bank within the configured category and difficulty.
+
+## TPPC wiki sources
+
+The TPPC questions in [trivia_questions.json](../data/trivia_questions.json)
+use facts from 27 official wiki articles, reviewed on December 3, 2026. Each
+record keeps a source link, review date, and a short `evidence` paraphrase for
+future fact checks. The source link appears after the answer window closes.
+
+- [TPPC History](https://wiki.tppc.info/TPPC_History), historical challenge and
+  event pages, and retired-feature pages supply early RPG mechanics, former
+  prizes, and distinctive event changes.
+- [TPPC Staff](https://wiki.tppc.info/TPPC_Staff) supplies historical aliases,
+  promotion anecdotes, collections, and harmless profile jokes. Questions
+  about fictional profile stories explicitly attribute them to the wiki.
+- Individual Pokémon pages supply their `Additional Details` notes: old
+  distribution methods, compensation releases, unusual gender handling,
+  retired evolution items, and event-specific forms or prizes.
+
+The bank has 8 easy, 17 medium, and 41 hard questions, rated for TPPC players.
+Historical stems specify the relevant period or retired system. Duplicate
+facts, inconsistent dates, weak distractors, and the old Eevee evolution bug
+were removed during review. Current staff status, trade rates, and live rarity
+counts are excluded. The questions and choices use original wording; source
+metadata marks the articles as factual references with `referenceOnly: true`.
+
+Most direct article requests were blocked by Cloudflare during this review.
+The official wiki's full indexed article text supplied the facts; directly
+accessible pages were checked as well. A fresh MediaWiki XML export can support
+future reviews. The existing `wiki_titles.json` contains 1,625 page titles for
+link lookup, rather than full article text. There is no live wiki fetch or
+automatic question generation when a trivia round starts.
 
 ## Provenance and licenses
 
@@ -91,7 +127,7 @@ Excluded source entries include an incorrect claim that Rhyhorn was the first
 Pokémon designed, ambiguous anime counts, outdated publishing information,
 unqualified move-availability questions, and Kukui/Hau described as reigning
 Alola Champions. Team Plasma's leadership is omitted rather than treating one
-name as correct across versions. The existing TPPC questions are unchanged.
+name as correct across versions.
 
 ## Editing and refreshing
 
@@ -101,6 +137,14 @@ the expanded hard bank in
 [pokemon_hard_trivia_questions.json](../data/pokemon_hard_trivia_questions.json).
 Open Trivia DB adaptations remain in their separate file so provenance and
 share-alike licensing stay explicit. No bulk online refresh runs automatically.
+
+TPPC additions belong in [trivia_questions.json](../data/trivia_questions.json).
+Use `category: "tppc"`, a `history`, `staff`, or `pokemon-notes` topic, and the
+same question/choice/difficulty fields. Include a canonical wiki source URL
+with a relevant section anchor, `referenceOnly: true`, a `reviewedOn` date,
+and a short factual `evidence` paraphrase. Check the whole source paragraph and
+all four choices; search-result snippets alone can assign a profile fact to
+the wrong staff member. Recheck overlapping facts across the three topics.
 
 Each entry needs a stable unique `id`, `category: "pokemon"`, `difficulty`
 (`easy`, `medium`, or `hard`), a `topic`, a question, four distinct choices,
@@ -124,5 +168,5 @@ npx vitest run tests/tools/trivia.test.js tests/tools/trivia.answers.test.js --m
 
 Restart the bot to load the changed bank. Recent-question memory is per server,
 holds 20 successfully posted IDs, and lasts until restart. If a filtered pool is
-exhausted (notably the small TPPC bank), selection reuses older entries while
+exhausted, selection reuses older entries while
 avoiding the immediately preceding question whenever another is available.

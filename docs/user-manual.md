@@ -487,12 +487,19 @@ reward, and relative deadline. Choose A–D below the card; your confirmation is
 private. The same card closes with the question, correct answer, results, and
 source credit, and the answer buttons become disabled.
 
+TPPC rounds draw from wiki history, staff profiles, and Pokémon-page notes,
+including retired mechanics, old challenge prizes, and unusual release stories.
+Each TPPC answer links to its wiki source after the round closes.
+
 Scheduled loot and Pokémon word challenges use matching gold and teal cards.
 Loot states whether the first claimant, every claimant, or one random claimant
 wins; use **Claim chest** to participate. Word challenges ask you to type the
 unscrambled Pokémon name in the same channel. Each loot winner or the first
 correct word-challenge answer earns one shared wallet point. Cards report
 reward errors explicitly instead of claiming points were awarded.
+Unclaimed chests and trivia rounds with no correct winners show their result
+for five seconds, then delete the original message, matching expired word
+challenges. Winning rounds and reward-error results stay visible.
 
 Pokémon questions cover trainers, places, evolution, items, abilities, moves,
 type matchups, games, and anime. About 15% of Pokémon rounds ask about National

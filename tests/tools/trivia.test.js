@@ -28,18 +28,30 @@ describe("trivia helpers", () => {
     expect(pointsForDifficulty("hard")).toBe(2);
   });
 
-  it("loads valid TPPC questions at every difficulty", () => {
+  it("loads the reviewed wiki-based TPPC bank without dropping questions", () => {
+    const raw = JSON.parse(fs.readFileSync(new URL("../../data/trivia_questions.json", import.meta.url), "utf8"));
     const questions = loadCuratedQuestions().filter((question) => question.category === "tppc");
-    expect(questions.length).toBeGreaterThanOrEqual(12);
+    expect(questions.length).toBeGreaterThan(12);
+    expect(questions).toHaveLength(raw.length);
+    expect(new Set(questions.map(question => question.id)).size).toBe(questions.length);
+    expect(new Set(questions.map(question => question.question.toLowerCase())).size).toBe(questions.length);
+    expect(new Set(questions.map(question => question.topic))).toEqual(new Set(["history", "staff", "pokemon-notes"]));
     for (const difficulty of ["easy", "medium", "hard"]) {
       expect(questions.some((question) => question.difficulty === difficulty)).toBe(true);
     }
-    for (const question of questions) {
+    for (const question of raw) {
+      expect(normalizeQuestion(question), question.id).not.toBeNull();
       expect(question.category).toBe("tppc");
       expect(question.choices).toHaveLength(4);
       expect(question.answerIndex).toBeGreaterThanOrEqual(0);
       expect(question.answerIndex).toBeLessThan(4);
+      expect(new URL(question.source.url).hostname).toBe("wiki.tppc.info");
+      expect(new URL(question.source.url).protocol).toBe("https:");
+      expect(question.source.referenceOnly).toBe(true);
+      expect(question.source.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(question.evidence.trim().length).toBeGreaterThan(15);
     }
+    expect(questions.some(question => question.id === "goldenize-result-slot")).toBe(false);
   });
 
   it("loads a varied Pokemon bank at every difficulty without silently dropping entries", () => {
