@@ -378,7 +378,7 @@ Adds voting reactions to the message you reply to, or the latest message before 
 - `!vote range A:E` — adds 🇦 through 🇪.
 - `!vote range 1:5` — adds 1️⃣ through 5️⃣.
 - Ranges must ascend within A–Z or 0–10, with at most 20 choices.
-- The bot deletes your `!vote` command after adding all reactions, with no success reply. It needs reaction/emoji access and **Manage Messages** to clean up your command.
+- The bot tries to delete your `!vote` command after adding all reactions, with no success reply. **Manage Messages** is optional: if cleanup fails, the votes remain and no warning is posted.
 
 ### `/sortbox`
 Sorts a TPPC trainer box and DMs you BBCode as a text file.
@@ -633,7 +633,7 @@ Game commands generally follow a `!game` and `!game help` pattern. Many support 
 - `!rps`
 - `!bingo`
 - `!dond` (Deal or No Deal)
-- `!dondoffer <offer>` — post the formatted banker offer, then remove your command message (requires the bot's Manage Messages permission).
+- `!dondoffer <offer>` — post the formatted banker offer, then try to remove your command message. Manage Messages is optional; cleanup failures produce no warning.
 - `!sz` (Safari Zone) — aliases: `!safari`, `!safarizone`
 - `!ev` (Exploding Voltorbs) — alias: `!voltorb`
 - `!ee` (Exploding Electrode) — alias: `!electrode`

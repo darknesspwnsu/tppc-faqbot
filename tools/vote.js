@@ -94,7 +94,6 @@ export function registerVote(register) {
           channelId,
           error: logger.serializeError(err),
         });
-        await message.reply("Votes added, but I couldn't delete your command message.");
       }
     },
     "!vote [range A:E|1:5] — add vote reactions to a replied-to message or the previous message"

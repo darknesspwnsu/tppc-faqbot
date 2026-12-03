@@ -212,7 +212,7 @@ describe("vote command", () => {
     );
   });
 
-  it("reports successful votes separately when deleting the command fails", async () => {
+  it("keeps successful votes without replying when deleting the command fails", async () => {
     const { message, target, run } = setup();
     message.delete.mockRejectedValue(new Error("Missing ManageMessages"));
 
@@ -220,6 +220,6 @@ describe("vote command", () => {
 
     expect(target.react).toHaveBeenCalledTimes(2);
     expect(message.delete).toHaveBeenCalledOnce();
-    expect(message.reply).toHaveBeenCalledExactlyOnceWith("Votes added, but I couldn't delete your command message.");
+    expect(message.reply).not.toHaveBeenCalled();
   });
 });
