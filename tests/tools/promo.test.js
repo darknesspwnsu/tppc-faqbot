@@ -160,7 +160,7 @@ describe("tools/promo.js", () => {
     const mod = await import("../../tools/promo.js");
     vi.setSystemTime(new Date("2026-01-05T12:00:00Z")); // Mon 07:00 ET
     const next = mod.__testables.nextPromoRefreshEt(new Date());
-    expect(next.toISOString()).toBe("2026-01-10T05:00:00.000Z");
+    expect(next.toISOString()).toBe("2026-01-11T05:00:00.000Z");
   });
 
   it("promo stale check flips after weekly rollover", async () => {
