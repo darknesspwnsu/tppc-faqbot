@@ -37,7 +37,7 @@ metadata marks the articles as factual references with `referenceOnly: true`.
 Most direct article requests were blocked by Cloudflare during this review.
 The official wiki's full indexed article text supplied the facts; directly
 accessible pages were checked as well. A fresh MediaWiki XML export can support
-future reviews. The existing `wiki_titles.json` contains 1,625 page titles for
+future reviews. The existing `wiki_titles.json` contains 1,648 page titles for
 link lookup, rather than full article text. There is no live wiki fetch or
 automatic question generation when a trivia round starts.
 
