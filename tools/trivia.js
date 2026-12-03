@@ -22,6 +22,8 @@ import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
+import { formatGameCadence, nextGameRunAtMs, parseGameCadence, parseGameEnabled } from "../shared/game_cadence.js";
+import { cancelQueuedGame, clearGameRequests, getGameQueueState, requestGameStart } from "../shared/reward_game_queue.js";
 import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_QUESTION_COOLDOWN_MS } from "../configs/trivia.js";
 
 const CURATED_FILES = [
@@ -38,8 +40,6 @@ const DEFAULT_DIFFICULTY = "all";
 const SCHEDULER_TICK_MS = 60_000;
 const STARTUP_DELAY_MS = 5_000;
 const UNWON_RESULT_DELETE_DELAY_MS = 5_000;
-const MIN_CADENCE_MINUTES = 5;
-const MAX_CADENCE_MINUTES = 7 * 24 * 60;
 const MIN_DURATION_SECONDS = 10;
 const MAX_DURATION_SECONDS = 120;
 const MAX_LEADERBOARD_LIMIT = 25;
@@ -76,14 +76,6 @@ function shuffle(items) {
   return out;
 }
 
-function parseMinutes(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return null;
-  const sec = /[a-z]/i.test(text) ? parseDurationSeconds(text, null) : Number(text) * 60;
-  if (!Number.isFinite(sec) || sec <= 0) return null;
-  return Math.round(sec / 60);
-}
-
 function parseSeconds(raw) {
   const text = String(raw || "").trim();
   if (!text) return null;
@@ -102,13 +94,6 @@ function parseChannelId(raw) {
   const mention = /^<#(\d+)>$/.exec(text);
   if (mention) return mention[1];
   return /^\d+$/.test(text) ? text : null;
-}
-
-function parseOnOff(raw) {
-  const text = String(raw || "").trim().toLowerCase();
-  if (["on", "true", "1", "yes", "enabled"].includes(text)) return true;
-  if (["off", "false", "0", "no", "disabled"].includes(text)) return false;
-  return null;
 }
 
 function tokenizeArgs(raw) {
@@ -271,6 +256,7 @@ function toSettings(row) {
     channelId: row.channel_id ? String(row.channel_id) : null,
     enabled: Boolean(Number(row.enabled || 0)),
     cadenceMinutes: Number(row.cadence_minutes || DEFAULT_CADENCE_MINUTES),
+    cadenceMaxMinutes: row.cadence_max_minutes == null ? null : Number(row.cadence_max_minutes),
     durationSeconds: Number(row.duration_seconds || DEFAULT_DURATION_SECONDS),
     category: CATEGORIES.has(String(row.category)) ? String(row.category) : DEFAULT_CATEGORY,
     difficulty: DIFFICULTIES.has(String(row.difficulty)) ? String(row.difficulty) : DEFAULT_DIFFICULTY,
@@ -305,7 +291,7 @@ async function getSettings({ guildId }) {
   const db = getDb();
   const [rows] = await db.execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, duration_seconds,
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, duration_seconds,
            category, difficulty, next_run_at_ms, updated_by
     FROM trivia_settings
     WHERE guild_id = ?
@@ -322,6 +308,7 @@ async function updateSettings({ guildId, patch, updatedBy }) {
     channelId: "channel_id",
     enabled: "enabled",
     cadenceMinutes: "cadence_minutes",
+    cadenceMaxMinutes: "cadence_max_minutes",
     durationSeconds: "duration_seconds",
     category: "category",
     difficulty: "difficulty",
@@ -343,7 +330,7 @@ async function updateSettings({ guildId, patch, updatedBy }) {
 async function listDueSettings(nowMs) {
   const [rows] = await getDb().execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, duration_seconds,
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, duration_seconds,
            category, difficulty, next_run_at_ms, updated_by
     FROM trivia_settings
     WHERE enabled = 1
@@ -481,7 +468,8 @@ async function finishTrivia(state) {
   } catch (err) {
     logger.warn("trivia.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
-    activeByGuild.delete(String(state.guildId));
+    if (activeByGuild.get(String(state.guildId)) === state) activeByGuild.delete(String(state.guildId));
+    state.releaseGame?.();
   }
 
   if (!winners.length && !awardFailed) {
@@ -499,7 +487,39 @@ async function finishTrivia(state) {
   }
 }
 
-async function postTrivia(setting, overrides = {}) {
+async function rescheduleTrivia(setting, nowMs = Date.now()) {
+  return updateSettings({
+    guildId: setting.guildId,
+    patch: { nextRunAtMs: nextGameRunAtMs(setting, { nowMs }) },
+    updatedBy: setting.updatedBy || "scheduler",
+  });
+}
+
+async function postTrivia(setting, overrides = {}, { scheduled = false } = {}) {
+  const guildId = String(setting.guildId);
+  if (!clientRef) return { ok: false, reason: "missing_client" };
+  const result = await requestGameStart({
+    guildId, gameId: "trivia",
+    isActive: () => activeByGuild.has(guildId),
+    start: async ({ release, queued }) => {
+      let current = setting;
+      if (queued) {
+        const latest = await getSettings({ guildId });
+        if (!latest || (scheduled && !latest.enabled)) return { ok: false, reason: "disabled" };
+        current = { ...latest, channelId: latest.channelId || setting.channelId, updatedBy: setting.updatedBy };
+      }
+      return postTriviaNow(current, overrides, release);
+    },
+    onQueuedFailure: async () => {
+      const latest = await getSettings({ guildId });
+      if (latest?.enabled) await rescheduleTrivia(latest);
+    },
+  });
+  if (scheduled && result.reason === "queue_full") await rescheduleTrivia(setting);
+  return result;
+}
+
+async function postTriviaNow(setting, overrides, releaseGame) {
   const guildId = String(setting.guildId);
   if (!clientRef) return { ok: false, reason: "missing_client" };
   if (activeByGuild.has(guildId) || postingByGuild.has(guildId)) return { ok: false, reason: "already_active" };
@@ -557,11 +577,12 @@ async function postTrivia(setting, overrides = {}) {
       endsAtMs,
       expireTimer: null,
       finished: false,
+      releaseGame,
     };
     state.expireTimer = startTimeout({
       label: `trivia:${guildId}:expire`,
       ms: durationSeconds * 1000,
-      fn: () => void finishTrivia(activeByGuild.get(guildId)),
+      fn: () => void finishTrivia(state),
     });
     activeByGuild.set(guildId, state);
 
@@ -572,11 +593,11 @@ async function postTrivia(setting, overrides = {}) {
       logger.error("trivia.history_record.failed", { guildId, questionId: question.id, error: logger.serializeError(err) });
     }
 
-    await updateSettings({
-      guildId,
-      patch: { nextRunAtMs: Date.now() + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
-      updatedBy: setting.updatedBy || "scheduler",
-    });
+    try {
+      await rescheduleTrivia(setting);
+    } catch (error) {
+      logger.error("trivia.next_schedule.failed", { guildId, error: logger.serializeError(error) });
+    }
     return { ok: true, question };
   } finally {
     postingByGuild.delete(guildId);
@@ -593,14 +614,10 @@ async function schedulerTick() {
     const settings = await listDueSettings(nowMs);
     for (const setting of settings) {
       // eslint-disable-next-line no-await-in-loop
-      const result = await postTrivia(setting);
-      if (!result.ok && result.reason !== "already_active") {
+      const result = await postTrivia(setting, {}, { scheduled: true });
+      if (!result.ok && !["already_active", "queued", "queue_full"].includes(result.reason)) {
         // eslint-disable-next-line no-await-in-loop
-        await updateSettings({
-          guildId: setting.guildId,
-          patch: { nextRunAtMs: nowMs + setting.cadenceMinutes * 60_000 },
-          updatedBy: setting.updatedBy || "scheduler",
-        });
+        await rescheduleTrivia(setting, nowMs);
       }
     }
   } finally {
@@ -632,6 +649,7 @@ function stopScheduler() {
     clearTimer(state.expireTimer, `trivia:${state.guildId}:expire`);
   }
   activeByGuild.clear();
+  clearGameRequests("trivia");
 }
 
 function commandPrefix(cmd) {
@@ -642,13 +660,13 @@ function helpText(prefix) {
   return [
     "**Trivia Commands**",
     `• \`${prefix}trivia help\``,
-    `• \`${prefix}trivia status\``,
     `• \`${prefix}trivia leaderboard [limit]\``,
     "",
     "**Admin/Privileged**",
+    `• \`${prefix}trivia status\``,
     `• \`${prefix}trivia config channel <#channel|channel_id>\``,
-    `• \`${prefix}trivia config enabled <on|off>\``,
-    `• \`${prefix}trivia config cadence <30m|2h|1d>\``,
+    `• \`${prefix}trivia config enabled <on|off> [delay]\``,
+    `• \`${prefix}trivia config cadence <minimum> [maximum]\``,
     `• \`${prefix}trivia config duration <30s>\``,
     `• \`${prefix}trivia config category <all|pokemon|tppc>\``,
     `• \`${prefix}trivia config difficulty <all|easy|medium|hard>\``,
@@ -672,12 +690,13 @@ async function handleStatus(message) {
     "**Trivia Status**",
     `Enabled: **${settings.enabled ? "Yes" : "No"}**`,
     `Channel: ${settings.channelId ? `<#${settings.channelId}>` : "Not set"}`,
-    `Cadence: **${settings.cadenceMinutes} minutes**`,
+    `Cadence: **${formatGameCadence(settings)}**`,
     `Answer Window: **${settings.durationSeconds}s**`,
     `Category: **${settings.category}**`,
     `Difficulty: **${settings.difficulty}**`,
     `Next Run: **${nextRun}**`,
     `Active Question: **${activeByGuild.has(String(message.guildId)) ? "Yes" : "No"}**`,
+    `Queued: **${getGameQueueState(message.guildId).queuedGameId === "trivia" ? "Yes" : "No"}**`,
   ].join("\n"));
 }
 
@@ -707,27 +726,31 @@ async function handleConfig(message, tokens, prefix) {
   }
 
   if (field === "enabled") {
-    const enabled = parseOnOff(tokens[0]);
-    if (enabled == null) return message.reply(`Usage: \`${prefix}trivia config enabled <on|off>\``);
+    const parsed = parseGameEnabled(tokens);
+    if (!parsed) return message.reply(`Usage: \`${prefix}trivia config enabled <on|off> [delay]\`, e.g. \`on 1h\`.`);
+    const { enabled, delayMs } = parsed;
     await updateSettings({
       guildId: message.guildId,
-      patch: { enabled: enabled ? 1 : 0, nextRunAtMs: enabled ? Date.now() + 30_000 : 0 },
+      patch: { enabled: enabled ? 1 : 0, nextRunAtMs: enabled ? Date.now() + delayMs : 0 },
       updatedBy: message.author?.id,
     });
+    cancelQueuedGame({ guildId: message.guildId, gameId: "trivia" });
     await message.reply(`Trivia is now **${enabled ? "enabled" : "disabled"}**.`);
+    if (enabled && delayMs === 0) runSchedulerTick();
     return;
   }
 
   if (field === "cadence") {
-    const minutes = parseMinutes(tokens.join(" "));
-    if (!minutes || minutes < MIN_CADENCE_MINUTES || minutes > MAX_CADENCE_MINUTES) {
-      return message.reply("Cadence must be between 5 minutes and 7 days.");
+    const cadence = parseGameCadence(tokens);
+    if (!cadence) {
+      return message.reply("Cadence must be between 5 minutes and 7 days. Use `3h` for fixed timing or `2h 4h` for a random range.");
     }
     const current = await getSettings({ guildId: message.guildId });
-    const patch = { cadenceMinutes: minutes };
-    if (current.enabled) patch.nextRunAtMs = Date.now() + minutes * 60_000;
+    const patch = { ...cadence };
+    if (current.enabled) patch.nextRunAtMs = nextGameRunAtMs(cadence);
     await updateSettings({ guildId: message.guildId, patch, updatedBy: message.author?.id });
-    await message.reply(`Trivia cadence set to **${minutes} minutes**.`);
+    if (current.enabled) cancelQueuedGame({ guildId: message.guildId, gameId: "trivia" });
+    await message.reply(`Trivia cadence set to **${formatGameCadence(cadence)}**.`);
     return;
   }
 
@@ -798,6 +821,8 @@ async function handleRunNow(message, tokens, prefix) {
     no_question: "No trivia question matched that category and difficulty.",
     history_unavailable: "Trivia question history is unavailable. Please try again later.",
     send_failed: "Discord rejected the trivia message. Check the bot's channel permissions.",
+    queued: "Trivia is queued. It will start 30 seconds after the current game ends.",
+    queue_full: "Skipped this trivia round: another game is active and one game is already queued.",
   };
   await message.reply(messages[result.reason] || `Could not start trivia (${result.reason || "unknown error"}).`);
 }
@@ -851,7 +876,10 @@ export function registerTrivia(register) {
       const sub = String(tokens.shift() || "help").toLowerCase();
 
       if (sub === "help") return message.reply(helpText(prefix));
-      if (sub === "status") return handleStatus(message);
+      if (sub === "status") {
+        if (!isAdminOrPrivileged(message)) return message.reply("Trivia status is restricted to admins and privileged users.");
+        return handleStatus(message);
+      }
       if (sub === "leaderboard" || sub === "lb") return handleLeaderboard(message, tokens);
 
       if (!isAdminOrPrivileged(message)) {
@@ -892,6 +920,7 @@ export const __testables = {
   buildPokemonQuestion,
   resolveQuestionSelection,
   postTrivia,
+  schedulerTick,
   stopScheduler,
   parseRunOverrides,
   renderQuestion,

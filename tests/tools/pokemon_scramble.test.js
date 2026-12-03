@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComponentType, MessageFlags } from "discord.js";
 
-const mocks = vi.hoisted(() => ({ execute: vi.fn(), awardPoints: vi.fn() }));
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), awardPoints: vi.fn(), isAdmin: vi.fn(() => true) }));
 vi.mock("../../db.js", () => ({ getDb: () => ({ execute: mocks.execute }) }));
 vi.mock("../../tools/points_store.js", () => ({ awardPoints: mocks.awardPoints }));
-vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: () => true }));
+vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: mocks.isAdmin }));
 
 import { __testables, registerPokemonScramble } from "../../tools/pokemon_scramble.js";
 import { EVENT_ACCENTS } from "../../shared/event_cards.js";
 import { componentsOf, textOf } from "../helpers/discord_components.js";
+import { clearGameRequests, getGameQueueState, requestGameStart } from "../../shared/reward_game_queue.js";
 
 const {
   normalizeGuess,
@@ -140,6 +141,7 @@ describe("pokemon scramble wallet rewards", () => {
     vi.useFakeTimers();
     vi.spyOn(Math, "random").mockReturnValue(0);
     mocks.awardPoints.mockReset().mockResolvedValue(undefined);
+    mocks.isAdmin.mockReturnValue(true);
     mocks.execute.mockReset().mockImplementation(async (sql, params) => {
       if (sql.includes("SELECT guild_id")) {
         return [[{ guild_id: params[0], channel_id: "channel", duration_seconds: 30 }]];
@@ -190,6 +192,37 @@ describe("pokemon scramble wallet rewards", () => {
     expect(channel.send).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a posted challenge active when saving its next run fails", async () => {
+    const execute = mocks.execute.getMockImplementation();
+    mocks.execute.mockImplementation(async (sql, params) => {
+      if (sql.startsWith("UPDATE pokemon_scramble_settings")) throw new Error("Next run unavailable");
+      return execute(sql, params);
+    });
+    const winningGuess = await startChallenge();
+    expect(channel.send).toHaveBeenCalledOnce();
+    expect(getGameQueueState("scramble-wallet").activeGameId).toBe("pokeword");
+    await startChallenge();
+    expect(channel.send).toHaveBeenCalledOnce();
+    await guess(winningGuess);
+    expect(mocks.awardPoints).toHaveBeenCalledOnce();
+    expect(getGameQueueState("scramble-wallet").activeGameId).toBeNull();
+  });
+
+  it("keeps a newer challenge active when an older challenge finishes after a scheduler restart", async () => {
+    const oldGuess = await startChallenge();
+    let finishAward;
+    mocks.awardPoints.mockImplementationOnce(() => new Promise(resolve => { finishAward = resolve; }));
+    const oldFinish = guess(oldGuess);
+    __testables.stopScheduler();
+    const newGuess = await startChallenge();
+    expect(channel.send).toHaveBeenCalledTimes(2);
+    finishAward();
+    await oldFinish;
+    await guess(newGuess);
+    expect(mocks.awardPoints).toHaveBeenCalledTimes(2);
+    expect(getGameQueueState("scramble-wallet").activeGameId).toBeNull();
+  });
+
   it("accepts normalized guesses only from non-bots in the challenge channel", async () => {
     const winningGuess = await startChallenge();
     await guess({ message: { ...winningGuess.message, channelId: "elsewhere" } });
@@ -229,5 +262,200 @@ describe("pokemon scramble wallet rewards", () => {
     expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("DELETE FROM pokemon_scramble_scores WHERE guild_id = ?", ["scramble-wallet"]);
     expect(mocks.awardPoints).not.toHaveBeenCalled();
     expect(reply.mock.lastCall[0]).toContain("Wallet points are unchanged");
+  });
+});
+
+describe("pokemon scramble cadence and controls", () => {
+  let command;
+  let guess;
+  let row;
+  let message;
+  let channel;
+  let resultMessage;
+  let fetchChannel;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    mocks.isAdmin.mockReturnValue(true);
+    mocks.awardPoints.mockReset().mockResolvedValue(undefined);
+    row = {
+      guild_id: "scramble-controls", channel_id: "channel", enabled: 0,
+      cadence_minutes: 120, cadence_max_minutes: null, duration_seconds: 30,
+      next_run_at_ms: 0, updated_by: "host",
+    };
+    mocks.execute.mockReset().mockImplementation(async (sql, params) => {
+      if (sql.includes("SELECT guild_id")) {
+        if (sql.includes("WHERE enabled = 1")) {
+          return [[...(row.enabled && row.channel_id && row.next_run_at_ms <= params[0] ? [{ ...row }] : [])]];
+        }
+        return [[{ ...row }]];
+      }
+      if (sql.startsWith("UPDATE pokemon_scramble_settings")) {
+        const columns = sql.match(/ SET (.+) WHERE/)[1].split(", ").map(field => field.split(" = ")[0]);
+        columns.forEach((column, index) => { row[column] = params[index]; });
+      }
+      return [{ affectedRows: 1 }];
+    });
+    resultMessage = { id: "challenge-controls", edit: vi.fn(async () => {}), delete: vi.fn(async () => {}) };
+    channel = { isTextBased: () => true, send: vi.fn(async () => resultMessage) };
+    fetchChannel = vi.fn(async () => channel);
+    message = { guildId: row.guild_id, channelId: "channel", author: { id: "host" }, reply: vi.fn(),
+      client: { channels: { fetch: fetchChannel } } };
+    registerPokemonScramble({
+      listener: () => {},
+      onMessage: handler => { guess = handler; },
+      expose: ({ handler }) => { command = handler; },
+    });
+    // Set this test's client while exercising scheduler ticks explicitly.
+    __testables.startScheduler({ client: message.client });
+    __testables.stopScheduler();
+  });
+
+  afterEach(() => {
+    clearGameRequests("loot");
+    clearGameRequests("trivia");
+    __testables.stopScheduler();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function run(rest) {
+    await command({ message, rest, cmd: "!pokeword" });
+  }
+
+  it("denies regular users status and config show before reading or creating settings", async () => {
+    mocks.isAdmin.mockReturnValue(false);
+    await run("status");
+    await run("config show");
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(message.reply.mock.calls.flat().join(" ")).toContain("permission");
+    expect(message.reply.mock.calls.flat().join(" ")).not.toContain("Next Run");
+  });
+
+  it("stores a cadence range, reschedules it, and clears the maximum for a later fixed cadence", async () => {
+    row.enabled = 1;
+    Math.random.mockReturnValue(0.5);
+    await run("config cadence 2h 4h");
+    expect(row.cadence_minutes).toBe(120);
+    expect(row.cadence_max_minutes).toBe(240);
+    expect(row.next_run_at_ms).toBe(Date.now() + 180 * 60_000);
+    expect(message.reply.mock.lastCall[0]).toContain("120–240 minutes (random)");
+    await run("status");
+    expect(message.reply.mock.lastCall[0]).toContain("120–240 minutes (random)");
+
+    await run("config cadence 2h");
+    expect(row.cadence_max_minutes).toBeNull();
+    expect(row.next_run_at_ms).toBe(Date.now() + 120 * 60_000);
+    await run("config show");
+    expect(message.reply.mock.lastCall[0]).toContain("Cadence: **120 minutes**");
+    expect(message.reply.mock.lastCall[0]).not.toContain("(random)");
+  });
+
+  it("rejects reversed or extra cadence arguments without updating settings", async () => {
+    await run("config cadence 4h 2h");
+    await run("config cadence 2h 4h extra");
+    await run("config cadence 4m");
+    expect(mocks.execute.mock.calls.filter(([sql]) => sql.startsWith("UPDATE"))).toHaveLength(0);
+    expect(row.cadence_minutes).toBe(120);
+    expect(message.reply).toHaveBeenCalledTimes(3);
+  });
+
+  it("persists an optional enable delay and starts only when it becomes due", async () => {
+    const nowMs = Date.now();
+    await run("config enabled on 1h");
+    expect(row.enabled).toBe(1);
+    expect(row.next_run_at_ms).toBe(nowMs + 3_600_000);
+    await __testables.schedulerTick();
+    expect(channel.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    await __testables.schedulerTick();
+    expect(channel.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await __testables.schedulerTick();
+    expect(channel.send).toHaveBeenCalledOnce();
+  });
+
+  it("enables without a delay as soon as possible and samples a new range for each challenge", async () => {
+    row.cadence_max_minutes = 240;
+    await run("config enabled on");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(channel.send).toHaveBeenCalledOnce();
+    expect(row.next_run_at_ms).toBe(Date.now() + 120 * 60_000);
+    await guess({ message: { ...message, content: choosePokemonName() } });
+    Math.random.mockReturnValue(0.99);
+    await run("run now");
+    expect(channel.send).toHaveBeenCalledTimes(2);
+    expect(row.next_run_at_ms).toBe(Date.now() + 239 * 60_000);
+  });
+
+  it("disabling cancels a queued word and lets an active challenge finish and award its point", async () => {
+    let releaseLoot;
+    await requestGameStart({ guildId: row.guild_id, gameId: "loot", start: async ({ release }) => {
+      releaseLoot = release;
+      return { ok: true };
+    } });
+    row.enabled = 1;
+    await __testables.schedulerTick();
+    expect(getGameQueueState(row.guild_id).queuedGameId).toBe("pokeword");
+    await run("config enabled off");
+    expect(row.enabled).toBe(0);
+    expect(row.next_run_at_ms).toBe(0);
+    expect(getGameQueueState(row.guild_id).queuedGameId).toBeNull();
+    releaseLoot();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(channel.send).not.toHaveBeenCalled();
+
+    await run("run now");
+    const answer = choosePokemonName();
+    await run("config enabled off");
+    expect(resultMessage.edit).not.toHaveBeenCalled();
+    await guess({ message: { ...message, content: answer } });
+    expect(mocks.awardPoints).toHaveBeenCalledOnce();
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("earned **1 point**");
+  });
+
+  it.each([
+    ["config enabled on 1h", 60],
+    ["config cadence 2h 4h", 120],
+  ])("replaces a queued scheduled challenge when %s moves the next run into the future", async (rest, minutes) => {
+    let releaseLoot;
+    await requestGameStart({ guildId: row.guild_id, gameId: "loot", start: async ({ release }) => {
+      releaseLoot = release;
+      return { ok: true };
+    } });
+    row.enabled = 1;
+    await __testables.schedulerTick();
+    expect(getGameQueueState(row.guild_id).queuedGameId).toBe("pokeword");
+    const reconfiguredAtMs = Date.now();
+    await run(rest);
+    expect(row.next_run_at_ms).toBe(reconfiguredAtMs + minutes * 60_000);
+    expect(getGameQueueState(row.guild_id).queuedGameId).toBeNull();
+    releaseLoot();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await __testables.schedulerTick();
+    expect(channel.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(minutes * 60_000 - 30_000);
+    await __testables.schedulerTick();
+    expect(channel.send).toHaveBeenCalledOnce();
+  });
+
+  it("reloads settings when a queued manual challenge starts while automatic games are disabled", async () => {
+    let releaseLoot;
+    await requestGameStart({ guildId: row.guild_id, gameId: "loot", start: async ({ release }) => {
+      releaseLoot = release;
+      return { ok: true };
+    } });
+    await run("run now");
+    expect(message.reply.mock.lastCall[0]).toContain("30 seconds after the active game finishes");
+    row.channel_id = "new-channel";
+    row.duration_seconds = 60;
+    releaseLoot();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchChannel).toHaveBeenCalledExactlyOnceWith("new-channel");
+    expect(channel.send).toHaveBeenCalledOnce();
+    expect(textOf(channel.send.mock.lastCall[0])).toContain(`<t:${Math.floor((Date.now() + 60_000) / 1000)}:R>`);
   });
 });

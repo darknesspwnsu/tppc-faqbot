@@ -476,6 +476,57 @@ Tracks unique responders in the current channel (admin/privileged only).
 - `!startReading [phrase]` — optional phrase filter (case‑insensitive)
 - `!endReading` — ends and prints the participant list (no pings)
 
+### Game schedules (`!trivia`, `!loot`, `!pokeword`)
+
+These three games share scheduling controls. Configuration, manual starts, score
+resets, and `status` require an admin or privileged user. Staff status shows the
+exact next scheduled time; help and leaderboards remain available to members.
+
+Use one cadence duration for a fixed interval, or two for a random interval:
+
+```text
+!trivia config cadence 3h
+!loot config cadence 2h 4h
+!pokeword config cadence 2h 4h
+```
+
+The range is inclusive and chosen again after each game starts. A 2–4 hour range
+averages three hours. Cadences must be between 5 minutes and 7 days. Setting a
+single duration clears any previously configured range. Scheduled times survive
+bot restarts, and checking status does not redraw the next interval.
+
+Enabling without a delay starts as soon as possible. An optional delay sets the
+first start only, so all three can be configured together and staggered:
+
+```text
+!trivia config enabled on
+!loot config enabled on 1h
+!pokeword config enabled on 2h
+```
+
+Subsequent starts use each game's cadence. Delays can be zero to seven days;
+delayed starts are checked once a minute. Use `config enabled off` to disable
+automatic rounds and cancel that game's waiting request. An active game still
+finishes. Changing an enabled game's cadence or first-start delay also replaces
+its old waiting request with the newly scheduled time.
+
+Only one of these games can run at a time in a server, including across different
+channels and manual starts. A second game waits in one shared queue slot. It
+starts 30 seconds after the active game finishes, including an early win. If a
+third game becomes due while that slot is occupied, that round is skipped and
+its next normal interval is scheduled. A queued game remains due until it
+actually starts; repeated scheduler checks do not add duplicate requests.
+Waiting can extend the interval beyond its configured range. A failed post frees
+the slot, and queued starts use the latest saved settings.
+
+Loot's `mode` controls winner selection, independently of timing: `first` rewards
+the first claimant, `random` chooses one claimant randomly, and `all` rewards
+everyone who claims before the deadline. For example:
+
+```text
+!loot config mode random
+```
+
 ### Trivia (`!trivia`)
 
 Pokémon and TPPC multiple-choice rounds default to **30 seconds**. Your first
@@ -520,7 +571,7 @@ Hard rounds include historical battle quirks, move/Ability/item interactions,
 unusual evolution conditions, challenge rules, and spin-off details.
 See [trivia sources](trivia-sources.md) for provenance and editing guidance.
 
-Use `!trivia status` to view settings and `!trivia leaderboard` to view scores.
+Staff can use `!trivia status` to view settings. Use `!trivia leaderboard` to view scores.
 Staff can use `!trivia run now [category] [difficulty]` for a manual round and
 `!trivia config duration <seconds>` to adjust the answer window (10–120 seconds).
 

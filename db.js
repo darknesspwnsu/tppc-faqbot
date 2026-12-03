@@ -5,6 +5,7 @@ import { logger } from "./shared/logger.js";
 import { SHOP_SCHEMA } from "./tools/shop_schema.js";
 import { initializePoints } from "./tools/points_store.js";
 import { ensureTriviaHistoryRetentionIndex, TRIVIA_HISTORY_SCHEMA } from "./tools/trivia_history_schema.js";
+import { ensureGameCadenceColumns } from "./tools/game_cadence_schema.js";
 
 let pool;
 
@@ -523,6 +524,7 @@ export async function initDb() {
       channel_id VARCHAR(32),
       enabled TINYINT(1) NOT NULL DEFAULT 0,
       cadence_minutes INT UNSIGNED NOT NULL DEFAULT 120,
+      cadence_max_minutes INT UNSIGNED NULL,
       duration_seconds INT UNSIGNED NOT NULL DEFAULT 30,
       next_run_at_ms BIGINT UNSIGNED NOT NULL DEFAULT 0,
       updated_by VARCHAR(32),
@@ -563,6 +565,7 @@ export async function initDb() {
       channel_id VARCHAR(32),
       enabled TINYINT(1) NOT NULL DEFAULT 0,
       cadence_minutes INT UNSIGNED NOT NULL DEFAULT 180,
+      cadence_max_minutes INT UNSIGNED NULL,
       duration_seconds INT UNSIGNED NOT NULL DEFAULT 30,
       category VARCHAR(16) NOT NULL DEFAULT 'all',
       difficulty VARCHAR(16) NOT NULL DEFAULT 'all',
@@ -608,6 +611,7 @@ export async function initDb() {
       channel_id VARCHAR(32),
       enabled TINYINT(1) NOT NULL DEFAULT 0,
       cadence_minutes INT UNSIGNED NOT NULL DEFAULT 180,
+      cadence_max_minutes INT UNSIGNED NULL,
       claim_seconds INT UNSIGNED NOT NULL DEFAULT 30,
       mode VARCHAR(16) NOT NULL DEFAULT 'random',
       next_run_at_ms BIGINT UNSIGNED NOT NULL DEFAULT 0,
@@ -621,6 +625,8 @@ export async function initDb() {
     [],
     "init.loot_settings"
   );
+
+  await ensureGameCadenceColumns(db);
 
   await execDb(
     db,

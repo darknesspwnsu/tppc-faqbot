@@ -9,7 +9,9 @@ import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { awardPoints } from "./points_store.js";
 import { EVENT_ACCENTS, eventCard } from "../shared/event_cards.js";
+import { formatGameCadence, nextGameRunAtMs, parseGameCadence, parseGameEnabled } from "../shared/game_cadence.js";
 import { logger } from "../shared/logger.js";
+import { cancelQueuedGame, clearGameRequests, requestGameStart } from "../shared/reward_game_queue.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
@@ -21,8 +23,6 @@ const DEFAULT_DURATION_SECONDS = 30;
 const DEFAULT_DELETE_FAILURE_SECONDS = 5;
 const SCHEDULER_TICK_MS = 60_000;
 const STARTUP_DELAY_MS = 5_000;
-const MIN_CADENCE_MINUTES = 5;
-const MAX_CADENCE_MINUTES = 7 * 24 * 60;
 const MIN_DURATION_SECONDS = 10;
 const MAX_DURATION_SECONDS = 120;
 const MIN_POKEMON_LETTERS = 5;
@@ -110,13 +110,6 @@ function parseChannelId(raw) {
   return null;
 }
 
-function parseOnOff(raw) {
-  const s = String(raw || "").trim().toLowerCase();
-  if (["on", "true", "1", "yes", "enabled"].includes(s)) return true;
-  if (["off", "false", "0", "no", "disabled"].includes(s)) return false;
-  return null;
-}
-
 function parsePositiveInt(raw) {
   const n = Number(String(raw || "").trim());
   if (!Number.isInteger(n) || n <= 0) return null;
@@ -139,10 +132,11 @@ function parseSeconds(raw) {
   return Math.round(sec);
 }
 
-function buildCadencePatch({ minutes, enabled, nowMs = Date.now() }) {
+function buildCadencePatch({ minutes, maxMinutes, enabled, nowMs = Date.now(), random = Math.random }) {
   const patch = { cadenceMinutes: minutes };
+  if (maxMinutes !== undefined) patch.cadenceMaxMinutes = maxMinutes;
   if (enabled) {
-    patch.nextRunAtMs = Number(nowMs) + Number(minutes) * 60_000;
+    patch.nextRunAtMs = nextGameRunAtMs(patch, { nowMs, random, defaultCadenceMinutes: DEFAULT_CADENCE_MINUTES });
   }
   return patch;
 }
@@ -153,6 +147,7 @@ function toSettings(row) {
     channelId: row.channel_id ? String(row.channel_id) : null,
     enabled: Boolean(Number(row.enabled || 0)),
     cadenceMinutes: Number(row.cadence_minutes || DEFAULT_CADENCE_MINUTES),
+    cadenceMaxMinutes: row.cadence_max_minutes == null ? null : Number(row.cadence_max_minutes),
     durationSeconds: Number(row.duration_seconds || DEFAULT_DURATION_SECONDS),
     nextRunAtMs: Number(row.next_run_at_ms || 0),
     updatedBy: row.updated_by ? String(row.updated_by) : null,
@@ -182,7 +177,7 @@ async function getSettings({ guildId }) {
   const db = getDb();
   const [rows] = await db.execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, duration_seconds, next_run_at_ms, updated_by
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, duration_seconds, next_run_at_ms, updated_by
     FROM pokemon_scramble_settings
     WHERE guild_id = ?
     LIMIT 1
@@ -202,6 +197,7 @@ async function updateSettings({ guildId, patch, updatedBy }) {
       channelId: "channel_id",
       enabled: "enabled",
       cadenceMinutes: "cadence_minutes",
+      cadenceMaxMinutes: "cadence_max_minutes",
       durationSeconds: "duration_seconds",
       nextRunAtMs: "next_run_at_ms",
     }[key];
@@ -225,7 +221,7 @@ async function listDueSettings(nowMs) {
   const db = getDb();
   const [rows] = await db.execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, duration_seconds, next_run_at_ms, updated_by
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, duration_seconds, next_run_at_ms, updated_by
     FROM pokemon_scramble_settings
     WHERE enabled = 1
       AND channel_id IS NOT NULL
@@ -318,6 +314,7 @@ async function clearActiveState(guildId) {
   clearTimer(st.countdownTimer, `pokemon_scramble:${guildId}:countdown`);
   clearTimer(st.expireTimer, `pokemon_scramble:${guildId}:expire`);
   activeByGuild.delete(String(guildId));
+  await st.releaseGame?.();
 }
 
 async function finishChallenge(st, winnerMessage = null) {
@@ -325,45 +322,80 @@ async function finishChallenge(st, winnerMessage = null) {
   st.finished = true;
   clearTimer(st.countdownTimer, `pokemon_scramble:${st.guildId}:countdown`);
   clearTimer(st.expireTimer, `pokemon_scramble:${st.guildId}:expire`);
-  activeByGuild.delete(String(st.guildId));
-
-  if (winnerMessage) {
-    const memberName = winnerMessage.member?.displayName || winnerMessage.author?.username || winnerMessage.author?.id;
-    let awardFailed = false;
-    try {
-      await addScore({
-        guildId: st.guildId,
-        userId: winnerMessage.author.id,
-        displayName: memberName,
-      });
-    } catch (err) {
-      awardFailed = true;
-      logger.error("pokemon_scramble.score.failed", { guildId: st.guildId, error: logger.serializeError(err) });
-    }
-    try {
-      await st.message.edit(renderSuccess({ word: st.word, userId: winnerMessage.author.id, awardFailed }));
-    } catch (err) {
-      logger.warn("pokemon_scramble.success_edit_failed", { error: logger.serializeError(err) });
-    }
-    return;
-  }
-
   try {
-    await st.message.edit(renderFailure({ word: st.word }));
-  } catch (err) {
-    logger.warn("pokemon_scramble.failure_edit_failed", { error: logger.serializeError(err) });
-  }
+    if (winnerMessage) {
+      const memberName = winnerMessage.member?.displayName || winnerMessage.author?.username || winnerMessage.author?.id;
+      let awardFailed = false;
+      try {
+        await addScore({
+          guildId: st.guildId,
+          userId: winnerMessage.author.id,
+          displayName: memberName,
+        });
+      } catch (err) {
+        awardFailed = true;
+        logger.error("pokemon_scramble.score.failed", { guildId: st.guildId, error: logger.serializeError(err) });
+      }
+      try {
+        await st.message.edit(renderSuccess({ word: st.word, userId: winnerMessage.author.id, awardFailed }));
+      } catch (err) {
+        logger.warn("pokemon_scramble.success_edit_failed", { error: logger.serializeError(err) });
+      }
+      return;
+    }
 
-  startTimeout({
-    label: `pokemon_scramble:${st.guildId}:delete_failure`,
-    ms: DEFAULT_DELETE_FAILURE_SECONDS * 1000,
-    fn: () => {
-      void st.message.delete?.().catch(() => {});
-    },
+    try {
+      await st.message.edit(renderFailure({ word: st.word }));
+    } catch (err) {
+      logger.warn("pokemon_scramble.failure_edit_failed", { error: logger.serializeError(err) });
+    }
+
+    startTimeout({
+      label: `pokemon_scramble:${st.guildId}:delete_failure`,
+      ms: DEFAULT_DELETE_FAILURE_SECONDS * 1000,
+      fn: () => {
+        void st.message.delete?.().catch(() => {});
+      },
+    });
+  } finally {
+    if (activeByGuild.get(String(st.guildId)) === st) activeByGuild.delete(String(st.guildId));
+    await st.releaseGame?.();
+  }
+}
+
+async function rescheduleAfterFailure(setting) {
+  const current = await getSettings({ guildId: setting.guildId });
+  if (!current?.enabled) return;
+  await updateSettings({
+    guildId: current.guildId,
+    patch: { nextRunAtMs: nextGameRunAtMs(current, { defaultCadenceMinutes: DEFAULT_CADENCE_MINUTES }) },
+    updatedBy: current.updatedBy || "scheduler",
   });
 }
 
-async function postChallengeForSettings(setting, { reason = "scheduled" } = {}) {
+async function postChallengeForSettings(setting, { reason = "scheduled" } = {}, { scheduled = false } = {}) {
+  const result = await requestGameStart({
+    guildId: setting.guildId,
+    gameId: "pokeword",
+    isActive: () => activeByGuild.has(String(setting.guildId)),
+    start: async ({ release, queued }) => {
+      let current = setting;
+      if (queued) {
+        current = await getSettings({ guildId: setting.guildId });
+        if (!current || (scheduled && !current.enabled)) return { ok: false, reason: "disabled" };
+        current = { ...current, channelId: current.channelId || setting.channelId };
+      }
+      return postChallengeNow(current, { reason, releaseGame: release });
+    },
+    onQueuedFailure: scheduled ? () => rescheduleAfterFailure(setting) : undefined,
+  });
+  if (scheduled && result.reason === "queue_full") {
+    await rescheduleAfterFailure(setting);
+  }
+  return result;
+}
+
+async function postChallengeNow(setting, { reason, releaseGame }) {
   if (!clientRef) return { ok: false, reason: "missing_client" };
   if (activeByGuild.has(String(setting.guildId))) return { ok: false, reason: "already_active" };
 
@@ -396,26 +428,28 @@ async function postChallengeForSettings(setting, { reason = "scheduled" } = {}) 
     finished: false,
     countdownTimer: null,
     expireTimer: null,
+    releaseGame,
     reason,
   };
 
+  activeByGuild.set(st.guildId, st);
   st.expireTimer = startTimeout({
     label: `pokemon_scramble:${st.guildId}:expire`,
     ms: durationSeconds * 1000,
     fn: () => {
-      const live = activeByGuild.get(st.guildId);
-      if (!live || live.finished) return;
-      void finishChallenge(live, null);
+      void finishChallenge(st, null);
     },
   });
 
-  activeByGuild.set(st.guildId, st);
-
-  await updateSettings({
-    guildId: setting.guildId,
-    patch: { nextRunAtMs: Date.now() + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
-    updatedBy: setting.updatedBy || "scheduler",
-  });
+  try {
+    await updateSettings({
+      guildId: setting.guildId,
+      patch: { nextRunAtMs: nextGameRunAtMs(setting, { defaultCadenceMinutes: DEFAULT_CADENCE_MINUTES }) },
+      updatedBy: setting.updatedBy || "scheduler",
+    });
+  } catch (err) {
+    logger.error("pokemon_scramble.next_run_save_failed", { guildId: setting.guildId, error: logger.serializeError(err) });
+  }
 
   return { ok: true, word, messageId: String(sent.id) };
 }
@@ -428,12 +462,12 @@ async function schedulerTick() {
     const due = await listDueSettings(nowMs);
     for (const setting of due) {
       // eslint-disable-next-line no-await-in-loop
-      const res = await postChallengeForSettings(setting, { reason: "scheduled" });
-      if (!res.ok && res.reason !== "already_active") {
+      const res = await postChallengeForSettings(setting, { reason: "scheduled" }, { scheduled: true });
+      if (!res.ok && !["already_active", "queued", "queue_full"].includes(res.reason)) {
         // eslint-disable-next-line no-await-in-loop
         await updateSettings({
           guildId: setting.guildId,
-          patch: { nextRunAtMs: nowMs + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
+          patch: { nextRunAtMs: nextGameRunAtMs(setting, { nowMs, defaultCadenceMinutes: DEFAULT_CADENCE_MINUTES }) },
           updatedBy: setting.updatedBy || "scheduler",
         });
       }
@@ -471,6 +505,7 @@ function stopScheduler() {
   clearTimer(startupTimer, "pokemon_scramble:startup");
   schedulerTimer = null;
   startupTimer = null;
+  clearGameRequests("pokeword");
   for (const guildId of [...activeByGuild.keys()]) {
     void clearActiveState(guildId);
   }
@@ -480,18 +515,20 @@ function buildHelpText(prefix = "!") {
   return [
     "**Pokemon Scramble Commands**",
     `• \`${prefix}pokeword help\``,
-    `• \`${prefix}pokeword status\``,
     `• \`${prefix}pokeword leaderboard [limit]\``,
     "",
     "**Admin/Privileged**",
+    `• \`${prefix}pokeword status\``,
     `• \`${prefix}pokeword config show\``,
     `• \`${prefix}pokeword config channel <#channel|channel_id>\``,
-    `• \`${prefix}pokeword config enabled <on|off>\``,
-    `• \`${prefix}pokeword config cadence <30m|2h|1d>\``,
+    `• \`${prefix}pokeword config enabled <on [delay]|off>\``,
+    `• \`${prefix}pokeword config cadence <min> [max]\``,
     `• \`${prefix}pokeword config duration <30s>\``,
     `• \`${prefix}pokeword run now\``,
     `• \`${prefix}pokeword reset scores\``,
     "Each solved word adds 1 point to your wallet.",
+    "Cadence accepts durations such as `2h` or `2h 4h`; a range is sampled again for each next challenge.",
+    "Enabling starts as soon as possible, or after a delay such as `on 1h`. Disabling lets an active challenge finish.",
     "Resetting scramble scores affects only the leaderboard; wallet points stay unchanged.",
   ].join("\n");
 }
@@ -512,7 +549,7 @@ async function handleStatus(message) {
       "**Pokemon Scramble Status**",
       `Enabled: **${settings.enabled ? "Yes" : "No"}**`,
       `Channel: ${settings.channelId ? `<#${settings.channelId}>` : "Not set"}`,
-      `Cadence: **${settings.cadenceMinutes} minutes**`,
+      `Cadence: **${formatGameCadence(settings)}**`,
       `Round Duration: **${settings.durationSeconds}s**`,
       `Next Run: **${nextRun}**`,
       `Active Challenge: **${active ? "Yes" : "No"}**`,
@@ -566,36 +603,45 @@ async function handleConfig({ message, tokens }) {
   }
 
   if (field === "enabled") {
-    const enabled = parseOnOff(tokens[0]);
-    if (enabled == null) {
-      await message.reply("Usage: `!pokeword config enabled <on|off>`");
+    const parsed = parseGameEnabled(tokens);
+    if (!parsed) {
+      await message.reply("Usage: `!pokeword config enabled <on [delay]|off>`, e.g. `on 1h`.");
       return;
     }
-    const nextRunAtMs = enabled ? Date.now() + 30_000 : 0;
+    const { enabled, delayMs } = parsed;
+    const nextRunAtMs = enabled ? Date.now() + delayMs : 0;
     await updateSettings({
       guildId: message.guildId,
       patch: { enabled: enabled ? 1 : 0, nextRunAtMs },
       updatedBy: message.author?.id,
     });
-    await message.reply(`Pokemon Scramble is now **${enabled ? "enabled" : "disabled"}**.`);
+    cancelQueuedGame({ guildId: message.guildId, gameId: "pokeword" });
+    const delayLine = enabled && delayMs > 0 ? ` First run: <t:${Math.floor(nextRunAtMs / 1000)}:R>.` : "";
+    await message.reply(`Pokemon Scramble is now **${enabled ? "enabled" : "disabled"}**.${delayLine}`);
+    if (enabled && delayMs === 0) runSchedulerTick();
     return;
   }
 
   if (field === "cadence") {
-    const minutes = parseMinutes(tokens.join(" "));
-    if (!minutes || minutes < MIN_CADENCE_MINUTES || minutes > MAX_CADENCE_MINUTES) {
-      await message.reply("Cadence must be between 5 minutes and 7 days, e.g. `1h`, `2h`, or `1d`.");
+    const cadence = parseGameCadence(tokens);
+    if (!cadence) {
+      await message.reply("Cadence must be between 5 minutes and 7 days. Use `!pokeword config cadence <min> [max]`, e.g. `2h 4h`.");
       return;
     }
     const current = await getSettings({ guildId: message.guildId });
-    const patch = buildCadencePatch({ minutes, enabled: current?.enabled });
+    const patch = buildCadencePatch({
+      minutes: cadence.cadenceMinutes,
+      maxMinutes: cadence.cadenceMaxMinutes,
+      enabled: current?.enabled,
+    });
     await updateSettings({
       guildId: message.guildId,
       patch,
       updatedBy: message.author?.id,
     });
+    if (current?.enabled) cancelQueuedGame({ guildId: message.guildId, gameId: "pokeword" });
     const nextLine = current?.enabled ? ` Next run: <t:${Math.floor(patch.nextRunAtMs / 1000)}:R>.` : "";
-    await message.reply(`Pokemon Scramble cadence set to **${minutes} minutes**.${nextLine}`);
+    await message.reply(`Pokemon Scramble cadence set to **${formatGameCadence(cadence)}**.${nextLine}`);
     return;
   }
 
@@ -635,6 +681,14 @@ async function handleRunNow(message) {
   }
   if (res.reason === "already_active") {
     await message.reply("A Pokemon Scramble challenge is already active.");
+    return;
+  }
+  if (res.reason === "queued") {
+    await message.reply("Pokemon Scramble is queued and will start 30 seconds after the active game finishes.");
+    return;
+  }
+  if (res.reason === "queue_full") {
+    await message.reply("Another game is active and a game is already queued. Try Pokemon Scramble again later.");
     return;
   }
   await message.reply(`Could not start Pokemon Scramble (${res.reason || "unknown error"}).`);
@@ -689,6 +743,10 @@ export function registerPokemonScramble(register) {
       }
 
       if (sub === "status") {
+        if (!isAdmin) {
+          await message.reply("You do not have permission to view Pokemon Scramble status.");
+          return;
+        }
         await handleStatus(message);
         return;
       }
@@ -758,4 +816,8 @@ export const __testables = {
   renderChallenge,
   renderSuccess,
   renderFailure,
+  toSettings,
+  schedulerTick,
+  startScheduler,
+  stopScheduler,
 };

@@ -17,6 +17,13 @@ import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
+import {
+  formatGameCadence,
+  nextGameRunAtMs,
+  parseGameCadence,
+  parseGameEnabled,
+} from "../shared/game_cadence.js";
+import { cancelQueuedGame, clearGameRequests, requestGameStart } from "../shared/reward_game_queue.js";
 
 const DEFAULT_CADENCE_MINUTES = 180;
 const DEFAULT_CLAIM_SECONDS = 30;
@@ -24,8 +31,6 @@ const DEFAULT_MODE = "random";
 const SCHEDULER_TICK_MS = 60_000;
 const STARTUP_DELAY_MS = 5_000;
 const EMPTY_RESULT_DELETE_DELAY_MS = 5_000;
-const MIN_CADENCE_MINUTES = 5;
-const MAX_CADENCE_MINUTES = 7 * 24 * 60;
 const MIN_CLAIM_SECONDS = 10;
 const MAX_CLAIM_SECONDS = 120;
 const MAX_LEADERBOARD_LIMIT = 25;
@@ -38,14 +43,6 @@ let schedulerBooted = false;
 let schedulerTimer = null;
 let startupTimer = null;
 let tickInFlight = false;
-
-function parseMinutes(raw) {
-  const text = String(raw || "").trim();
-  if (!text) return null;
-  const sec = /[a-z]/i.test(text) ? parseDurationSeconds(text, null) : Number(text) * 60;
-  if (!Number.isFinite(sec) || sec <= 0) return null;
-  return Math.round(sec / 60);
-}
 
 function parseSeconds(raw) {
   const text = String(raw || "").trim();
@@ -65,13 +62,6 @@ function parseChannelId(raw) {
   const mention = /^<#(\d+)>$/.exec(text);
   if (mention) return mention[1];
   return /^\d+$/.test(text) ? text : null;
-}
-
-function parseOnOff(raw) {
-  const text = String(raw || "").trim().toLowerCase();
-  if (["on", "true", "1", "yes", "enabled"].includes(text)) return true;
-  if (["off", "false", "0", "no", "disabled"].includes(text)) return false;
-  return null;
 }
 
 function tokenizeArgs(raw) {
@@ -94,6 +84,7 @@ function toSettings(row) {
     channelId: row.channel_id ? String(row.channel_id) : null,
     enabled: Boolean(Number(row.enabled || 0)),
     cadenceMinutes: Number(row.cadence_minutes || DEFAULT_CADENCE_MINUTES),
+    cadenceMaxMinutes: row.cadence_max_minutes == null ? null : Number(row.cadence_max_minutes),
     claimSeconds: Number(row.claim_seconds || DEFAULT_CLAIM_SECONDS),
     mode: MODES.has(mode) ? mode : DEFAULT_MODE,
     nextRunAtMs: Number(row.next_run_at_ms || 0),
@@ -124,7 +115,7 @@ async function ensureSettings({ guildId, channelId = null, updatedBy = "system" 
 async function getSettings({ guildId }) {
   const [rows] = await getDb().execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, claim_seconds,
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, claim_seconds,
            mode, next_run_at_ms, updated_by
     FROM loot_settings
     WHERE guild_id = ?
@@ -141,6 +132,7 @@ async function updateSettings({ guildId, patch, updatedBy }) {
     channelId: "channel_id",
     enabled: "enabled",
     cadenceMinutes: "cadence_minutes",
+    cadenceMaxMinutes: "cadence_max_minutes",
     claimSeconds: "claim_seconds",
     mode: "mode",
     nextRunAtMs: "next_run_at_ms",
@@ -161,7 +153,7 @@ async function updateSettings({ guildId, patch, updatedBy }) {
 async function listDueSettings(nowMs) {
   const [rows] = await getDb().execute(
     `
-    SELECT guild_id, channel_id, enabled, cadence_minutes, claim_seconds,
+    SELECT guild_id, channel_id, enabled, cadence_minutes, cadence_max_minutes, claim_seconds,
            mode, next_run_at_ms, updated_by
     FROM loot_settings
     WHERE enabled = 1
@@ -276,7 +268,8 @@ async function finishLoot(state, firstWinner = null) {
   } catch (err) {
     logger.warn("loot.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
-    activeByGuild.delete(String(state.guildId));
+    if (activeByGuild.get(String(state.guildId)) === state) activeByGuild.delete(String(state.guildId));
+    state.releaseGame?.();
   }
 
   if (!claimants.length && !awardFailed) {
@@ -294,7 +287,7 @@ async function finishLoot(state, firstWinner = null) {
   }
 }
 
-async function postLoot(setting, { mode: modeOverride = null } = {}) {
+async function postLootNow(setting, { mode: modeOverride = null } = {}, releaseGame = null) {
   const guildId = String(setting.guildId);
   if (!clientRef) return { ok: false, reason: "missing_client" };
   if (activeByGuild.has(guildId)) return { ok: false, reason: "already_active" };
@@ -329,20 +322,66 @@ async function postLoot(setting, { mode: modeOverride = null } = {}) {
     endsAtMs,
     expireTimer: null,
     finished: false,
+    releaseGame,
   };
   state.expireTimer = startTimeout({
     label: `loot:${guildId}:expire`,
     ms: claimSeconds * 1000,
-    fn: () => void finishLoot(activeByGuild.get(guildId)),
+    fn: () => void finishLoot(state),
   });
   activeByGuild.set(guildId, state);
 
+  try {
+    await updateSettings({
+      guildId,
+      patch: { nextRunAtMs: nextGameRunAtMs(setting) },
+      updatedBy: setting.updatedBy || "scheduler",
+    });
+  } catch (err) {
+    // The chest is public and active, so its shared reservation must remain held.
+    logger.error("loot.schedule_update.failed", { guildId, error: logger.serializeError(err) });
+  }
+  return { ok: true };
+}
+
+async function rescheduleLoot(setting) {
   await updateSettings({
-    guildId,
-    patch: { nextRunAtMs: Date.now() + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
+    guildId: setting.guildId,
+    patch: { nextRunAtMs: nextGameRunAtMs(setting) },
     updatedBy: setting.updatedBy || "scheduler",
   });
-  return { ok: true };
+}
+
+async function postLoot(setting, overrides = {}, { scheduled = false } = {}) {
+  const guildId = String(setting.guildId);
+  if (!clientRef) return { ok: false, reason: "missing_client" };
+  const result = await requestGameStart({
+    guildId,
+    gameId: "loot",
+    isActive: () => activeByGuild.has(guildId),
+    start: async ({ release, queued }) => {
+      let current = setting;
+      if (queued) {
+        current = await getSettings({ guildId });
+        if (!current) return { ok: false, reason: "missing_settings" };
+        if (scheduled && !current.enabled) return { ok: false, reason: "disabled" };
+        if (!scheduled) {
+          current = {
+            ...current,
+            channelId: current.channelId || setting.channelId,
+            updatedBy: setting.updatedBy || current.updatedBy,
+          };
+        }
+      }
+      return postLootNow(current, overrides, release);
+    },
+    onQueuedFailure: async () => {
+      const current = await getSettings({ guildId });
+      if (current?.enabled) await rescheduleLoot(current);
+    },
+  });
+  if (!result.ok && result.reason === "queue_full" && scheduled) await rescheduleLoot(setting);
+  return result;
 }
 
 async function schedulerTick() {
@@ -353,14 +392,10 @@ async function schedulerTick() {
     const settings = await listDueSettings(nowMs);
     for (const setting of settings) {
       // eslint-disable-next-line no-await-in-loop
-      const result = await postLoot(setting);
-      if (!result.ok && result.reason !== "already_active") {
+      const result = await postLoot(setting, {}, { scheduled: true });
+      if (!result.ok && !["already_active", "queued", "queue_full"].includes(result.reason)) {
         // eslint-disable-next-line no-await-in-loop
-        await updateSettings({
-          guildId: setting.guildId,
-          patch: { nextRunAtMs: nowMs + setting.cadenceMinutes * 60_000 },
-          updatedBy: setting.updatedBy || "scheduler",
-        });
+        await rescheduleLoot(setting);
       }
     }
   } finally {
@@ -384,6 +419,7 @@ function startScheduler(context = {}) {
 
 function stopScheduler() {
   schedulerBooted = false;
+  clearGameRequests("loot");
   clearTimer(schedulerTimer, "loot:scheduler");
   clearTimer(startupTimer, "loot:startup");
   schedulerTimer = null;
@@ -400,18 +436,19 @@ function helpText(prefix) {
   return [
     "**Loot Commands**",
     `• \`${prefix}loot help\``,
-    `• \`${prefix}loot status\``,
     `• \`${prefix}loot leaderboard [limit]\``,
     "",
     "**Admin/Privileged**",
+    `• \`${prefix}loot status\``,
     `• \`${prefix}loot config channel <#channel|channel_id>\``,
-    `• \`${prefix}loot config enabled <on|off>\``,
-    `• \`${prefix}loot config cadence <30m|2h|1d>\``,
+    `• \`${prefix}loot config enabled <on [delay]|off>\` (for example, \`on 1h\`; no delay starts ASAP)`,
+    `• \`${prefix}loot config cadence <min> [max]\` (for example, \`2h 4h\`; one duration is fixed)`,
     `• \`${prefix}loot config claim <30s>\``,
     `• \`${prefix}loot config mode <random|first|all>\``,
     `• \`${prefix}loot run now [random|first|all]\``,
     `• \`${prefix}loot reset scores\``,
     "",
+    "Cadence ranges choose a fresh random interval after each drop.",
     "Each successful loot claim adds 1 point to your wallet.",
     "Resetting loot scores affects only the leaderboard; wallet points stay unchanged.",
   ].join("\n");
@@ -427,7 +464,7 @@ async function handleStatus(message) {
     "**Loot Status**",
     `Enabled: **${settings.enabled ? "Yes" : "No"}**`,
     `Channel: ${settings.channelId ? `<#${settings.channelId}>` : "Not set"}`,
-    `Cadence: **${settings.cadenceMinutes} minutes**`,
+    `Cadence: **${formatGameCadence(settings)}**`,
     `Claim Period: **${settings.claimSeconds}s**`,
     `Mode: **${settings.mode}**`,
     `Next Run: **${nextRun}**`,
@@ -458,27 +495,34 @@ async function handleConfig(message, tokens, prefix) {
   }
 
   if (field === "enabled") {
-    const enabled = parseOnOff(tokens[0]);
-    if (enabled == null) return message.reply(`Usage: \`${prefix}loot config enabled <on|off>\``);
+    const parsed = parseGameEnabled(tokens);
+    if (!parsed) return message.reply(`Usage: \`${prefix}loot config enabled <on [delay]|off>\` (for example, \`on 1h\`).`);
+    const { enabled, delayMs } = parsed;
+    const nextRunAtMs = enabled ? Date.now() + delayMs : 0;
     await updateSettings({
       guildId: message.guildId,
-      patch: { enabled: enabled ? 1 : 0, nextRunAtMs: enabled ? Date.now() + 30_000 : 0 },
+      patch: { enabled: enabled ? 1 : 0, nextRunAtMs },
       updatedBy: message.author?.id,
     });
-    await message.reply(`Loot is now **${enabled ? "enabled" : "disabled"}**.`);
+    cancelQueuedGame({ guildId: message.guildId, gameId: "loot" });
+    await message.reply(enabled
+      ? `Loot is now **enabled**. The next drop ${delayMs ? `is scheduled <t:${Math.floor(nextRunAtMs / 1000)}:R>` : "will start as soon as possible"}.`
+      : "Loot is now **disabled**. Queued loot was canceled; any active drop will finish.");
+    if (enabled && !delayMs) runSchedulerTick();
     return;
   }
 
   if (field === "cadence") {
-    const minutes = parseMinutes(tokens.join(" "));
-    if (!minutes || minutes < MIN_CADENCE_MINUTES || minutes > MAX_CADENCE_MINUTES) {
-      return message.reply("Cadence must be between 5 minutes and 7 days.");
+    const cadence = parseGameCadence(tokens);
+    if (!cadence) {
+      return message.reply(`Usage: \`${prefix}loot config cadence <min> [max]\`. Use durations between 5 minutes and 7 days, with max at least min.`);
     }
     const current = await getSettings({ guildId: message.guildId });
-    const patch = { cadenceMinutes: minutes };
-    if (current.enabled) patch.nextRunAtMs = Date.now() + minutes * 60_000;
+    const patch = { ...cadence };
+    if (current.enabled) patch.nextRunAtMs = nextGameRunAtMs({ ...current, ...cadence });
     await updateSettings({ guildId: message.guildId, patch, updatedBy: message.author?.id });
-    await message.reply(`Loot cadence set to **${minutes} minutes**.`);
+    if (current.enabled) cancelQueuedGame({ guildId: message.guildId, gameId: "loot" });
+    await message.reply(`Loot cadence set to **${formatGameCadence(cadence)}**.`);
     return;
   }
 
@@ -518,6 +562,8 @@ async function handleRunNow(message, tokens, prefix) {
   if (result.ok) return;
   const messages = {
     already_active: "A loot drop is already active.",
+    queued: "Loot is queued and will start shortly after the active game finishes.",
+    queue_full: "Another game is active and one game is already queued. Try again after a game finishes.",
     invalid_channel: "The configured loot channel is unavailable.",
     send_failed: "Discord rejected the loot message. Check the bot's channel permissions.",
   };
@@ -573,13 +619,13 @@ export function registerLoot(register) {
       const sub = String(tokens.shift() || "help").toLowerCase();
 
       if (sub === "help") return message.reply(helpText(prefix));
-      if (sub === "status") return handleStatus(message);
       if (sub === "leaderboard" || sub === "lb") return handleLeaderboard(message, tokens);
 
       if (!isAdminOrPrivileged(message)) {
         await message.reply("You do not have permission to manage loot.");
         return;
       }
+      if (sub === "status") return handleStatus(message);
       if (sub === "config") return handleConfig(message, tokens, prefix);
       if (sub === "run") {
         if (String(tokens.shift() || "").toLowerCase() !== "now") {
@@ -607,4 +653,7 @@ export const __testables = {
   modeDescription,
   renderDrop,
   renderResult,
+  postLoot,
+  schedulerTick,
+  stopScheduler,
 };
