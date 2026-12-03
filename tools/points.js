@@ -1,11 +1,14 @@
-import { escapeMarkdown } from "discord.js";
+import { EmbedBuilder, MessageFlags, SlashCommandBuilder, escapeMarkdown } from "discord.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { logger } from "../shared/logger.js";
-import { PointsError, walletBalance, adjustPoints, transferPoints, listPointAdjustments } from "./points_store.js";
+import { assertRewardsAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
+import { PointsError, walletBalance, adjustPoints, setPoints, transferPoints, listPointAdjustments } from "./points_store.js";
 
 const USER_ID = /^(?:<@!?(\d{1,32})>|(\d{1,32}))$/;
 const MAX_AMOUNT = 1_000_000;
 const MAX_REASON = 500;
+const ACCENT = 0xf0ca67;
+const displayAmount = value => Number(value).toLocaleString("en-US");
 
 function userId(raw) {
   const match = USER_ID.exec(String(raw || ""));
@@ -13,18 +16,18 @@ function userId(raw) {
   return match[1] || match[2];
 }
 
-function amountOf(raw, allowAll = false) {
+function amountOf(raw, { allowAll = false, allowZero = false } = {}) {
   if (allowAll && String(raw).toLowerCase() === "all") return "all";
-  if (!/^\d+$/.test(String(raw || ""))) throw new PointsError("Use a whole points amount from 1 to 1,000,000.");
+  if (!/^\d+$/.test(String(raw ?? ""))) throw new PointsError(`Use a whole points amount from ${allowZero ? 0 : 1} to 1,000,000.`);
   const amount = Number(raw);
-  if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_AMOUNT) {
-    throw new PointsError("Use a whole points amount from 1 to 1,000,000.");
+  if (!Number.isSafeInteger(amount) || amount < (allowZero ? 0 : 1) || amount > MAX_AMOUNT) {
+    throw new PointsError(`Use a whole points amount from ${allowZero ? 0 : 1} to 1,000,000.`);
   }
   return amount;
 }
 
-function reasonOf(tokens) {
-  const reason = tokens.join(" ").trim();
+function reasonOf(raw) {
+  const reason = String(raw || "").trim();
   if (!reason || reason.length > MAX_REASON) throw new PointsError("Include a reason from 1 to 500 characters for the points history.");
   return reason;
 }
@@ -41,7 +44,9 @@ async function requireMember(guild, id) {
   return member;
 }
 
-const displayAmount = value => Number(value).toLocaleString("en-US");
+function card(title, description, color = ACCENT) {
+  return new EmbedBuilder().setColor(color).setTitle(title).setDescription(description);
+}
 
 function shortReason(raw, length) {
   const text = escapeMarkdown(String(raw || "").replace(/\s+/g, " ").trim());
@@ -50,91 +55,105 @@ function shortReason(raw, length) {
 }
 
 function historyLine(row) {
-  const labels = { credit: "+", debit: "−", transfer_in: "+", transfer_out: "−" };
-  const action = { credit: "credit", debit: "debit", transfer_in: "transfer in", transfer_out: "transfer out" }[row.action] || "adjustment";
+  const labels = { credit: "+", debit: "−", transfer_in: "+", transfer_out: "−", set_credit: "+", set_debit: "−", set_unchanged: "" };
+  const action = {
+    credit: "added", debit: "removed", transfer_in: "transfer in", transfer_out: "transfer out",
+    set_credit: "balance set", set_debit: "balance set", set_unchanged: "balance set (unchanged)",
+  }[row.action] || "adjustment";
   const actor = /^\d{1,32}$/.test(String(row.actor_id)) ? `<@${row.actor_id}>` : "staff";
   const counterparty = /^\d{1,32}$/.test(String(row.counterparty_id)) ? `; ${row.action === "transfer_in" ? "from" : "to"} <@${row.counterparty_id}>` : "";
   const atMs = new Date(row.created_at).getTime();
   const date = Number.isFinite(atMs) ? ` <t:${Math.floor(atMs / 1000)}:d>` : "";
   const prefix = `${labels[row.action] || ""}${displayAmount(row.amount)} ${action} by ${actor}${counterparty}${date}`;
-  return `${prefix} — ${shortReason(row.reason, Math.max(10, 170 - prefix.length - 3))}`;
+  return `${prefix}\n${shortReason(row.reason, Math.max(10, 170 - prefix.length - 1))}`;
 }
 
-function adminHelp(cmd) {
-  return [
-    `\`${cmd} credit <@member|user_id> <amount> <reason>\` — award contest or other points`,
-    `\`${cmd} debit <@member|user_id> <amount> <reason>\` — deduct points without a negative balance`,
-    `\`${cmd} transfer <@from|user_id> <@to|user_id> <amount|all> <reason>\` — move wallet points between accounts`,
-    `\`${cmd} history <@member|user_id>\` — latest 10 staff adjustments`,
-    "Amounts are whole numbers from 1 to 1,000,000; transfer all moves the full source balance. A reason is required. Adjustments affect the shared wallet, not activity leaderboard scores.",
-  ].join("\n");
+function adjustmentOptions(sub, minimum) {
+  return sub
+    .addUserOption(option => option.setName("user").setDescription("Member whose wallet to update").setRequired(true))
+    .addIntegerOption(option => option.setName("amount").setDescription(minimum === 0 ? "New wallet balance" : "Number of points").setMinValue(minimum).setMaxValue(MAX_AMOUNT).setRequired(true))
+    .addStringOption(option => option.setName("reason").setDescription("Reason saved in the staff points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true));
+}
+
+function currencyDefinition() {
+  return new SlashCommandBuilder()
+    .setName("currency").setDescription("Manage points wallets and review staff adjustments").setDMPermission(false)
+    .addSubcommand(sub => adjustmentOptions(sub.setName("add").setDescription("Award points to a member"), 1))
+    .addSubcommand(sub => adjustmentOptions(sub.setName("remove").setDescription("Deduct points from a member"), 1))
+    .addSubcommand(sub => adjustmentOptions(sub.setName("set").setDescription("Set a member's wallet to an exact balance"), 0))
+    .addSubcommand(sub => sub.setName("transfer").setDescription("Move points to another account")
+      .addStringOption(option => option.setName("from").setDescription("Source member mention or user ID; may have left the server").setMinLength(1).setMaxLength(40).setRequired(true))
+      .addUserOption(option => option.setName("to").setDescription("Current member receiving the points").setRequired(true))
+      .addStringOption(option => option.setName("amount").setDescription("Number of points to transfer, or all").setMinLength(1).setMaxLength(16).setRequired(true))
+      .addStringOption(option => option.setName("reason").setDescription("Reason saved in the staff points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true)))
+    .addSubcommand(sub => sub.setName("history").setDescription("Review a member's latest 10 staff adjustments")
+      .addStringOption(option => option.setName("user").setDescription("Member mention or user ID; may have left the server").setMinLength(1).setMaxLength(40).setRequired(true)))
+    .toJSON();
 }
 
 export function registerPoints(register) {
-  const reply = (message, content) => message.reply({ content, allowedMentions: { parse: [], repliedUser: false } });
-  const guarded = handler => async ctx => {
-    if (!ctx.message.guildId) return reply(ctx.message, "Use points commands in a server.");
-    try {
-      return await handler(ctx);
-    } catch (err) {
-      if (!(err instanceof PointsError)) {
-        logger.error("points.command.failed", { guildId: ctx.message.guildId, userId: ctx.message.author.id, error: logger.serializeError(err) });
+  const guarded = (handler, { admin = false } = {}) => async ({ interaction }) => {
+    const respond = embed => privateReply(interaction, { embeds: [embed] });
+    const report = err => {
+      if (!(err instanceof PointsError) && !(err instanceof RewardsAccessError)) {
+        logger.error("points.command.failed", { guildId: interaction.guildId, userId: interaction.user.id, error: logger.serializeError(err) });
       }
-      return reply(ctx.message, err instanceof PointsError ? err.message : "Points are unavailable right now. Check the balance and history before retrying an adjustment.");
+      return respond(card("Points unavailable", err instanceof PointsError || err instanceof RewardsAccessError ? err.message : "Points are unavailable right now. Check the balance and history before retrying an adjustment.", 0xED4245));
+    };
+    try {
+      assertRewardsAccess(interaction, admin ? "currency" : "balance", admin ? "points.admin" : "points.main");
+      if (admin && !isAdminOrPrivileged(interaction)) throw new PointsError("You do not have permission to manage points.");
+    } catch (err) {
+      return report(err);
+    }
+    // Acknowledge privately before database or Discord member lookups.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      return await handler(interaction, respond);
+    } catch (err) {
+      return report(err);
     }
   };
 
-  register.expose({
-    logicalId: "points.main", name: "points",
-    help: "!points — check your shared points wallet balance",
-    opts: { helpTier: "normal" },
-    handler: guarded(async ({ message, rest, cmd }) => {
-      const sub = String(rest || "").trim().toLowerCase();
-      if (sub && sub !== "balance") {
-        return reply(message, `Use \`${cmd}\` or \`${cmd} balance\` to check your wallet. Loot, trivia, and scramble all earn the same points.`);
-      }
-      const balance = await walletBalance(message.guildId, message.author.id);
-      return reply(message, `You have **${displayAmount(balance)} points** in your wallet. Loot, trivia, and scramble all earn these points.`);
-    }),
-  });
+  register.slash(
+    new SlashCommandBuilder().setName("balance").setDescription("Check your points wallet privately").setDMPermission(false).toJSON(),
+    guarded(async (interaction, respond) => {
+      const balance = await walletBalance(interaction.guildId, interaction.user.id);
+      return respond(card("Your wallet", `**${displayAmount(balance)} points**\n\nEarn points through loot, trivia, and scramble. Spend them on permanent cosmetics in /shop.`));
+    }), { category: "Tools" }
+  );
 
-  register.expose({
-    logicalId: "points.admin", name: "pointsadmin",
-    help: "!pointsadmin — credit, debit, transfer, or review wallet points",
-    opts: { admin: true },
-    handler: guarded(async ({ message, rest, cmd }) => {
-      if (!isAdminOrPrivileged(message)) return reply(message, "You do not have permission to manage points.");
-      const [rawSub = "", ...args] = String(rest || "").trim().split(/\s+/);
-      const sub = rawSub.toLowerCase();
-      const guildId = message.guildId;
-      const actorId = message.author.id;
-      if (sub === "credit" || sub === "debit") {
-        if (args.length < 3) throw new PointsError(`Usage: ${cmd} ${sub} <@member|user_id> <amount> <reason>`);
-        const targetId = userId(args[0]);
-        const amount = amountOf(args[1]);
-        const reason = reasonOf(args.slice(2));
-        await requireMember(message.guild, targetId);
-        const result = await adjustPoints({ guildId, actorId, userId: targetId, amount, action: sub, reason });
-        return reply(message, `${sub === "credit" ? "Credited" : "Debited"} **${displayAmount(amount)} points** ${sub === "credit" ? "to" : "from"} <@${targetId}>. Wallet balance: **${displayAmount(result.balance)} points**. Reason saved in points history.`);
+  register.slash(currencyDefinition(), guarded(async (interaction, respond) => {
+    const sub = interaction.options.getSubcommand();
+    const guildId = interaction.guildId;
+    const actorId = interaction.user.id;
+    if (["add", "remove", "set"].includes(sub)) {
+      const targetId = userId(interaction.options.getUser("user", true)?.id);
+      const amount = amountOf(interaction.options.getInteger("amount", true), { allowZero: sub === "set" });
+      const reason = reasonOf(interaction.options.getString("reason", true));
+      await requireMember(interaction.guild, targetId);
+      if (sub === "set") {
+        const result = await setPoints({ guildId, actorId, userId: targetId, amount, reason });
+        return respond(card("Balance updated", `<@${targetId}>\n**${displayAmount(result.previousBalance)} → ${displayAmount(result.balance)} points**\n\nReason saved in staff points history.`));
       }
-      if (sub === "transfer") {
-        if (args.length < 4) throw new PointsError(`Usage: ${cmd} transfer <@from|user_id> <@to|user_id> <amount|all> <reason>`);
-        const fromUserId = userId(args[0]);
-        const toUserId = userId(args[1]);
-        const amount = amountOf(args[2], true);
-        const reason = reasonOf(args.slice(3));
-        if (fromUserId === toUserId) throw new PointsError("Choose two different accounts for a transfer.");
-        await requireMember(message.guild, toUserId);
-        const result = await transferPoints({ guildId, actorId, fromUserId, toUserId, amount, reason });
-        return reply(message, `Transferred **${displayAmount(result.amount)} points** from <@${fromUserId}> to <@${toUserId}>. Source balance: **${displayAmount(result.fromBalance)}**; destination balance: **${displayAmount(result.toBalance)}**. Reason saved in points history.`);
-      }
-      if (sub === "history") {
-        if (args.length !== 1) throw new PointsError(`Usage: ${cmd} history <@member|user_id>`);
-        const targetId = userId(args[0]);
-        const rows = await listPointAdjustments(guildId, targetId, 10);
-        return reply(message, `**Recent staff points adjustments for <@${targetId}>**\n${rows.slice(0, 10).map(historyLine).join("\n") || "No staff adjustments yet."}`);
-      }
-      return reply(message, adminHelp(cmd));
-    }),
-  });
+      const result = await adjustPoints({ guildId, actorId, userId: targetId, amount, action: sub === "add" ? "credit" : "debit", reason });
+      return respond(card(sub === "add" ? "Points added" : "Points removed", `${sub === "add" ? "Added" : "Removed"} **${displayAmount(amount)} points** ${sub === "add" ? "to" : "from"} <@${targetId}>.\n\nWallet balance: **${displayAmount(result.balance)} points**\nReason saved in staff points history.`));
+    }
+    if (sub === "transfer") {
+      const fromUserId = userId(interaction.options.getString("from", true));
+      const toUserId = userId(interaction.options.getUser("to", true)?.id);
+      const amount = amountOf(interaction.options.getString("amount", true), { allowAll: true });
+      const reason = reasonOf(interaction.options.getString("reason", true));
+      if (fromUserId === toUserId) throw new PointsError("Choose two different accounts for a transfer.");
+      await requireMember(interaction.guild, toUserId);
+      const result = await transferPoints({ guildId, actorId, fromUserId, toUserId, amount, reason });
+      return respond(card("Points transferred", `**${displayAmount(result.amount)} points** moved from <@${fromUserId}> to <@${toUserId}>.\n\nSource balance: **${displayAmount(result.fromBalance)}**\nDestination balance: **${displayAmount(result.toBalance)}**\n\nReason saved in staff points history.`));
+    }
+    if (sub === "history") {
+      const targetId = userId(interaction.options.getString("user", true));
+      const rows = await listPointAdjustments(guildId, targetId, 10);
+      return respond(card("Staff points history", `<@${targetId}> · Latest 10 adjustments\n\n${rows.slice(0, 10).map(historyLine).join("\n\n") || "No staff adjustments yet."}`));
+    }
+    throw new PointsError("Choose add, remove, set, transfer, or history.");
+  }, { admin: true }), { admin: true, category: "Tools" });
 }

@@ -1,10 +1,15 @@
 # Public list shuffle and cosmetic points shop
 
-These commands use the normal per-guild exposure and channel policies. Examples
-use `!`; the configured prefix may be `?`. Logical IDs: `rng.shuffle`,
-`shop.main`, `shop.admin`, `points.main`, and `points.admin`. All register through
-the existing tool registry and appear in the guild-aware help. Shop and wallet
-management are admin/privileged only.
+Members use the slash commands `/shop`, `/inventory`, `/refund`, and `/balance`.
+Staff manage wallet points through `/currency`. Shop browsing is public;
+balances, inventory, purchases, refunds, and currency-management replies are
+private to the invoking member. The old `!shop`, `!points`, and `!pointsadmin`
+commands are no longer registered.
+
+Catalogue management remains `!shopadmin` (logical ID `shop.admin`); its configured
+prefix may be `?`. The public list randomizer remains `!shuffle` (logical ID
+`rng.shuffle`). All commands register through the tool registry and appear in
+guild-aware help. Catalogue and wallet management require admin/privileged access.
 
 ## Shuffle a list publicly
 
@@ -91,19 +96,29 @@ role, and refund policy from the purchase, even after staff edits or
 pauses the listing. Existing purchases remain visible and selectable; any
 refund follows the saved policy. Purchases have no expiry or renewal charge.
 
-## Member commands
+## Member commands and controls
 
 | Command | Result |
 | --- | --- |
-| `!points` or `!points balance` | Available points in your shared wallet |
-| `!shop [page]` | Current enabled listings, prices, and refund policies |
-| `!shop balance` | Available points in your shared wallet |
-| `!shop buy lightning` | Pay once and equip the purchased style |
-| `!shop owned [page]` | Receipts, pending actions, and refundable amounts |
-| `!shop equip lightning` | Switch to an owned style without spending points |
-| `!shop clear` | Hide purchased styles while keeping ownership |
-| `!shop refund lightning` | Cancel a pending purchase, or refund an eligible completed purchase |
-| `!shop help` | Usage and spending policy |
+| `/shop` | Public catalogue with category selection, item prices, Buy buttons, and pagination |
+| `/inventory` | Private collection with ownership, equipped state, purchase/refund amounts, and style controls |
+| `/refund` | Private refundable-item picker, refund amount, and confirmation |
+| `/balance` | Private shared-wallet balance |
+
+The shop shows five items per page. Preset roles are grouped into Basic icons,
+Premium icons, and Name colours; custom listings appear in Other. Buy buttons
+show the price beside the item. Purchase results and recovery messages stay
+private. Open `/inventory` to equip a purchased style, hide shop styles, or
+finish a pending purchase. Open `/refund` to select an eligible purchase and
+confirm the refund before any role or point change.
+
+Only the member who opened a public shop can change its category or page;
+other members may use its Buy buttons for their own purchases or its Inventory
+and Balance shortcuts to open their own private views. Personal
+inventory, refund, and checkout controls are bound to their owner. Views expire
+after 15 minutes and after a bot restart; open the slash command again to refresh
+them. A stale listing cannot silently charge a newly changed price: refresh the
+shop and review the new price before purchasing.
 
 Loot, trivia, and scramble all earn the **same points currency**. Each member
 has one wallet per server, and rewards from all three activities add to it.
@@ -116,7 +131,7 @@ or refunded here.
 Members can collect several cosmetics and wear **one shop style at a time**.
 Buying or equipping a style removes their other purchased styles from their
 Discord member roles, while retaining the receipts so they can switch back for
-free. `clear` hides purchased styles without deleting receipts. Paused listings
+free. The inventory's clear-style control hides purchased styles without deleting receipts. Paused listings
 remain usable by existing owners. These actions only manage that member's
 purchased shop roles; unrelated roles stay in place. Purchases do not reorder
 server roles. Higher existing roles may determine the visible name colour or
@@ -128,26 +143,33 @@ Admin/privileged members can award contest prizes, apply penalties, and move
 wallet funds when an account is replaced. Use actual member mentions or replace
 the uppercase user ID placeholders below with numeric Discord user IDs:
 
+Select a `/currency` subcommand in Discord and fill its named fields:
+
 ```text
-!pointsadmin credit WINNER_USER_ID 25 Contest prize
-!pointsadmin debit MEMBER_USER_ID 10 Contest penalty
-!pointsadmin transfer OLD_USER_ID NEW_USER_ID all Hacked account recovery
-!pointsadmin transfer FROM_USER_ID TO_USER_ID 15 Contest correction
-!pointsadmin history MEMBER_USER_ID
+/currency add user:@Winner amount:25 reason:Contest prize
+/currency remove user:@Member amount:10 reason:Contest penalty
+/currency set user:@Member amount:0 reason:Wallet correction
+/currency transfer from:OLD_USER_ID to:@NewMember amount:all reason:Hacked account recovery
+/currency transfer from:FROM_USER_ID to:@Member amount:15 reason:Contest correction
+/currency history user:MEMBER_USER_ID
 ```
 
-Credit and debit require a current human server member. A transfer's destination
+Add, remove, and set require a current human server member. A transfer's destination
 must also be a current human member, but its source may be a former member's
 numeric ID. Transfers stay within the invoking server. They move points between
 wallets without creating extra points; use `all` to move the source wallet's
 entire balance. Transferring to the same account is rejected.
 
-Numeric amounts must be whole numbers from 1 to 1,000,000. Debits and transfers
+Numeric amounts must be whole numbers from 1 to 1,000,000; `set` also accepts
+zero. `set` replaces the current wallet balance with the specified value and
+shows the previous and new balance. Removes and transfers
 cannot make a balance negative. Every adjustment needs a reason of up to 500
 characters and saves the staff actor, affected member, amount, reason, and
 transfer counterpart for auditing. `history` shows the latest ten staff
 adjustments for the given account, including accounts that have left the server.
-These adjustments do not change any activity leaderboard score.
+Set adjustments record their actual increase or decrease, including an unchanged
+balance. Every currency-command result and history view is private. These
+adjustments do not change any activity leaderboard score.
 
 ## Dev smoke test
 
@@ -162,30 +184,25 @@ ID placeholders below with the actual numeric role IDs:
 !shopadmin set test-red RED_ROLE_ID 1 100 Test Red
 !shopadmin check test-blue
 !shopadmin check test-red
-!shop balance
 ```
 
-Each item costs one shared point and has a full refund. If you need two points,
+Each item costs one shared point and has a full refund. Check `/balance`. If you need two points,
 run `!loot run now first`, click **Claim Loot**, wait for that drop to finish,
 and repeat once. If loot is configured for another channel, first use
 `!loot config channel #bot-testing` with your actual dev test channel.
+Alternatively, use `/currency add user:@YourTestMember amount:2 reason:Dev shop test`.
 
-Then run these commands one at a time:
+Then test the flow:
 
-```text
-!shop buy test-blue
-!shop buy test-red
-!shop owned
-!shop equip test-blue
-!shop clear
-!shop refund test-blue
-!shop refund test-red
-!shop balance
-```
+1. Open `/shop`, choose Other, and buy Test Blue. Its purchase result is private.
+2. Buy Test Red. Red replaces the worn blue style.
+3. Open `/inventory`. Both purchases remain owned; use its controls to equip
+   Test Blue, then hide shop styles. These changes spend no points.
+4. Open `/refund`, choose Test Blue, review the one-point refund, and confirm.
+   Repeat for Test Red. The picker, confirmation, and results remain private.
+5. Open `/balance`. The two purchase points have returned to the shared wallet.
 
-Red should replace blue after the second purchase, while both remain owned.
-Equipping and clearing spend no points. Refunding both returns the two purchase
-points to the shared wallet. The loot leaderboard score stays unchanged by all
+The loot leaderboard score stays unchanged by all
 shop actions. Higher server roles may mask the test colour, so also inspect the
 roles on the member's profile.
 
@@ -197,7 +214,7 @@ shop records are scoped by server. Prices and receipts are read live, without a
 stale catalogue cache. Back up these tables and the activity score tables
 together.
 
-Staff credits, debits, transfers, and their audit entries commit together.
+Staff adds, removes, sets, transfers, and their audit entries commit together.
 A transfer debits its source and credits its destination in the same transaction,
 so a failed transfer does not leave only one side applied.
 
@@ -215,9 +232,10 @@ one transaction. If either write fails, neither increment is committed.
 
 Payment is reserved and a pending receipt committed in one transaction before
 changing Discord roles. Insufficient funds and duplicate completed purchases do not
-charge points. Repeating `buy` on a pending receipt retries role delivery without
+charge points. Retrying a pending purchase from `/inventory` retries role delivery without
 another debit, even if the listing is paused. If delivery fails or the bot
-restarts mid-operation, the member can retry `buy` or cancel using `refund`.
+restarts mid-operation, the member can reopen `/inventory` to retry or use
+`/refund` to cancel.
 Pending purchases always cancel for a full refund, including non-refundable
 listings; the bot removes any partially delivered role first.
 
@@ -230,10 +248,11 @@ The event table retains payment reservations and completed refunds for audits.
 
 Selection uses permanent purchase receipts and the member's current Discord
 roles; no extra purchase or expiry record is needed. If a switch or clear fails
-partway through, fix the bot's role access and retry the same command. Ownership
+partway through, fix the bot's role access and retry the control from a fresh
+`/inventory` view. Ownership
 and points are unchanged by these selection commands.
 Finish or cancel a pending purchase/refund before buying another style or using
-`equip`/`clear`. If staff repurpose a shop role with permissions or protected
+inventory style controls. If staff repurpose a shop role with permissions or protected
 status, the shop stops changing that role until staff repair its configuration.
 
 Run one active bot worker for a guild, as with the existing in-memory game and
@@ -253,19 +272,25 @@ Before launch, use a test member to confirm:
   Purchases and refunds leave each activity's leaderboard scores unchanged.
 - Restarting the upgraded bot does not credit existing scores again. Resetting
   an activity leaderboard leaves the wallet balance unchanged.
-- Buying another style or using `equip` replaces the worn shop style. Both
-  purchases remain in `owned`, and switching back costs no points.
-- `clear` hides purchased styles; `equip` restores one. Existing unrelated
+- Buying another style or using inventory's Equip control replaces the worn
+  shop style. Both purchases remain in inventory, and switching back costs no points.
+- Clearing the worn style hides purchased styles; equipping restores one. Existing unrelated
   roles remain unchanged throughout.
 - Pausing stops new purchases while existing owners can still equip their item.
 - Missing Manage Roles or incorrect hierarchy produces a useful failure, and
   retrying a pending purchase after repair does not charge again.
 - Completed preset purchases cannot be refunded; a pending purchase can be
   cancelled for a full refund.
+- `/inventory`, `/refund`, `/balance`, and `/currency` results are visible only
+  to their invoking member. Refund selection requires confirmation before changes.
+- A second member cannot navigate someone else's shop or operate their private
+  controls, but can make their own purchase from the public shop.
+- Old controls expire cleanly after 15 minutes or a restart. Reopening the
+  command restores the view without changing purchases or points.
 
 Run `npm run test:run`. For optional real MySQL transaction tests, use a dedicated
 empty test database and set `SHOP_TEST_MYSQL=1`, `DB_HOST`, `DB_PORT`, `DB_USER`,
 `DB_NAME`, and optionally `DB_PASSWORD`, then run
-`npm run test:run -- tests/tools/shop_store.mysql.test.js`. The database name must
+`npm run test:run -- tests/tools/shop_store.mysql.test.js tests/tools/currency.mysql.test.js --maxWorkers=1`. The database name must
 end in `_test`. The test initializes the schema and cleans only its fixture guild
 rows in that dedicated database; never use production.

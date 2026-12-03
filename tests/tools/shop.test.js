@@ -9,10 +9,11 @@ import { registerShop, parseListing, validateCosmeticRole } from "../../tools/sh
 import * as store from "../../tools/shop_store.js";
 import { isAdminOrPrivileged, isPrivilegedRole } from "../../auth.js";
 import { SHOP_PROTECTED_ROLES_BY_GUILD } from "../../configs/cosmetic_shop.js";
+import { purchase, refund, selectStyle, withShopActionLock } from "../../tools/shop_actions.js";
 
 function setup() {
   const handlers = {};
-  registerShop({ expose: def => { handlers[def.name] = def.handler; } });
+  registerShop({ expose: def => { handlers[def.name] = def.handler; }, slash: vi.fn(), component: vi.fn() });
   const role = { id: "123", managed: false, editable: true, permissions: { bitfield: 0n } };
   const member = { roles: { cache: new Map(), add: vi.fn(), remove: vi.fn() } };
   const message = {
@@ -21,7 +22,21 @@ function setup() {
       channels: { fetch: vi.fn(), cache: { some: () => false } },
       members: { me: { permissions: { has: () => true } }, fetchMe: vi.fn(), fetch: vi.fn(async () => member) } },
   };
-  return { handlers, message, role, member, run: rest => handlers.shop({ message, rest, cmd: "?shop" }) };
+  const run = async rest => {
+    const [action, id] = rest.split(/\s+/);
+    try {
+      const content = await withShopActionLock(message.guildId, message.author.id, () => {
+        if (action === "buy") return purchase(message, id);
+        if (action === "refund") return refund(message, id);
+        return selectStyle(message, action === "clear" ? undefined : id);
+      });
+      await message.reply({ content });
+    } catch (err) {
+      if (!(err instanceof store.ShopError)) throw err;
+      await message.reply({ content: err.message });
+    }
+  };
+  return { handlers, message, role, member, run };
 }
 const item = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "points", refund_percent: 50, name: "Blue badge" };
 
@@ -69,20 +84,6 @@ describe("shop configuration and permissions", () => {
     isAdminOrPrivileged.mockReturnValue(true);
     await handlers.shopadmin(ctx);
     expect(store.saveItem).toHaveBeenCalledWith("g1", "u1", expect.objectContaining({ id: "blue" }));
-  });
-  it("renders fresh prices and avoids role pings", async () => {
-    const { message, run } = setup();
-    await run("");
-    expect(message.reply.mock.lastCall[0]).toEqual(expect.objectContaining({ content: expect.stringContaining("10 points"), allowedMentions: { parse: [], repliedUser: false } }));
-    store.listItems.mockResolvedValue([{ ...item, price: 20 }]);
-    await run("");
-    expect(message.reply.mock.lastCall[0].content).toContain("20 points");
-  });
-  it("shows one shared wallet balance", async () => {
-    const { message, run } = setup();
-    await run("balance");
-    expect(store.balances).toHaveBeenCalledWith("g1", "u1");
-    expect(message.reply.mock.lastCall[0].content).toContain("Balance: 15 points");
   });
   it("accepts old listing syntax while explaining that the currency is ignored", async () => {
     const { handlers, message } = setup();
@@ -164,17 +165,6 @@ describe("shop configuration and permissions", () => {
 });
 
 describe("shop role delivery and recovery", () => {
-  it("shows which permanent purchases are equipped", async () => {
-    const { run, message, member } = setup();
-    member.roles.cache.set("123", {});
-    store.listPurchases.mockResolvedValue([
-      { ...item, state: "owned" },
-      { ...item, item_id: "red", role_id: "456", state: "owned" },
-    ]);
-    await run("owned");
-    expect(message.reply.mock.lastCall[0].content).toContain("owned; equipped");
-    expect(message.reply.mock.lastCall[0].content).toContain("owned; unequipped");
-  });
   it("rejects an unsupported gradient before taking payment", async () => {
     const { run, message, role } = setup();
     role.colors = { primaryColor: 1, secondaryColor: 2 };
@@ -186,7 +176,7 @@ describe("shop role delivery and recovery", () => {
   it("reserves points before delivery and records a completed purchase", async () => {
     const { run, member } = setup();
     await run("buy blue");
-    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "blue");
+    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "blue", {});
     expect(member.roles.add).toHaveBeenCalledWith("123", expect.any(String));
     expect(store.finishPurchase).toHaveBeenCalledWith("g1", "u1", "blue");
   });

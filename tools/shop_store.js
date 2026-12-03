@@ -55,17 +55,21 @@ async function event(db, row, action, amount) {
     [row.guild_id, row.user_id, row.item_id, action, "points", amount]);
 }
 
-export async function reservePurchase(guildId, userId, itemId) {
+export async function reservePurchase(guildId, userId, itemId, expected = {}) {
   return transaction(async db => {
     // Listing first, then receipt, then wallet: consistent lock order for shop writes.
     const [items] = await db.execute("SELECT * FROM shop_items WHERE guild_id = ? AND item_id = ? FOR UPDATE", [guildId, itemId]);
     const [receipts] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     if (receipts.length) {
       if (receipts[0].state === "pending") return receipts[0];
-      throw new ShopError("You already own this item or have a refund in progress. See shop owned.");
+      throw new ShopError("You already own this item or have a refund in progress. Open /inventory to view your purchases.");
     }
     const item = items[0];
     if (!item || !item.enabled) throw new ShopError("This item is unavailable.");
+    if ((expected.price !== undefined && Number(item.price) !== expected.price) ||
+        (expected.refundPercent !== undefined && Number(item.refund_percent) !== expected.refundPercent)) {
+      throw new ShopError("This listing changed since you opened the shop. Open /shop again to review its current price and refund terms.");
+    }
     const [result] = await db.execute("UPDATE points_wallets SET balance = balance - ? WHERE guild_id = ? AND user_id = ? AND balance >= ?", [item.price, guildId, userId, item.price]);
     if (!result.affectedRows) throw new ShopError(`You need ${item.price} points.`);
     const row = { ...item, currency: "points", user_id: userId, state: "pending" };
@@ -80,13 +84,16 @@ export async function finishPurchase(guildId, userId, itemId) {
   await getDb().execute("UPDATE shop_purchases SET state = 'owned' WHERE guild_id = ? AND user_id = ? AND item_id = ? AND state = 'pending'", [guildId, userId, itemId]);
 }
 
-export async function beginRefund(guildId, userId, itemId) {
+export async function beginRefund(guildId, userId, itemId, expected = {}) {
   return transaction(async db => {
     const [rows] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     const row = rows[0];
     if (!row) throw new ShopError("You have no purchase to refund.");
     if (row.state === "pending") row.refund_percent = 100;
     if (!row.refund_percent) throw new ShopError("This purchase is non-refundable.");
+    if (expected.amount !== undefined && Math.floor(Number(row.price) * Number(row.refund_percent) / 100) !== expected.amount) {
+      throw new ShopError("This purchase changed since you reviewed the refund. Open /refund again to review the current refund amount.");
+    }
     await db.execute("UPDATE shop_purchases SET state = 'refunding', refund_percent = ? WHERE guild_id = ? AND user_id = ? AND item_id = ?", [row.refund_percent, guildId, userId, itemId]);
     return row;
   });

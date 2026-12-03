@@ -133,6 +133,24 @@ export async function adjustPoints({ guildId, actorId, userId, amount, action, r
   });
 }
 
+// Record the actual signed change, including a no-op, so set operations remain
+// auditable without treating a target balance as an amount that was awarded.
+export async function setPoints({ guildId, actorId, userId, amount, reason }) {
+  validateIdentity(guildId, actorId, userId);
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1_000_000) {
+    throw new PointsError("Choose a whole balance from 0 to 1,000,000 points.");
+  }
+  const note = validateReason(reason);
+  return withPointsTransaction(async connection => {
+    const previousBalance = await lockedBalance(connection, guildId, userId);
+    const delta = amount - previousBalance;
+    const action = delta > 0 ? "set_credit" : delta < 0 ? "set_debit" : "set_unchanged";
+    await connection.execute("UPDATE points_wallets SET balance = ? WHERE guild_id = ? AND user_id = ?", [amount, guildId, userId]);
+    await recordAdjustment(connection, { guildId, actorId, userId, amount: Math.abs(delta), action, reason: note });
+    return { balance: amount, previousBalance, delta };
+  });
+}
+
 export async function transferPoints({ guildId, actorId, fromUserId, toUserId, amount, reason }) {
   validateIdentity(guildId, actorId, fromUserId, toUserId);
   if (fromUserId === toUserId) throw new PointsError("Choose two different members for a transfer.");

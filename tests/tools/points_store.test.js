@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock("../../db.js", () => ({ getDb: mocks.getDb }));
 
-import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, PointsError, transferPoints, walletBalance, withPointsTransaction } from "../../tools/points_store.js";
+import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, PointsError, setPoints, transferPoints, walletBalance, withPointsTransaction } from "../../tools/points_store.js";
 
 // A transactional fixture lets fault-injection tests observe balances and audits,
 // rather than passing merely because rollback() was called.
@@ -149,6 +149,50 @@ describe("shared points awards and startup migration", () => {
 });
 
 describe("staff points adjustments and account transfers", () => {
+  it("sets an exact balance and audits the actual positive or negative change", async () => {
+    const db = database();
+    db.setScore("loot_scores", "g1", "u1", 30);
+    db.setWallet("g1", "u1", 5);
+    const target = { guildId: "g1", actorId: "staff", userId: "u1", reason: "Balance correction" };
+    expect(await setPoints({ ...target, amount: 12 })).toEqual({ balance: 12, previousBalance: 5, delta: 7 });
+    expect(await setPoints({ ...target, amount: 2 })).toEqual({ balance: 2, previousBalance: 12, delta: -10 });
+    expect(await setPoints({ ...target, amount: 0 })).toEqual({ balance: 0, previousBalance: 2, delta: -2 });
+    expect(db.state().scores).toEqual({ "loot_scores:g1:u1": 30 });
+    expect(db.state().adjustments.map(({ action, amount, reason }) => ({ action, amount, reason }))).toEqual([
+      { action: "set_credit", amount: 7, reason: "Balance correction" },
+      { action: "set_debit", amount: 10, reason: "Balance correction" },
+      { action: "set_debit", amount: 2, reason: "Balance correction" },
+    ]);
+  });
+
+  it("records a no-op set without pretending points were awarded", async () => {
+    const db = database();
+    const reason = "x".repeat(500);
+    expect(await setPoints({ guildId: "g1", actorId: "staff", userId: "u1", amount: 0, reason })).toEqual({ balance: 0, previousBalance: 0, delta: 0 });
+    expect(db.state().adjustments).toEqual([expect.objectContaining({ action: "set_unchanged", amount: 0, reason })]);
+  });
+
+  it("validates set targets and reasons before opening a transaction", async () => {
+    const db = database();
+    const target = { guildId: "g1", actorId: "staff", userId: "u1", reason: "Correction" };
+    for (const amount of [-1, 0.5, 1_000_001, "5", NaN]) {
+      await expect(setPoints({ ...target, amount })).rejects.toBeInstanceOf(PointsError);
+    }
+    for (const reason of ["", " ", null, "x".repeat(501)]) {
+      await expect(setPoints({ ...target, amount: 0, reason })).rejects.toBeInstanceOf(PointsError);
+    }
+    expect(db.pool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("rolls back an exact balance set if its audit cannot be saved", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 20);
+    db.failOn(query => query.startsWith("INSERT INTO points_adjustments"));
+    await expect(setPoints({ guildId: "g1", actorId: "staff", userId: "u1", amount: 0, reason: "Correction" })).rejects.toThrow("injected");
+    expect(await walletBalance("g1", "u1")).toBe(20);
+    expect(db.state().adjustments).toEqual([]);
+  });
+
   it("credits and debits only the wallet with an actor and reason audit", async () => {
     const db = database();
     db.setScore("loot_scores", "g1", "u1", 30);

@@ -17,7 +17,7 @@ vi.mock("../../tools/shop_store.js", async importOriginal => {
   };
 });
 
-import { registerShop } from "../../tools/shop.js";
+import { purchase, selectStyle, refund, withShopActionLock } from "../../tools/shop_actions.js";
 import * as store from "../../tools/shop_store.js";
 import { isAdminOrPrivileged, isPrivilegedRole } from "../../auth.js";
 
@@ -29,8 +29,6 @@ const owned = item => ({ ...item, state: "owned" });
 
 function setup(receipts = [], activeIds = []) {
   store.listPurchases.mockResolvedValue(receipts);
-  const handlers = {};
-  registerShop({ expose: def => { handlers[def.name] = def.handler; } });
   const roles = new Map([blue, red, green, external, { role_id: "999" }].map(item => [item.role_id, {
     id: item.role_id, managed: false, editable: true, permissions: { bitfield: 0n },
   }]));
@@ -51,7 +49,24 @@ function setup(receipts = [], activeIds = []) {
   };
   return {
     message, member, roles, receipts,
-    run: rest => handlers.shop({ message, rest, cmd: "?shop" }),
+    // Labels keep the scenarios readable; the observer calls the shared business
+    // actions directly rather than recreating a removed text-command surface.
+    run: async label => {
+      const [action, id] = label.split(" ");
+      try {
+        const content = await withShopActionLock(message.guildId, message.author.id, () => {
+          if (action === "buy") return purchase(message, id);
+          if (action === "equip") return selectStyle(message, id);
+          if (action === "clear") return selectStyle(message);
+          if (action === "refund") return refund(message, id);
+          throw new Error(`Unknown test action: ${action}`);
+        });
+        return message.reply({ content });
+      } catch (err) {
+        if (!(err instanceof store.ShopError)) throw err;
+        return message.reply({ content: err.message });
+      }
+    },
     content: () => message.reply.mock.lastCall[0].content,
   };
 }
@@ -114,7 +129,7 @@ describe("permanent cosmetic style selection", () => {
     const fixture = setup(receipts, ["123", "999"]);
     await fixture.run("buy red");
     expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["456", "999"]);
-    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "red");
+    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "red", {});
     expect(store.reservePurchase.mock.invocationCallOrder[0]).toBeLessThan(fixture.member.roles.add.mock.invocationCallOrder[0]);
     expect(store.finishPurchase).toHaveBeenCalledWith("g1", "u1", "red");
     expect(receipts).toEqual([owned(blue)]);
@@ -156,7 +171,7 @@ describe("permanent cosmetic style selection", () => {
     const fixture = setup([owned(blue), owned(red)], ["456"]);
     fixture.member.roles.remove.mockRejectedValueOnce(new Error("Discord unavailable"));
     await fixture.run("equip blue");
-    expect(fixture.content()).toContain("Retry `?shop equip blue`");
+    expect(fixture.content()).toContain("Open /inventory and retry the style change");
     expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["123", "456"]);
     await fixture.run("equip blue");
     expect([...fixture.member.roles.cache.keys()]).toEqual(["123"]);

@@ -1,0 +1,420 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComponentType, MessageFlags } from "discord.js";
+
+vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPrivilegedRole: vi.fn(() => false) }));
+vi.mock("../../shared/logger.js", () => ({ logger: { error: vi.fn(), serializeError: err => ({ message: err.message }) } }));
+vi.mock("../../tools/shop_store.js", async importOriginal => ({
+  ...await importOriginal(), listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(),
+}));
+vi.mock("../../tools/shop_actions.js", () => ({
+  purchase: vi.fn(), refund: vi.fn(), selectStyle: vi.fn(), withShopActionLock: vi.fn(),
+}));
+
+import { registerShopInteractions } from "../../tools/shop_interactions.js";
+import * as store from "../../tools/shop_store.js";
+import * as actions from "../../tools/shop_actions.js";
+import { COMMAND_CHANNEL_POLICY_BY_GUILD, SLASH_EXPOSURE_BY_GUILD } from "../../configs/command_exposure.js";
+
+const GUILD = "shop_interaction_test";
+const CHANNEL = "channel1";
+const OWNER = "101";
+const OTHER = "202";
+const originalAllowedChannels = process.env.ALLOWED_CHANNEL_IDS;
+const item = (id, changes = {}) => ({ item_id: id, role_id: "123", name: `${id} style`, price: 10, refund_percent: 50, enabled: 1, ...changes });
+const blue = item("blue");
+const red = item("red", { role_id: "456", price: 25 });
+const owned = (listing, changes = {}) => ({ ...listing, state: "owned", ...changes });
+const avatarUrl = "https://cdn.discordapp.com/avatars/123/avatar.png";
+
+function flatten(payload) {
+  const result = [];
+  function visit(component) {
+    result.push(component);
+    for (const child of component.components || []) visit(child);
+    if (component.accessory) visit(component.accessory);
+  }
+  for (const component of payload?.components || []) visit(component);
+  return result;
+}
+
+const textOf = payload => flatten(payload).filter(row => row.type === ComponentType.TextDisplay).map(row => row.content).join("\n");
+const outputOf = interaction => interaction.editReply.mock.lastCall?.[0] || interaction.followUp.mock.lastCall?.[0] || interaction.reply.mock.lastCall?.[0];
+
+function controlId(panel, action, value) {
+  const suffix = `:${action}${value === undefined ? "" : `:${value}`}`;
+  const component = flatten(panel.payload).find(row => row.custom_id?.endsWith(suffix));
+  if (!component) throw new Error(`Missing ${suffix} control`);
+  return component.custom_id;
+}
+
+function replaceControl(panel, action, value) {
+  const token = flatten(panel.payload).find(row => row.custom_id)?.custom_id.split(":")[1];
+  return `coshop:${token}:${action}${value === undefined ? "" : `:${value}`}`;
+}
+
+function setup({ equipped = [] } = {}) {
+  const slash = {};
+  let component;
+  let sequence = 0;
+  const guild = { members: { fetch: vi.fn(async () => ({ roles: { cache: new Map(equipped.map(id => [id, {}])) } })) } };
+  registerShopInteractions({
+    slash: (definition, handler, options) => { slash[definition.name] = { definition, handler, options }; },
+    component: (prefix, handler) => { expect(prefix).toBe("coshop:"); component = handler; },
+  });
+
+  function interaction(changes = {}) {
+    const replyId = changes.replyId || `response-${++sequence}`;
+    const value = {
+      guildId: GUILD, channelId: CHANNEL, guild,
+      user: { id: OWNER, username: "Owner", displayAvatarURL: () => avatarUrl },
+      member: { displayName: "Owner" }, client: { user: { displayAvatarURL: () => avatarUrl } },
+      deferred: false, replied: false, replyId, ...changes,
+    };
+    value.reply = vi.fn(async () => { value.replied = true; return { id: replyId }; });
+    value.deferReply = vi.fn(async () => { value.deferred = true; });
+    value.deferUpdate = vi.fn(async () => { value.deferred = true; });
+    value.editReply = vi.fn(async () => { value.replied = true; return { id: replyId }; });
+    value.followUp = vi.fn(async () => ({ id: replyId }));
+    return value;
+  }
+
+  const panelOf = value => ({ interaction: value, payload: outputOf(value), messageId: value.replyId });
+  async function open(name, changes) {
+    const value = interaction(changes);
+    await slash[name].handler({ interaction: value });
+    return panelOf(value);
+  }
+  function clickInteraction(panel, action, { value, values, ...changes } = {}) {
+    const isReply = ["buy", "inventory", "balance", "shop"].includes(action);
+    return interaction({
+      customId: controlId(panel, action, value), message: { id: panel.messageId }, values,
+      ...(isReply ? {} : { replyId: panel.messageId }), ...changes,
+    });
+  }
+  async function dispatch(value) { await component({ interaction: value }); return panelOf(value); }
+  async function click(panel, action, options) { return dispatch(clickInteraction(panel, action, options)); }
+  return { slash, guild, interaction, open, click, clickInteraction, dispatch, panelOf };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  delete process.env.ALLOWED_CHANNEL_IDS;
+  store.listItems.mockResolvedValue([blue, red]);
+  store.listPurchases.mockResolvedValue([]);
+  store.balances.mockResolvedValue({ points: 60 });
+  actions.purchase.mockResolvedValue("Purchased and equipped blue.");
+  actions.selectStyle.mockResolvedValue("Equipped blue.");
+  actions.refund.mockResolvedValue("Refunded your purchase.");
+  actions.withShopActionLock.mockImplementation(async (_guild, _user, run) => run());
+});
+
+afterEach(() => {
+  delete SLASH_EXPOSURE_BY_GUILD[GUILD];
+  delete COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD];
+  if (originalAllowedChannels === undefined) delete process.env.ALLOWED_CHANNEL_IDS;
+  else process.env.ALLOWED_CHANNEL_IDS = originalAllowedChannels;
+  vi.restoreAllMocks();
+});
+
+describe("shop slash panels", () => {
+  it("exposes public /shop and refreshes categories and five-row pages from live listings", async () => {
+    const items = [blue, red, item("green"), item("pink"), item("orange"), item("crown"), item("sunset")];
+    store.listItems.mockResolvedValue(items);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    expect(fixture.slash.shop.definition).toMatchObject({ name: "shop", dm_permission: false });
+    expect(shop.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    expect(shop.payload.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(flatten(shop.payload).filter(row => row.custom_id?.includes(":buy:"))).toHaveLength(5);
+    expect(textOf(shop.payload)).not.toContain("Wallet balance");
+    store.listItems.mockResolvedValue(items.map(row => row.item_id === "crown" ? { ...row, price: 99, name: "Updated crown" } : row));
+    const second = await fixture.click(shop, "shop_page", { value: "1" });
+    expect(second.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(textOf(second.payload)).toContain("Page 2 of 2");
+    expect(textOf(second.payload)).toContain("Updated crown");
+    expect(textOf(second.payload)).toContain("99 points");
+    const premium = await fixture.click(second, "shop_category", { values: ["premium"] });
+    expect(textOf(premium.payload)).toContain("Premium icons");
+    expect(flatten(premium.payload).filter(row => row.custom_id?.includes(":buy:"))).toHaveLength(1);
+    expect(textOf(premium.payload)).toContain("Page 1 of 1");
+  });
+
+  it("opens /inventory privately with the caller's wallet, receipts, and equipped state", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue), owned(red)]);
+    const fixture = setup({ equipped: ["123"] });
+    const inventory = await fixture.open("inventory");
+    expect(inventory.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.listPurchases).toHaveBeenCalledWith(GUILD, OWNER);
+    expect(store.balances).toHaveBeenCalledWith(GUILD, OWNER);
+    expect(textOf(inventory.payload)).toContain("Wallet balance: **60 points**");
+    expect(textOf(inventory.payload)).toContain("**Equipped**");
+    expect(textOf(inventory.payload)).toContain("Ready to equip");
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+  });
+
+  it("opens /refund privately with only eligible receipts and waits for explicit confirmation", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue, { refund_percent: 0 }), owned(red), owned(item("pending"), { state: "pending", refund_percent: 0 })]);
+    const fixture = setup();
+    const refunds = await fixture.open("refund");
+    expect(refunds.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    const menu = flatten(refunds.payload).find(row => row.type === ComponentType.StringSelect);
+    expect(menu.options.map(row => row.value)).toEqual(["red", "pending"]);
+    expect(actions.refund).not.toHaveBeenCalled();
+    const confirmation = await fixture.click(refunds, "refund_select", { values: ["red"] });
+    expect(confirmation.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(textOf(confirmation.payload)).toContain("You receive **12 points**");
+    expect(actions.refund).not.toHaveBeenCalled();
+    const done = await fixture.click(confirmation, "refund_confirm", { value: "red" });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OWNER }) }), "red", { amount: 12 });
+    expect(textOf(done.payload)).toContain("Refunded your purchase");
+  });
+
+  it("rejects direct messages privately before fetching balances or opening sessions", async () => {
+    const fixture = setup();
+    const result = await fixture.open("inventory", { guildId: null });
+    expect(result.interaction.deferReply).not.toHaveBeenCalled();
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(textOf(result.payload)).toContain("in a server");
+    expect(store.listPurchases).not.toHaveBeenCalled();
+  });
+});
+
+describe("private destinations from the public catalogue", () => {
+  it("allows another member to buy using the displayed quote with an entirely private response", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const buyer = await fixture.click(shop, "buy", { value: "blue", user: { id: OTHER, username: "Buyer", displayAvatarURL: () => avatarUrl } });
+    expect(buyer.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(buyer.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OTHER }) }), "blue", { price: 10, refundPercent: 50 });
+    expect(store.listPurchases).toHaveBeenCalledWith(GUILD, OTHER);
+    expect(shop.interaction.editReply).toHaveBeenCalledOnce();
+    expect(buyer.messageId).not.toBe(shop.messageId);
+    expect(textOf(buyer.payload)).toContain("Purchased and equipped blue");
+  });
+
+  it.each(["inventory", "balance"])("opens another member's %s shortcut privately without changing the public shop", async action => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const result = await fixture.click(shop, action, { user: { id: OTHER, username: "Visitor" } });
+    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(store.balances).toHaveBeenCalledWith(GUILD, OTHER);
+    expect(shop.interaction.editReply).toHaveBeenCalledOnce();
+    expect(result.messageId).not.toBe(shop.messageId);
+  });
+
+  it("captures a Buy quote before awaiting ACK even if the public page changes meanwhile", async () => {
+    store.listItems.mockResolvedValue([blue, red, item("green"), item("pink"), item("orange"), item("sixth")]);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const buyer = fixture.clickInteraction(shop, "buy", { value: "blue" });
+    let release;
+    buyer.deferReply.mockImplementationOnce(async () => { buyer.deferred = true; await new Promise(resolve => { release = resolve; }); });
+    const buying = fixture.dispatch(buyer);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    await fixture.click(shop, "shop_page", { value: "1" });
+    release();
+    await buying;
+    expect(actions.purchase).toHaveBeenCalledWith(expect.anything(), "blue", { price: 10, refundPercent: 50 });
+  });
+
+  it("does not replace an old visible Buy button's price while a refreshed panel is still being sent", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    store.listItems.mockResolvedValue([{ ...blue, price: 30 }, red]);
+    const navigation = fixture.clickInteraction(shop, "shop_category", { values: ["other"] });
+    let release;
+    navigation.editReply.mockImplementationOnce(async () => {
+      navigation.replied = true;
+      await new Promise(resolve => { release = resolve; });
+      return { id: navigation.replyId };
+    });
+    const refreshing = fixture.dispatch(navigation);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    try {
+      const buyer = await fixture.click(shop, "buy", { value: "blue" });
+      if (actions.purchase.mock.calls.length) {
+        expect(actions.purchase.mock.lastCall[2]).toEqual({ price: 10, refundPercent: 50 });
+      } else {
+        expect(textOf(buyer.payload)).toMatch(/expired|refresh|again|changed|page/i);
+      }
+    } finally {
+      release();
+      await refreshing;
+    }
+  });
+});
+
+describe("session ownership, context, and current policy", () => {
+  it("rejects another member navigating the owner's public shop", async () => {
+    store.listItems.mockResolvedValue([blue, red, item("green"), item("pink"), item("orange"), item("sixth")]);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const result = await fixture.click(shop, "shop_page", { value: "1", user: { id: OTHER } });
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(textOf(result.payload)).toContain("your own panel");
+  });
+
+  it("rejects another member using private inventory controls", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue)]);
+    const fixture = setup();
+    const inventory = await fixture.open("inventory");
+    const result = await fixture.click(inventory, "equip", { value: "blue", user: { id: OTHER } });
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { guildId: "another_server" }, { channelId: "another_channel" }, { message: { id: "another_message" } },
+  ])("rejects a control reused in another panel context: %j", async changes => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const result = await fixture.click(shop, "buy", { value: "blue", ...changes });
+    expect(textOf(result.payload)).toContain("another panel");
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it("rejects a forged Buy ID for an item not shown on the page", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const forged = fixture.interaction({ customId: replaceControl(shop, "buy", "not-shown"), message: { id: shop.messageId } });
+    const result = await fixture.dispatch(forged);
+    expect(textOf(result.payload)).toContain("not on this page");
+    expect(actions.purchase).not.toHaveBeenCalled();
+    expect(forged.deferReply).not.toHaveBeenCalled();
+  });
+
+  it("rechecks slash exposure when clicking an already displayed shop", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    SLASH_EXPOSURE_BY_GUILD[GUILD] = { shop: "off" };
+    const result = await fixture.click(shop, "buy", { value: "blue" });
+    expect(textOf(result.payload)).toContain("not available in this server");
+    expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it("checks the destination command exposure as well as the originating shop", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    SLASH_EXPOSURE_BY_GUILD[GUILD] = { balance: "off" };
+    const result = await fixture.click(shop, "balance");
+    expect(textOf(result.payload)).toContain("not available in this server");
+    expect(store.balances).not.toHaveBeenCalled();
+  });
+
+  it("rechecks current channel policy before a purchase", async () => {
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { deny: [CHANNEL] } };
+    const result = await fixture.click(shop, "buy", { value: "blue" });
+    expect(textOf(result.payload)).toContain("not available in this channel");
+    expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it("expires sessions after 15 minutes with slash-command recovery guidance", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    now.mockReturnValue(1_000 + 15 * 60_000);
+    const result = await fixture.click(shop, "buy", { value: "blue" });
+    expect(textOf(result.payload)).toContain("panel has expired");
+    expect(textOf(result.payload)).toContain("/shop, /inventory, or /refund");
+    expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it("treats controls from a previous process as expired rather than acting on them", async () => {
+    const previous = setup();
+    const shop = await previous.open("shop");
+    const restarted = setup();
+    const value = restarted.interaction({ customId: controlId(shop, "buy", "blue"), message: { id: shop.messageId } });
+    const result = await restarted.dispatch(value);
+    expect(textOf(result.payload)).toContain("panel has expired");
+    expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it("sends unexpected post-deferUpdate errors through a private V2 follow-up", async () => {
+    store.listItems.mockResolvedValue([blue, red, item("green"), item("pink"), item("orange"), item("sixth")]);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    store.listItems.mockRejectedValueOnce(new Error("private database details"));
+    const result = await fixture.click(shop, "shop_page", { value: "1" });
+    expect(result.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(result.interaction.editReply).not.toHaveBeenCalled();
+    expect(result.interaction.followUp).toHaveBeenCalledOnce();
+    expect(result.interaction.followUp.mock.lastCall[0].flags).toBe(MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
+    expect(textOf(result.payload)).toContain("saved purchases are safe");
+    expect(textOf(result.payload)).not.toContain("private database details");
+  });
+});
+
+describe("refund confirmation races", () => {
+  it("consumes an approval before awaiting ACK so duplicate clicks cannot refund twice", async () => {
+    store.listPurchases.mockResolvedValue([owned(red)]);
+    const fixture = setup();
+    const picker = await fixture.open("refund");
+    const confirmation = await fixture.click(picker, "refund_select", { values: ["red"] });
+    const first = fixture.clickInteraction(confirmation, "refund_confirm", { value: "red" });
+    let release;
+    first.deferUpdate.mockImplementationOnce(async () => { first.deferred = true; await new Promise(resolve => { release = resolve; }); });
+    const firstCall = fixture.dispatch(first);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const duplicate = await fixture.click(confirmation, "refund_confirm", { value: "red" });
+    expect(textOf(duplicate.payload)).toContain("Review the refund amount before confirming");
+    expect(actions.refund).not.toHaveBeenCalled();
+    release();
+    await firstCall;
+    expect(actions.refund).toHaveBeenCalledOnce();
+  });
+
+  it("gives a new quote a new token so an older approval cannot pick up the unseen amount", async () => {
+    store.listPurchases.mockResolvedValue([owned(red, { refund_percent: 40 })]);
+    const fixture = setup();
+    const originalPicker = await fixture.open("refund");
+    const oldConfirmation = await fixture.click(originalPicker, "refund_select", { values: ["red"] });
+    expect(textOf(oldConfirmation.payload)).toContain("You receive **10 points**");
+    store.listPurchases.mockResolvedValue([owned(red, { refund_percent: 80 })]);
+    const refreshedPicker = await fixture.click(oldConfirmation, "refund_cancel");
+    const newConfirmation = await fixture.click(refreshedPicker, "refund_select", { values: ["red"] });
+    expect(textOf(newConfirmation.payload)).toContain("You receive **20 points**");
+    const oldId = controlId(oldConfirmation, "refund_confirm", "red");
+    const newId = controlId(newConfirmation, "refund_confirm", "red");
+    expect(oldId.split(":")[1]).not.toBe(newId.split(":")[1]);
+    const stale = fixture.interaction({ customId: oldId, message: { id: oldConfirmation.messageId }, replyId: oldConfirmation.messageId });
+    const result = await fixture.dispatch(stale);
+    expect(textOf(result.payload)).toContain("Review the refund amount before confirming");
+    expect(actions.refund).not.toHaveBeenCalled();
+    await fixture.click(newConfirmation, "refund_confirm", { value: "red" });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { amount: 20 });
+  });
+
+  it("keeps an in-flight old refund approval bound to its reviewed amount while a newer quote opens", async () => {
+    store.listPurchases.mockResolvedValue([owned(red, { refund_percent: 40 })]);
+    const fixture = setup();
+    const originalPicker = await fixture.open("refund");
+    const oldConfirmation = await fixture.click(originalPicker, "refund_select", { values: ["red"] });
+    const oldApproval = fixture.clickInteraction(oldConfirmation, "refund_confirm", { value: "red" });
+    let release;
+    oldApproval.deferUpdate.mockImplementationOnce(async () => {
+      oldApproval.deferred = true;
+      await new Promise(resolve => { release = resolve; });
+    });
+    const approving = fixture.dispatch(oldApproval);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    store.listPurchases.mockResolvedValue([owned(red, { refund_percent: 80 })]);
+    try {
+      const refreshedPicker = await fixture.click(originalPicker, "refund_select", { values: ["red"] });
+      const newConfirmation = await fixture.click(refreshedPicker, "refund_select", { values: ["red"] });
+      expect(textOf(newConfirmation.payload)).toContain("You receive **20 points**");
+      expect(controlId(oldConfirmation, "refund_confirm", "red").split(":")[1])
+        .not.toBe(controlId(newConfirmation, "refund_confirm", "red").split(":")[1]);
+    } finally {
+      release();
+      await approving;
+    }
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { amount: 10 });
+  });
+});

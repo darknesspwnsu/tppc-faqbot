@@ -1,0 +1,260 @@
+import { randomBytes } from "node:crypto";
+import { ContainerBuilder, MessageFlags, TextDisplayBuilder, escapeMarkdown } from "discord.js";
+import { logger } from "../shared/logger.js";
+import { assertRewardsAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
+import * as store from "./shop_store.js";
+import { purchase, refund, selectStyle, withShopActionLock } from "./shop_actions.js";
+import {
+  inventoryPage, refundablePurchases, refundAmount, REFUND_PAGE_SIZE,
+  renderInventory, renderRefundConfirmation, renderRefundPicker, renderShop,
+  shopCategories, shopPage,
+} from "./shop_ui.js";
+
+const SESSION_TTL = 15 * 60_000;
+const MAX_SESSIONS = 1_000;
+const PREFIX = "coshop:";
+const ITEM_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const ACTIONS = {
+  shop: new Set(["shop_category", "shop_page", "buy", "inventory", "balance", "shop"]),
+  inventory: new Set(["inventory_page", "equip", "retry", "clear", "refund", "shop", "inventory"]),
+  refund: new Set(["refund_select", "refund_page", "refund_confirm", "refund_cancel", "inventory"]),
+};
+const commandFor = kind => kind === "shop" ? "shop" : kind === "inventory" ? "inventory" : "refund";
+const messageLike = interaction => ({
+  guild: interaction.guild, guildId: interaction.guildId, channelId: interaction.channelId,
+  author: interaction.user, member: interaction.member, memberPermissions: interaction.memberPermissions,
+});
+
+function errorPanel(message) {
+  return {
+    flags: MessageFlags.IsComponentsV2,
+    components: [new ContainerBuilder().setAccentColor(0xd8756a).addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(`## Couldn’t finish that action\n${escapeMarkdown(message).slice(0, 1500)}`)
+    ).toJSON()],
+    allowedMentions: { parse: [], repliedUser: false },
+  };
+}
+
+export function registerShopInteractions(register) {
+  const sessions = new Map();
+
+  function createSession(interaction, kind, isPrivate) {
+    const now = Date.now();
+    for (const [id, session] of sessions) if (session.expiresAt <= now) sessions.delete(id);
+    while (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+    const session = {
+      id: randomBytes(8).toString("hex"), ownerId: interaction.user.id,
+      guildId: interaction.guildId, channelId: interaction.channelId,
+      kind, private: isPrivate, page: 0, category: "all", expiresAt: now + SESSION_TTL,
+      shown: new Map(), pages: 1, confirmation: null,
+    };
+    sessions.set(session.id, session);
+    return session;
+  }
+
+  function ids(session) {
+    return (action, value) => `${PREFIX}${session.id}:${action}${value === undefined ? "" : `:${value}`}`;
+  }
+
+  async function inventoryData(interaction) {
+    const [receipts, items, balance, member] = await Promise.all([
+      store.listPurchases(interaction.guildId, interaction.user.id), store.listItems(interaction.guildId),
+      store.balances(interaction.guildId, interaction.user.id),
+      interaction.guild.members.fetch({ user: interaction.user.id, force: true }),
+    ]);
+    const listings = new Map(items.map(item => [item.item_id, item]));
+    return {
+      purchases: receipts.map(receipt => ({ ...listings.get(receipt.item_id), ...receipt })),
+      balance: balance.points, equippedRoleIds: new Set(member.roles.cache.keys()),
+    };
+  }
+
+  async function render(session, interaction, notice) {
+    const common = { ids: ids(session), notice };
+    if (session.kind === "shop") {
+      const items = await store.listItems(session.guildId);
+      const view = shopPage(items, session.category, session.page);
+      session.page = view.page;
+      session.pages = view.pages;
+      session.category = view.category;
+      session.categories = new Set(shopCategories(items).map(category => category.id));
+      session.shown = new Map(view.items.map(item => [item.item_id, { price: Number(item.price), refundPercent: Number(item.refund_percent) }]));
+      return renderShop({ ...common, items, page: session.page, category: session.category,
+        avatarUrl: interaction.client?.user?.displayAvatarURL?.({ size: 128, extension: "png" }) });
+    }
+    const data = await inventoryData(interaction);
+    const avatarUrl = interaction.user.displayAvatarURL?.({ size: 128, extension: "png" });
+    if (session.kind === "inventory") {
+      const view = inventoryPage(data.purchases, session.page);
+      session.page = view.page;
+      session.pages = view.pages;
+      session.shown = new Map(view.items.map(row => [row.item_id, row]));
+      return renderInventory({ ...common, ...data, page: session.page, avatarUrl,
+        displayName: interaction.member?.displayName || interaction.user.globalName || interaction.user.username });
+    }
+    const eligible = refundablePurchases(data.purchases);
+    if (session.confirmation) {
+      const row = eligible.find(purchase => purchase.item_id === session.confirmation.itemId);
+      if (row && refundAmount(row) === session.confirmation.amount) {
+        session.shown = new Map([[row.item_id, row]]);
+        return renderRefundConfirmation({ ...common, purchase: row, avatarUrl });
+      }
+      session.confirmation = null;
+    }
+    session.pages = Math.max(1, Math.ceil(eligible.length / REFUND_PAGE_SIZE));
+    session.page = Math.max(0, Math.min(session.page, session.pages - 1));
+    session.shown = new Map(eligible.slice(session.page * REFUND_PAGE_SIZE, (session.page + 1) * REFUND_PAGE_SIZE).map(row => [row.item_id, row]));
+    return renderRefundPicker({ ...common, purchases: data.purchases, page: session.page, avatarUrl });
+  }
+
+  async function show(session, interaction, notice) {
+    // Every rendered view gets its own immutable quote token. The previous
+    // visible buttons keep their original prices while Discord sends the edit.
+    const view = createSession(interaction, session.kind, session.private);
+    Object.assign(view, {
+      ownerId: session.ownerId, page: session.page, category: session.category,
+      confirmation: session.confirmation ? { ...session.confirmation } : null,
+    });
+    const payload = await render(view, interaction, notice);
+    const message = await interaction.editReply(payload);
+    if (message?.id) view.messageId = message.id;
+  }
+
+  async function open(interaction, kind, { isPrivate = true, notice } = {}) {
+    const session = { kind, private: isPrivate, ownerId: interaction.user.id, page: 0, category: "all", confirmation: null };
+    await show(session, interaction, notice);
+  }
+
+  async function handleError(interaction, err, mode) {
+    const known = err instanceof store.ShopError || err instanceof RewardsAccessError;
+    if (!known) logger.error("shop.interaction.failed", { guildId: interaction.guildId, userId: interaction.user?.id, error: logger.serializeError(err) });
+    const payload = errorPanel(known ? err.message : "The shop is unavailable right now. Your saved purchases are safe. Open /inventory or /refund again to continue.");
+    if (mode === "update" || interaction.replied) {
+      return interaction.followUp({ ...payload, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+    }
+    if (interaction.deferred) return interaction.editReply(payload);
+    return privateReply(interaction, payload);
+  }
+
+  for (const [name, description] of [
+    ["shop", "Browse cosmetic styles, choose a category, and buy with points"],
+    ["inventory", "Privately view your cosmetics and switch or hide your active style"],
+    ["refund", "Privately choose a purchase and confirm its saved refund amount"],
+  ]) {
+    register.slash({ name, description, dm_permission: false }, async ({ interaction }) => {
+      try {
+        assertRewardsAccess(interaction, name, "shop.main");
+        const isPrivate = name !== "shop";
+        await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
+        await open(interaction, name, { isPrivate });
+      } catch (err) { await handleError(interaction, err, "reply"); }
+    }, { category: "Tools", helpTier: "normal" });
+  }
+
+  register.component(PREFIX, async ({ interaction }) => {
+    let mode;
+    try {
+      const match = /^coshop:([a-f0-9]{16}):([a-z_]+)(?::([^:]{1,32}))?$/.exec(interaction.customId || "");
+      let session = match && sessions.get(match[1]);
+      if (!session || session.expiresAt <= Date.now()) {
+        if (session) sessions.delete(session.id);
+        throw new store.ShopError("This panel has expired. Open /shop, /inventory, or /refund again to get fresh controls.");
+      }
+      const [, , action, rawValue] = match;
+      if (interaction.guildId !== session.guildId || interaction.channelId !== session.channelId ||
+          (session.messageId && session.messageId !== interaction.message?.id)) {
+        throw new store.ShopError("These controls belong to another panel. Open the slash command again.");
+      }
+      if (!ACTIONS[session.kind].has(action)) throw new store.ShopError("This control is unavailable. Open the slash command again.");
+      const sharedAction = session.kind === "shop" && !session.private && ["buy", "inventory", "balance", "shop"].includes(action);
+      if (!sharedAction && interaction.user.id !== session.ownerId) {
+        throw new store.ShopError("Open /shop to browse your own panel, or use a Buy button to purchase privately.");
+      }
+      assertRewardsAccess(interaction, commandFor(session.kind), "shop.main");
+      const destination = action === "balance" ? "balance" : action === "inventory" ? "inventory" : action === "refund" ? "refund" : action === "shop" ? "shop" : null;
+      if (destination) assertRewardsAccess(interaction, destination, destination === "balance" ? "points.main" : "shop.main");
+
+      if (destination) {
+        mode = "reply";
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        if (destination === "balance") {
+          const { points } = await store.balances(session.guildId, interaction.user.id);
+          const payload = {
+            flags: MessageFlags.IsComponentsV2,
+            components: [new ContainerBuilder().setAccentColor(0xf0ca67).addTextDisplayComponents(
+              new TextDisplayBuilder().setContent(`## Your points wallet\nYou have **${Number(points).toLocaleString("en-US")} points**.\nLoot, trivia, and scramble all earn the same points.`)
+            ).toJSON()],
+            allowedMentions: { parse: [], repliedUser: false },
+          };
+          return await interaction.editReply(payload);
+        }
+        return await open(interaction, destination);
+      }
+
+      if (action === "buy") {
+        if (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue)) throw new store.ShopError("That item is not on this page. Open /shop again.");
+        const quote = session.shown.get(rawValue);
+        mode = "reply";
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        let notice;
+        try {
+          notice = await withShopActionLock(session.guildId, interaction.user.id,
+            () => purchase(messageLike(interaction), rawValue, quote));
+        } catch (err) {
+          if (!(err instanceof store.ShopError)) throw err;
+          notice = err.message;
+        }
+        return await open(interaction, "inventory", { notice });
+      }
+
+      if (action === "shop_category") {
+        const category = interaction.values?.[0];
+        if (!session.categories.has(category)) throw new store.ShopError("Choose a category from this shop menu.");
+        session.category = category;
+        session.page = 0;
+      } else if (action.endsWith("_page")) {
+        if (!/^\d+$/.test(rawValue || "") || Number(rawValue) >= session.pages) throw new store.ShopError("Choose an available page.");
+        session.page = Number(rawValue);
+        session.confirmation = null;
+      } else if (action === "refund_select") {
+        const itemId = interaction.values?.[0];
+        const row = session.shown.get(itemId);
+        if (!row) throw new store.ShopError("Choose a purchase from this refund menu.");
+        // A new token binds each confirmation to the amount reviewed. An older
+        // button cannot pick up a newer quote while an interaction is awaiting ACK.
+        session = { ...session, confirmation: { itemId, amount: refundAmount(row) } };
+      } else if (action === "refund_cancel") {
+        session.confirmation = null;
+      }
+
+      let approvedRefund;
+      if (action === "refund_confirm") {
+        if (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue) || session.confirmation?.itemId !== rawValue) {
+          throw new store.ShopError("Review the refund amount before confirming. Open /refund again.");
+        }
+        approvedRefund = { ...session.confirmation };
+        session.confirmation = null;
+      }
+      mode = "update";
+      await interaction.deferUpdate();
+      let notice;
+      if (["equip", "retry", "clear", "refund_confirm"].includes(action)) {
+        if (action !== "clear" && action !== "refund_confirm" && (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue))) {
+          throw new store.ShopError("Choose one of the purchases shown in your panel.");
+        }
+        session.confirmation = null;
+        try {
+          notice = await withShopActionLock(session.guildId, interaction.user.id, () => {
+            if (action === "retry") return purchase(messageLike(interaction), rawValue);
+            if (action === "refund_confirm") return refund(messageLike(interaction), rawValue, { amount: approvedRefund.amount });
+            return selectStyle(messageLike(interaction), action === "clear" ? undefined : rawValue);
+          });
+        } catch (err) {
+          if (!(err instanceof store.ShopError)) throw err;
+          notice = err.message;
+        }
+      }
+      await show(session, interaction, notice);
+    } catch (err) { await handleError(interaction, err, mode); }
+  });
+}

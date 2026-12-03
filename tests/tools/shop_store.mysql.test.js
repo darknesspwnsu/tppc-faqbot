@@ -74,6 +74,75 @@ describe.skipIf(!enabled)("shared wallet and shop transactions with MySQL", () =
     expect(events).toEqual([]);
   });
 
+  it.each([
+    { price: 11, refundPercent: 50 },
+    { price: 10, refundPercent: 0 },
+  ])("rejects a checkout if its displayed price or refund terms changed: %j", async changed => {
+    await shop.saveItem(guild, "staff", { ...listing, ...changed });
+    await expect(shop.reservePurchase(guild, "u1", "blue", {
+      price: listing.price, refundPercent: listing.refundPercent,
+    })).rejects.toThrow("listing changed");
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+    expect(await shop.listPurchases(guild, "u1")).toEqual([]);
+    const [events] = await getDb().execute("SELECT * FROM shop_events WHERE guild_id = ?", [guild]);
+    expect(events).toEqual([]);
+  });
+
+  it("checks the displayed price after acquiring the listing lock", async () => {
+    const edit = await getDb().getConnection();
+    let checkout;
+    try {
+      await edit.beginTransaction();
+      await edit.execute("UPDATE shop_items SET price = 20 WHERE guild_id = ? AND item_id = 'blue'", [guild]);
+      checkout = shop.reservePurchase(guild, "u1", "blue", { price: 10, refundPercent: 50 });
+      // Checkout must wait for this edit and validate the newly committed terms.
+      await new Promise(resolve => setTimeout(resolve, 25));
+      await edit.commit();
+      await expect(checkout).rejects.toThrow("listing changed");
+    } finally {
+      await edit.rollback();
+      edit.release();
+    }
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+    expect(await shop.listPurchases(guild, "u1")).toEqual([]);
+  });
+
+  it("retries a paid pending purchase despite stale displayed terms and a paused listing", async () => {
+    await shop.reservePurchase(guild, "u1", "blue", { price: 10, refundPercent: 50 });
+    await shop.saveItem(guild, "staff", { ...listing, price: 99, refundPercent: 0 });
+    await shop.setItemEnabled(guild, "blue", false, "staff");
+    const receipt = await shop.reservePurchase(guild, "u1", "blue", { price: 99, refundPercent: 0 });
+    expect(receipt).toMatchObject({ price: 10, refund_percent: 50, state: "pending" });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 20 });
+    const [events] = await getDb().execute("SELECT * FROM shop_events WHERE guild_id = ?", [guild]);
+    expect(events).toHaveLength(1);
+  });
+
+  it("rejects an outdated refund amount before changing a completed receipt's state", async () => {
+    await shop.reservePurchase(guild, "u1", "blue");
+    // A pending-purchase preview offered a full 10-point cancellation. Delivery
+    // completed before confirmation, so only its saved 50% refund now applies.
+    await shop.finishPurchase(guild, "u1", "blue");
+    await expect(shop.beginRefund(guild, "u1", "blue", { amount: 10 })).rejects.toThrow("purchase changed");
+    expect((await shop.listPurchases(guild, "u1"))[0]).toMatchObject({ state: "owned", refund_percent: 50 });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 20 });
+    await shop.beginRefund(guild, "u1", "blue", { amount: 5 });
+    expect(await shop.finishRefund(guild, "u1", "blue")).toMatchObject({ amount: 5 });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 25 });
+  });
+
+  it("validates pending cancellation against the full paid amount even for non-refundable items", async () => {
+    await shop.saveItem(guild, "staff", { ...listing, refundPercent: 0 });
+    await shop.reservePurchase(guild, "u1", "blue");
+    await expect(shop.beginRefund(guild, "u1", "blue", { amount: 0 })).rejects.toThrow("purchase changed");
+    expect((await shop.listPurchases(guild, "u1"))[0]).toMatchObject({ state: "pending", refund_percent: 0 });
+    const refund = await shop.beginRefund(guild, "u1", "blue", { amount: 10 });
+    expect(refund.refund_percent).toBe(100);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 20 });
+    expect(await shop.finishRefund(guild, "u1", "blue")).toMatchObject({ amount: 10 });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+  });
+
   it("does not overspend when buying two different items concurrently", async () => {
     await shop.saveItem(guild, "staff", { ...listing, price: 20 });
     await shop.saveItem(guild, "staff", { ...listing, id: "red", roleId: "456", price: 20 });
