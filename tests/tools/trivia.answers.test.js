@@ -6,6 +6,7 @@ vi.mock("../../tools/points_store.js", () => ({ awardPoints: mocks.awardPoints }
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: () => true }));
 
 import { registerTrivia } from "../../tools/trivia.js";
+import { buttonsOf, textOf } from "../helpers/discord_components.js";
 
 describe("trivia answer locking", () => {
   let command;
@@ -46,8 +47,7 @@ describe("trivia answer locking", () => {
         client: { channels: { fetch: vi.fn(async () => channel) } } },
       rest: `run now pokemon ${difficulty}`, cmd: "!trivia",
     });
-    return channel.send.mock.lastCall[0].components[0].components
-      .map((button) => button.data.custom_id);
+    return buttonsOf(channel.send.mock.lastCall[0]).map((button) => button.custom_id);
   }
 
   function click(customId, userId = "user", guildId = "guild", reply = vi.fn(async () => {})) {
@@ -64,12 +64,15 @@ describe("trivia answer locking", () => {
     expect(second.interaction.reply.mock.lastCall[0].content).toContain("Your answer is locked: **A**");
     expect(first.interaction.reply.mock.lastCall[0].flags).toBe(64);
     expect(second.interaction.reply.mock.lastCall[0].flags).toBe(64);
+    expect(resultMessage.edit).not.toHaveBeenCalled();
+    expect(channel.send.mock.lastCall[0].allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(textOf(channel.send.mock.lastCall[0])).not.toContain("<@user>");
 
     await vi.advanceTimersByTimeAsync(30_000);
     const result = resultMessage.edit.mock.lastCall[0];
-    const firstWasCorrect = result.components[0].components[0].data.style === 3;
-    expect(result.content).toContain("Responses: **1**");
-    expect(result.content.includes("<@user>")).toBe(firstWasCorrect);
+    const firstWasCorrect = buttonsOf(result)[0].style === 3;
+    expect(textOf(result)).toContain("Responses: **1**");
+    expect(textOf(result).includes("<@user>")).toBe(firstWasCorrect);
   });
 
   it("rejects repeated clicks while allowing another participant and another guild", async () => {
@@ -112,7 +115,7 @@ describe("trivia answer locking", () => {
     for (const [index, customId] of buttons.entries()) await answer(click(customId, `user-${index}`));
     await vi.advanceTimersByTimeAsync(30_000);
     const result = resultMessage.edit.mock.lastCall[0];
-    const correctIndex = result.components[0].components.findIndex(button => button.data.style === 3);
+    const correctIndex = buttonsOf(result).findIndex(button => button.style === 3);
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "guild", source: "trivia",
       winners: [{ userId: `user-${correctIndex}`, displayName: `user-${correctIndex}` }], points });
   });
@@ -122,10 +125,30 @@ describe("trivia answer locking", () => {
     const buttons = await startRound();
     for (const [index, customId] of buttons.entries()) await answer(click(customId, `user-${index}`));
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(resultMessage.edit.mock.lastCall[0].content).toContain("points could not be saved");
-    expect(resultMessage.edit.mock.lastCall[0].content).not.toContain("earned");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("points could not be saved");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).not.toContain("earned");
     await startRound();
     expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("credits every correct participant when the recap shortens the public winner list", async () => {
+    const buttons = await startRound();
+    for (let index = 0; index < 100; index += 1) {
+      await answer(click(buttons[index % 4], `user-${index}`));
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    const result = resultMessage.edit.mock.lastCall[0];
+    const correctIndex = buttonsOf(result).findIndex(button => button.style === 3);
+    const winners = Array.from({ length: 100 }, (_, index) => index)
+      .filter(index => index % 4 === correctIndex)
+      .map(index => ({ userId: `user-${index}`, displayName: `user-${index}` }));
+    expect(winners).toHaveLength(25);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "guild", source: "trivia", winners, points: 1 });
+    expect(textOf(result)).toContain("Responses: **100**");
+    expect(textOf(result).match(/<@user-\d+>/g)).toHaveLength(20);
+    expect(textOf(result)).toContain("and **5 more**");
+    expect(result.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(buttonsOf(result).every(button => button.disabled)).toBe(true);
   });
 
   it("resets only trivia leaderboard scores and keeps wallet points unchanged", async () => {
@@ -142,13 +165,13 @@ describe("trivia answer locking", () => {
       const posted = [];
       for (let round = 0; round < 21; round += 1) {
         await startRound(`variety-guild-${difficulty}`, difficulty);
-        const question = channel.send.mock.lastCall[0].content.split("\n")[1];
+        const question = textOf(channel.send.mock.lastCall[0]).split("\n").find((line) => line.startsWith("### "));
         expect(posted.slice(-20)).not.toContain(question);
         posted.push(question);
         await vi.advanceTimersByTimeAsync(30_000);
       }
       await startRound(`independent-guild-${difficulty}`, difficulty);
-      expect(channel.send.mock.lastCall[0].content.split("\n")[1]).toBe(posted[0]);
+      expect(textOf(channel.send.mock.lastCall[0]).split("\n").find((line) => line.startsWith("### "))).toBe(posted[0]);
     }
   });
 });

@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ComponentType, MessageFlags } from "discord.js";
 
 import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS } from "../../configs/trivia.js";
+import { EVENT_ACCENTS } from "../../shared/event_cards.js";
 import { __testables } from "../../tools/trivia.js";
+import { buttonsOf, componentsOf, textOf } from "../helpers/discord_components.js";
 
 const {
   pointsForDifficulty,
@@ -77,8 +80,6 @@ describe("trivia helpers", () => {
       expect(q).toMatchObject({ category: "pokemon", difficulty: "hard" });
       expect(q.topic).not.toBe("pokedex");
       expect(q.id).not.toMatch(/pokemon:(preevolution|gym-type)-/);
-      expect(renderQuestion(q, 30_000).length, q.id).toBeLessThanOrEqual(2000);
-      expect(renderResult({ question: q, winners: [], responseCount: 0 }).length, q.id).toBeLessThanOrEqual(2000);
     }
     for (const topic of ["battle-history", "moves", "abilities", "items", "evolution", "places", "games", "characters"]) {
       expect(hard.filter((q) => q.topic === topic).length).toBeGreaterThanOrEqual(2);
@@ -222,7 +223,7 @@ describe("trivia helpers", () => {
     expect(parseRunOverrides(["invalid"])).toEqual({ ok: false });
   });
 
-  it("renders the answer window and multiple winners", () => {
+  it("renders a purple question card, answer window, and unchanged A–D controls", () => {
     const question = {
       category: "pokemon",
       difficulty: "medium",
@@ -230,23 +231,69 @@ describe("trivia helpers", () => {
       choices: ["One", "Two", "Three", "Four"],
       answerIndex: 1,
     };
-    expect(renderQuestion(question, 30_000)).toContain("<t:30:R>");
-    expect(renderQuestion(question, 30_000)).toContain("Your first answer is final.");
+    const active = renderQuestion(question, 30_000, { token: "round-token" });
+    expect(active.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(active.content).toBeUndefined();
+    expect(active.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(componentsOf(active, ComponentType.Container)[0].accent_color).toBe(EVENT_ACCENTS.trivia);
+    expect(componentsOf(active, ComponentType.Separator)).toHaveLength(1);
+    expect(textOf(active)).toContain("Pokémon Trivia");
+    expect(textOf(active)).toContain("### Which one?");
+    expect(textOf(active)).toContain("**A.** One\n**B.** Two\n**C.** Three\n**D.** Four");
+    expect(textOf(active)).toContain("<t:30:R>");
+    expect(textOf(active)).toContain("Choose A–D below. Your first answer is final.");
+    expect(textOf(active)).toContain("**Reward:** 2 points");
+    expect(buttonsOf(active)).toEqual(["A", "B", "C", "D"].map((label, index) => expect.objectContaining({
+      label, custom_id: `trivia:answer:round-token:${index}`, style: 1, disabled: false,
+    })));
     const result = renderResult({
       question,
       winners: [{ userId: "1" }, { userId: "2" }],
       responseCount: 3,
+      token: "round-token",
     });
-    expect(result).toContain("B. Two");
-    expect(result).toContain("<@1>, <@2>");
-    expect(result).toContain("2 points");
+    expect(textOf(result)).toContain("Pokémon Trivia — ended");
+    expect(textOf(result)).toContain("### Which one?");
+    expect(textOf(result)).toContain("B. Two");
+    expect(textOf(result)).toContain("<@1>, <@2>");
+    expect(textOf(result)).toContain("2 points each");
+    expect(textOf(result)).toContain("Responses: **3**");
+    expect(result.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(buttonsOf(result).map(({ custom_id, disabled, style }) => ({ custom_id, disabled, style })))
+      .toEqual([1, 3, 1, 1].map((style, index) => ({ custom_id: `trivia:answer:round-token:${index}`, disabled: true, style })));
+  });
+
+  it("names TPPC cards correctly and distinguishes no responses from no correct answers", () => {
+    const question = loadCuratedQuestions().find((q) => q.category === "tppc");
+    expect(textOf(renderQuestion(question, 30_000))).toContain("TPPC Trivia");
+    expect(textOf(renderQuestion(question, 30_000))).not.toContain("Pokémon Trivia");
+    const noResponses = renderResult({ question, winners: [], responseCount: 0 });
+    expect(textOf(noResponses)).toContain("TPPC Trivia — ended");
+    expect(textOf(noResponses)).toContain(question.question);
+    expect(textOf(noResponses)).toContain("No answers were submitted.");
+    expect(textOf(renderResult({ question, winners: [], responseCount: 2 })))
+      .toContain("Nobody answered correctly in time.");
+    expect(buttonsOf(noResponses)).toHaveLength(0);
+  });
+
+  it("keeps the complete bank within card text limits and bounds displayed winners", () => {
+    const winners = Array.from({ length: 100 }, (_, index) => ({ userId: String(100000000000000000n + BigInt(index)) }));
+    for (const question of loadCuratedQuestions()) {
+      const active = renderQuestion(question, 30_000, { token: "bank-round" });
+      const result = renderResult({ question, winners, responseCount: winners.length, token: "bank-round" });
+      expect(textOf(active).length, question.id).toBeLessThanOrEqual(4000);
+      expect(textOf(result).length, question.id).toBeLessThanOrEqual(4000);
+      expect(textOf(result).match(/<@\d+>/g), question.id).toHaveLength(20);
+      expect(textOf(result), question.id).toContain("and **80 more**");
+      expect(textOf(result), question.id).toContain("Responses: **100**");
+    }
   });
 
   it("credits adapted Open Trivia DB questions after the round", () => {
     const question = loadCuratedQuestions().find((q) => q.source?.name === "Open Trivia DB");
-    expect(renderQuestion(question, 30_000)).not.toContain("Source:");
+    expect(textOf(renderQuestion(question, 30_000))).not.toContain("Source:");
     const result = renderResult({ question, winners: [], responseCount: 0 });
-    expect(result).toContain("[Open Trivia DB](https://opentdb.com/)");
-    expect(result).toContain("adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)");
+    expect(textOf(result)).toContain("[Open Trivia DB](https://opentdb.com/)");
+    expect(textOf(result)).toContain("adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)");
   });
 });

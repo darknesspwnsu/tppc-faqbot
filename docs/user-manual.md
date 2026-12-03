@@ -482,6 +482,18 @@ Pokémon and TPPC multiple-choice rounds default to **30 seconds**. Your first
 button selection is final; clicking again cannot change your answer. Every
 correct participant earns 1 point for easy questions or 2 for medium/hard.
 
+Rounds appear in purple cards with the question, four choices, difficulty,
+reward, and relative deadline. Choose A–D below the card; your confirmation is
+private. The same card closes with the question, correct answer, results, and
+source credit, and the answer buttons become disabled.
+
+Scheduled loot and Pokémon word challenges use matching gold and teal cards.
+Loot states whether the first claimant, every claimant, or one random claimant
+wins; use **Claim chest** to participate. Word challenges ask you to type the
+unscrambled Pokémon name in the same channel. Each loot winner or the first
+correct word-challenge answer earns one shared wallet point. Cards report
+reward errors explicitly instead of claiming points were awarded.
+
 Pokémon questions cover trainers, places, evolution, items, abilities, moves,
 type matchups, games, and anime. About 15% of Pokémon rounds ask about National
 Pokédex landmarks: recognizable Pokémon or memorable numbers. Other topics

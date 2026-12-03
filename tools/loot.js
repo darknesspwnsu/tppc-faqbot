@@ -16,6 +16,7 @@ import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
+import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
 
 const DEFAULT_CADENCE_MINUTES = 180;
 const DEFAULT_CLAIM_SECONDS = 30;
@@ -207,32 +208,42 @@ function buildClaimButton({ token, disabled = false }) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`loot:claim:${token}`)
-      .setLabel("Claim Loot")
+      .setLabel("Claim chest")
       .setStyle(ButtonStyle.Success)
       .setDisabled(disabled)
   );
 }
 
-function renderDrop({ mode, endsAtMs }) {
-  return [
-    "🎁 **Loot Drop!**",
-    modeDescription(mode),
-    "Claiming successfully adds **1 point** to your wallet.",
-    `⏱️ Claim period ends: <t:${Math.floor(endsAtMs / 1000)}:R>`,
-  ].join("\n");
+function renderDrop({ mode, endsAtMs, token }) {
+  const instruction = mode === "random"
+    ? "Press **Claim chest** to enter the draw."
+    : "Press **Claim chest** before time runs out.";
+  const reward = mode === "all" ? "1 point per claimant" : "1 point for the winner";
+  return eventCard({
+    title: "Treasure chest",
+    accent: EVENT_ACCENTS.loot,
+    body: `${instruction}\n${modeDescription(mode)}`,
+    footer: `**Reward:** ${reward}\n**Ends:** <t:${Math.floor(endsAtMs / 1000)}:R>`,
+    actions: token ? [buildClaimButton({ token })] : [],
+  });
 }
 
-function renderResult({ mode, winners, claimCount, awardFailed = false }) {
-  const lines = ["🎁 **Loot Drop Ended!**"];
+function renderResult({ mode, winners, claimCount, awardFailed = false, token }) {
+  const lines = [winners.length ? "**Chest claimed**" : "**Chest expired**"];
   if (winners.length) {
     lines.push(awardFailed
-      ? `🏆 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} won, but points could not be saved. Please ask staff for help.`
-      : `🏆 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **1 point**!`);
+      ? `🏆 ${eventWinners(winners)} won, but points could not be saved. Please ask staff for help.`
+      : `🏆 ${eventWinners(winners)} earned **1 point${winners.length > 1 ? " each" : ""}**!`);
   } else {
-    lines.push("❌ Nobody claimed the loot in time.");
+    lines.push("Nobody claimed the chest in time.");
   }
-  if (mode === "random") lines.push(`Eligible claims: **${claimCount}**`);
-  return lines.join("\n");
+  return eventCard({
+    title: "Treasure chest",
+    accent: awardFailed ? EVENT_ACCENTS.error : EVENT_ACCENTS.loot,
+    body: lines.join("\n"),
+    footer: mode === "random" ? `Eligible claims: **${claimCount}**` : undefined,
+    actions: token ? [buildClaimButton({ token, disabled: true })] : [],
+  });
 }
 
 async function finishLoot(state, firstWinner = null) {
@@ -254,10 +265,13 @@ async function finishLoot(state, firstWinner = null) {
   }
 
   try {
-    await state.message.edit({
-      content: renderResult({ mode: state.mode, winners, claimCount: claimants.length, awardFailed }),
-      components: [buildClaimButton({ token: state.token, disabled: true })],
-    });
+    await state.message.edit(renderResult({
+      mode: state.mode,
+      winners,
+      claimCount: claimants.length,
+      awardFailed,
+      token: state.token,
+    }));
   } catch (err) {
     logger.warn("loot.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
@@ -284,10 +298,7 @@ async function postLoot(setting, { mode: modeOverride = null } = {}) {
   const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   let message;
   try {
-    message = await channel.send({
-      content: renderDrop({ mode, endsAtMs }),
-      components: [buildClaimButton({ token })],
-    });
+    message = await channel.send(renderDrop({ mode, endsAtMs, token }));
   } catch (err) {
     logger.warn("loot.send.failed", { guildId, error: logger.serializeError(err) });
     return { ok: false, reason: "send_failed" };

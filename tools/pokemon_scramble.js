@@ -8,6 +8,7 @@ import path from "node:path";
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { awardPoints } from "./points_store.js";
+import { EVENT_ACCENTS, eventCard } from "../shared/event_cards.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
@@ -273,29 +274,42 @@ async function resetScores({ guildId }) {
 
 function renderChallenge({ scramble, durationSeconds, endsAtMs = null }) {
   const endLine = endsAtMs
-    ? `⏱️ Ends: <t:${Math.floor(Number(endsAtMs) / 1000)}:R>`
-    : `⏱️ Time left: **${durationSeconds}s**`;
-  return [
-    `🧩 Unscramble this Pokemon: **${scramble}**`,
-    "The first correct answer adds **1 point** to your wallet.",
-    endLine,
-  ].join("\n");
+    ? `**Ends:** <t:${Math.floor(Number(endsAtMs) / 1000)}:R>`
+    : `**Time limit:** ${durationSeconds}s`;
+  return eventCard({
+    title: "🧩 Pokémon Word Challenge",
+    accent: EVENT_ACCENTS.scramble,
+    body: [
+      `# ${scramble}`,
+      "Type your answer in this channel. The first correct answer wins.",
+    ].join("\n\n"),
+    footer: ["**Reward:** 1 point", endLine].join("\n"),
+  });
 }
 
 function renderSuccess({ word, userId, awardFailed = false }) {
-  return [
-    "🧩 **Pokemon Unscramble Ended!**",
-    `✅ The Pokemon was: **${word}**`,
-    awardFailed
-      ? `🎉 <@${userId}> solved it, but points could not be saved. Please ask staff for help.`
-      : `🎉 <@${userId}> solved it and earned **1 point**!`,
-  ].join("\n");
+  return eventCard({
+    title: "🧩 Pokémon Word Challenge — Solved",
+    accent: awardFailed ? EVENT_ACCENTS.error : EVENT_ACCENTS.scramble,
+    body: [
+      `# ${word}`,
+      awardFailed
+        ? `🎉 <@${userId}> solved it.`
+        : `🎉 <@${userId}> solved it and earned **1 point**!`,
+    ].join("\n\n"),
+    footer: awardFailed
+      ? "⚠️ The points could not be saved. Please ask staff for help."
+      : "**Reward:** 1 point added to their wallet.",
+  });
 }
 
 function renderFailure({ word }) {
-  return [
-    `❌ Nobody managed to unscramble the Pokemon **${word}** in time!`,
-  ].join("\n");
+  return eventCard({
+    title: "🧩 Pokémon Word Challenge — Time’s up",
+    accent: EVENT_ACCENTS.scramble,
+    body: [`# ${word}`, "Nobody managed to unscramble this Pokémon in time."].join("\n\n"),
+    footer: "**Reward:** No points awarded.",
+  });
 }
 
 async function clearActiveState(guildId) {

@@ -19,6 +19,7 @@ import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
+import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
 import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
 
 const CURATED_FILES = [
@@ -336,43 +337,59 @@ function buildButtons({ token, disabled = false, answerIndex = null }) {
   return new ActionRowBuilder().addComponents(buttons);
 }
 
-function renderQuestion(question, endsAtMs) {
-  const points = pointsForDifficulty(question.difficulty);
-  const lines = [
-    "❓ **Pokemon Trivia**",
-    `**${question.question}**`,
-    "",
-    ...question.choices.map((choice, index) => `**${LETTERS[index]}.** ${choice}`),
-    "",
-    `Difficulty: **${question.difficulty}** | Reward: **${points} point${points === 1 ? "" : "s"}** for your wallet`,
-    "Your first answer is final.",
-    `⏱️ Ends: <t:${Math.floor(endsAtMs / 1000)}:R>`,
-  ];
-  return lines.join("\n");
+function triviaTitle(question) {
+  return question.category === "tppc" ? "TPPC Trivia" : "Pokémon Trivia";
 }
 
-function renderResult({ question, winners, responseCount, awardFailed = false }) {
+function renderQuestion(question, endsAtMs, { token } = {}) {
+  const points = pointsForDifficulty(question.difficulty);
+  return eventCard({
+    title: `❓ ${triviaTitle(question)}`,
+    accent: EVENT_ACCENTS.trivia,
+    body: [
+      `### ${question.question}`,
+      "",
+      ...question.choices.map((choice, index) => `**${LETTERS[index]}.** ${choice}`),
+      "",
+      "Choose A–D below. Your first answer is final.",
+    ].join("\n"),
+    footer: [
+      `**Difficulty:** ${question.difficulty} · **Reward:** ${points} point${points === 1 ? "" : "s"}`,
+      `**Ends:** <t:${Math.floor(endsAtMs / 1000)}:R>`,
+    ].join("\n"),
+    actions: token ? [buildButtons({ token })] : [],
+  });
+}
+
+function renderResult({ question, winners, responseCount, awardFailed = false, token }) {
   const answer = `${LETTERS[question.answerIndex]}. ${question.choices[question.answerIndex]}`;
   const points = pointsForDifficulty(question.difficulty);
   const lines = [
-    "❓ **Pokemon Trivia Ended!**",
+    `### ${question.question}`,
+    "",
     `✅ The answer was: **${answer}**`,
   ];
   if (winners.length) {
     lines.push(
       awardFailed
-        ? `🎉 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} answered correctly, but points could not be saved. Please ask staff for help.`
-        : `🎉 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **${points} point${points === 1 ? "" : "s"}**!`
+        ? `⚠️ ${eventWinners(winners)} answered correctly, but points could not be saved. Please ask staff for help.`
+        : `🎉 ${eventWinners(winners)} earned **${points} point${points === 1 ? "" : "s"}${winners.length > 1 ? " each" : ""}**!`
     );
   } else {
-    lines.push("❌ Nobody answered correctly in time.");
+    lines.push(responseCount ? "❌ Nobody answered correctly in time." : "No answers were submitted.");
   }
-  lines.push(`Responses: **${responseCount}**`);
+  const footer = [`Responses: **${responseCount}**`];
   if (question.source) {
     const { name, url, license } = question.source;
-    lines.push(`Source: [${name}](${url})${license === "CC BY-SA 4.0" ? " (adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))." : "."}`);
+    footer.push(`Source: [${name}](${url})${license === "CC BY-SA 4.0" ? " (adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))." : "."}`);
   }
-  return lines.join("\n");
+  return eventCard({
+    title: `❓ ${triviaTitle(question)} — ended`,
+    accent: awardFailed ? EVENT_ACCENTS.error : EVENT_ACCENTS.trivia,
+    body: lines.join("\n"),
+    footer: footer.join("\n"),
+    actions: token ? [buildButtons({ token, disabled: true, answerIndex: question.answerIndex })] : [],
+  });
 }
 
 async function finishTrivia(state) {
@@ -397,19 +414,13 @@ async function finishTrivia(state) {
   }
 
   try {
-    await state.message.edit({
-      content: renderResult({
-        question: state.question,
-        winners,
-        responseCount: state.answers.size,
-        awardFailed,
-      }),
-      components: [buildButtons({
-        token: state.token,
-        disabled: true,
-        answerIndex: state.question.answerIndex,
-      })],
-    });
+    await state.message.edit(renderResult({
+      question: state.question,
+      winners,
+      responseCount: state.answers.size,
+      awardFailed,
+      token: state.token,
+    }));
   } catch (err) {
     logger.warn("trivia.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
@@ -440,10 +451,7 @@ async function postTrivia(setting, overrides = {}) {
   const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   let message;
   try {
-    message = await channel.send({
-      content: renderQuestion(question, endsAtMs),
-      components: [buildButtons({ token })],
-    });
+    message = await channel.send(renderQuestion(question, endsAtMs, { token }));
   } catch (err) {
     logger.warn("trivia.send.failed", { guildId, error: logger.serializeError(err) });
     return { ok: false, reason: "send_failed" };

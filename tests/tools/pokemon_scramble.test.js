@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComponentType, MessageFlags } from "discord.js";
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn(), awardPoints: vi.fn() }));
 vi.mock("../../db.js", () => ({ getDb: () => ({ execute: mocks.execute }) }));
@@ -6,6 +7,8 @@ vi.mock("../../tools/points_store.js", () => ({ awardPoints: mocks.awardPoints }
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: () => true }));
 
 import { __testables, registerPokemonScramble } from "../../tools/pokemon_scramble.js";
+import { EVENT_ACCENTS } from "../../shared/event_cards.js";
+import { componentsOf, textOf } from "../helpers/discord_components.js";
 
 const {
   normalizeGuess,
@@ -81,11 +84,49 @@ describe("pokemon scramble helpers", () => {
     });
   });
 
-  it("renders challenge states", () => {
-    expect(renderChallenge({ scramble: "KIPACHU", durationSeconds: 30 })).toContain("30s");
-    expect(renderChallenge({ scramble: "KIPACHU", durationSeconds: 30, endsAtMs: 30_000 })).toContain("<t:30:R>");
-    expect(renderSuccess({ word: "Pikachu", userId: "123" })).toContain("<@123>");
-    expect(renderFailure({ word: "Pikachu" })).toContain("Nobody managed to unscramble");
+  it("renders a native card with a prominent puzzle, chat instructions, reward, and relative deadline", () => {
+    const card = renderChallenge({ scramble: "KIPACHU", durationSeconds: 30, endsAtMs: 30_000 });
+    expect(card.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(card).not.toHaveProperty("content");
+    expect(card).not.toHaveProperty("embeds");
+    expect(card.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(componentsOf(card, ComponentType.Container)[0].accent_color).toBe(EVENT_ACCENTS.scramble);
+    expect(componentsOf(card, ComponentType.Separator)).toHaveLength(1);
+    expect(textOf(card)).toContain("Pokémon Word Challenge");
+    expect(textOf(card)).toContain("# KIPACHU");
+    expect(textOf(card)).toContain("Type your answer in this channel. The first correct answer wins.");
+    expect(textOf(card)).toContain("**Reward:** 1 point");
+    expect(textOf(card)).toContain("**Ends:** <t:30:R>");
+    expect(textOf(renderChallenge({ scramble: "KIPACHU", durationSeconds: 30 }))).toContain("30s");
+  });
+
+  it("renders matching solved and expired cards that reveal the answer and remove the active deadline", () => {
+    const solved = renderSuccess({ word: "Pikachu", userId: "123" });
+    const expired = renderFailure({ word: "Pikachu" });
+    for (const card of [solved, expired]) {
+      expect(card.flags).toBe(MessageFlags.IsComponentsV2);
+      expect(componentsOf(card, ComponentType.Container)[0].accent_color).toBe(EVENT_ACCENTS.scramble);
+      expect(componentsOf(card, ComponentType.Separator)).toHaveLength(1);
+      expect(textOf(card)).toContain("# Pikachu");
+      expect(textOf(card)).not.toContain("**Ends:**");
+      expect(textOf(card)).not.toContain("Type your answer");
+    }
+    expect(textOf(solved)).toContain("Pokémon Word Challenge — Solved");
+    expect(textOf(solved)).toContain("<@123> solved it and earned **1 point**!");
+    expect(textOf(expired)).toContain("Pokémon Word Challenge — Time’s up");
+    expect(textOf(expired)).toContain("Nobody managed to unscramble");
+    expect(textOf(expired)).toContain("No points awarded");
+  });
+
+  it("distinguishes a solved puzzle with an unsaved reward without claiming points were earned", () => {
+    const card = renderSuccess({ word: "Pikachu", userId: "123", awardFailed: true });
+    expect(card.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(componentsOf(card, ComponentType.Container)[0].accent_color).toBe(EVENT_ACCENTS.error);
+    expect(textOf(card)).toContain("<@123> solved it.");
+    expect(textOf(card)).toContain("points could not be saved");
+    expect(textOf(card)).toContain("Please ask staff for help");
+    expect(textOf(card)).not.toContain("earned");
+    expect(textOf(card)).not.toContain("added to their wallet");
   });
 });
 
@@ -134,14 +175,50 @@ describe("pokemon scramble wallet rewards", () => {
     await Promise.all([guess(winningGuess), guess(winningGuess)]);
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "scramble-wallet", source: "scramble",
       winners: [{ userId: "winner", displayName: "Winner Name" }], points: 1 });
-    expect(resultMessage.edit.mock.lastCall[0]).toContain("earned **1 point**");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("earned **1 point**");
+    expect(channel.send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
   it("reports an award failure and still permits the next challenge", async () => {
     mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
     await guess(await startChallenge());
-    expect(resultMessage.edit.mock.lastCall[0]).toContain("points could not be saved");
-    expect(resultMessage.edit.mock.lastCall[0]).not.toContain("earned");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("points could not be saved");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).not.toContain("earned");
+    await startChallenge();
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("accepts normalized guesses only from non-bots in the challenge channel", async () => {
+    const winningGuess = await startChallenge();
+    await guess({ message: { ...winningGuess.message, channelId: "elsewhere" } });
+    await guess({ message: { ...winningGuess.message, guildId: "another-guild" } });
+    await guess({ message: { ...winningGuess.message, author: { ...winningGuess.message.author, bot: true } } });
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    expect(resultMessage.edit).not.toHaveBeenCalled();
+    await guess({ message: { ...winningGuess.message, content: winningGuess.message.content.toUpperCase().split("").join("-") } });
+    expect(mocks.awardPoints).toHaveBeenCalledOnce();
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("Solved");
+  });
+
+  it("edits the original card at expiry and deletes it five seconds later without awarding points", async () => {
+    const lateGuess = await startChallenge();
+    expect(textOf(channel.send.mock.calls[0][0])).toContain("**Ends:** <t:");
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(resultMessage.edit).not.toHaveBeenCalled();
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultMessage.edit).toHaveBeenCalledOnce();
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("Time’s up");
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain(lateGuess.message.content);
+    expect(channel.send).toHaveBeenCalledOnce();
+    await guess(lateGuess);
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultMessage.delete).toHaveBeenCalledOnce();
     await startChallenge();
     expect(channel.send).toHaveBeenCalledTimes(2);
   });
