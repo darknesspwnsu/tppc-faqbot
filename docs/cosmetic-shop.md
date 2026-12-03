@@ -1,9 +1,10 @@
 # Public list shuffle and cosmetic points shop
 
 Members use the slash commands `/shop`, `/inventory`, `/refund`, and `/balance`.
-Staff manage wallet points through `/currency`. Shop browsing is public;
-balances, inventory, purchases, refunds, and currency-management replies are
-private to the invoking member. The old `!shop`, `!points`, and `!pointsadmin`
+Staff manage wallet points through `/currency`. Shop browsing, inventory views,
+and authorized currency-management replies are public. Balance checks, checkout,
+and refunds are private to the invoking member. Public inventories include wallet
+balances. The old `!shop`, `!points`, and `!pointsadmin`
 commands are no longer registered.
 
 Catalogue management remains `!shopadmin` (logical ID `shop.admin`); its configured
@@ -101,7 +102,7 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | Command | Result |
 | --- | --- |
 | `/shop` | Public catalogue with category selection, item prices, Buy buttons, and pagination |
-| `/inventory` | Private collection with ownership, equipped state, purchase/refund amounts, and style controls |
+| `/inventory` | Public collection with wallet balance, ownership, equipped state, purchase/refund amounts, and owner-only style controls |
 | `/refund` | Private refundable-item picker, refund amount, and confirmation |
 | `/balance` | Private shared-wallet balance |
 
@@ -114,8 +115,9 @@ confirm the refund before any role or point change.
 
 Only the member who opened a public shop can change its category or page;
 other members may use its Buy buttons for their own purchases or its Inventory
-and Balance shortcuts to open their own private views. Personal
-inventory, refund, and checkout controls are bound to their owner. Views expire
+and Balance shortcuts to open their own views: inventory is public, balance is
+private. Opening Shop from an inventory or checkout panel opens a public shop.
+Inventory, refund, and checkout controls are bound to their owner. Views expire
 after 15 minutes and after a bot restart; open the slash command again to refresh
 them. A stale listing cannot silently charge a newly changed price: refresh the
 shop and review the new price before purchasing.
@@ -168,7 +170,8 @@ characters and saves the staff actor, affected member, amount, reason, and
 transfer counterpart for auditing. `history` shows the latest ten staff
 adjustments for the given account, including accounts that have left the server.
 Set adjustments record their actual increase or decrease, including an unchanged
-balance. Every currency-command result and history view is private. These
+balance. Authorized currency-command results and history views are public,
+including the adjustment reason; authorization failures stay private. These
 adjustments do not change any activity leaderboard score.
 
 ## Dev smoke test
@@ -281,9 +284,12 @@ Before launch, use a test member to confirm:
   retrying a pending purchase after repair does not charge again.
 - Completed preset purchases cannot be refunded; a pending purchase can be
   cancelled for a full refund.
-- `/inventory`, `/refund`, `/balance`, and `/currency` results are visible only
-  to their invoking member. Refund selection requires confirmation before changes.
-- A second member cannot navigate someone else's shop or operate their private
+- `/inventory` and authorized `/currency` results are public. Inventory includes
+  the wallet balance, while currency changes show their reason and resulting balances.
+  `/refund`, checkout, and `/balance` remain private. Refund selection requires
+  confirmation before changes. Shop and Inventory navigation opens public panels
+  even when the source panel is private.
+- A second member cannot navigate someone else's shop or operate their personal
   controls, but can make their own purchase from the public shop.
 - Old controls expire cleanly after 15 minutes or a restart. Reopening the
   command restores the view without changing purchases or points.

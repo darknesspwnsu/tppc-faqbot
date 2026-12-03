@@ -20,6 +20,7 @@ const ACTIONS = {
   refund: new Set(["refund_select", "refund_page", "refund_confirm", "refund_cancel", "inventory"]),
 };
 const commandFor = kind => kind === "shop" ? "shop" : kind === "inventory" ? "inventory" : "refund";
+const privateDestination = kind => kind === "refund" || kind === "balance";
 const messageLike = interaction => ({
   guild: interaction.guild, guildId: interaction.guildId, channelId: interaction.channelId,
   author: interaction.user, member: interaction.member, memberPermissions: interaction.memberPermissions,
@@ -138,13 +139,13 @@ export function registerShopInteractions(register) {
 
   for (const [name, description] of [
     ["shop", "Browse cosmetic styles, choose a category, and buy with points"],
-    ["inventory", "Privately view your cosmetics and switch or hide your active style"],
+    ["inventory", "Show your cosmetics and switch or hide your active style"],
     ["refund", "Privately choose a purchase and confirm its saved refund amount"],
   ]) {
     register.slash({ name, description, dm_permission: false }, async ({ interaction }) => {
       try {
         assertRewardsAccess(interaction, name, "shop.main");
-        const isPrivate = name !== "shop";
+        const isPrivate = privateDestination(name);
         await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
         await open(interaction, name, { isPrivate });
       } catch (err) { await handleError(interaction, err, "reply"); }
@@ -176,7 +177,8 @@ export function registerShopInteractions(register) {
 
       if (destination) {
         mode = "reply";
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const isPrivate = privateDestination(destination);
+        await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
         if (destination === "balance") {
           const { points } = await store.balances(session.guildId, interaction.user.id);
           const payload = {
@@ -188,7 +190,7 @@ export function registerShopInteractions(register) {
           };
           return await interaction.editReply(payload);
         }
-        return await open(interaction, destination);
+        return await open(interaction, destination, { isPrivate });
       }
 
       if (action === "buy") {

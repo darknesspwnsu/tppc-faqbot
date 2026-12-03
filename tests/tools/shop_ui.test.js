@@ -116,7 +116,7 @@ describe("native public shop panel", () => {
   });
 });
 
-describe("private collection panels", () => {
+describe("public collection panels", () => {
   it("shows wallet balance, worn style, pending delivery, and original refund terms", () => {
     const purchases = [purchase(), purchase("crown", { name: "Crown", role_id: "456", price: 25, refund_percent: 50 }), purchase("sparkle", { state: "pending", price: 10 })];
     const payload = renderInventory({ purchases, balance: 125, equippedRoleIds: new Set(["123"]), displayName: ".dkns", ids, avatarUrl });

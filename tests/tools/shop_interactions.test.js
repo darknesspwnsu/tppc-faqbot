@@ -139,11 +139,11 @@ describe("shop slash panels", () => {
     expect(textOf(premium.payload)).toContain("Page 1 of 1");
   });
 
-  it("opens /inventory privately with the caller's wallet, receipts, and equipped state", async () => {
+  it("opens /inventory publicly with the caller's wallet, receipts, and equipped state", async () => {
     store.listPurchases.mockResolvedValue([owned(blue), owned(red)]);
     const fixture = setup({ equipped: ["123"] });
     const inventory = await fixture.open("inventory");
-    expect(inventory.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(inventory.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(store.listPurchases).toHaveBeenCalledWith(GUILD, OWNER);
     expect(store.balances).toHaveBeenCalledWith(GUILD, OWNER);
     expect(textOf(inventory.payload)).toContain("Wallet balance: **60 points**");
@@ -179,7 +179,7 @@ describe("shop slash panels", () => {
   });
 });
 
-describe("private destinations from the public catalogue", () => {
+describe("public browsing and private checkout destinations", () => {
   it("allows another member to buy using the displayed quote with an entirely private response", async () => {
     const fixture = setup();
     const shop = await fixture.open("shop");
@@ -193,15 +193,43 @@ describe("private destinations from the public catalogue", () => {
     expect(textOf(buyer.payload)).toContain("Purchased and equipped blue");
   });
 
-  it.each(["inventory", "balance"])("opens another member's %s shortcut privately without changing the public shop", async action => {
+  it.each([
+    ["inventory", {}], ["balance", { flags: MessageFlags.Ephemeral }],
+  ])("opens another member's %s shortcut with its own visibility without changing the public shop", async (action, acknowledgement) => {
     const fixture = setup();
     const shop = await fixture.open("shop");
     const result = await fixture.click(shop, action, { user: { id: OTHER, username: "Visitor" } });
-    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith(acknowledgement);
     expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
     expect(store.balances).toHaveBeenCalledWith(GUILD, OTHER);
+    if (action === "inventory") {
+      expect(store.listPurchases).toHaveBeenCalledWith(GUILD, OTHER);
+      expect(textOf(result.payload)).toContain("Wallet balance: **60 points**");
+    }
     expect(shop.interaction.editReply).toHaveBeenCalledOnce();
     expect(result.messageId).not.toBe(shop.messageId);
+  });
+
+  it.each(["inventory", "checkout"])("opens a public shop from %s and lets other members purchase", async source => {
+    const fixture = setup();
+    const inventory = source === "inventory" ? await fixture.open("inventory")
+      : await fixture.click(await fixture.open("shop"), "buy", { value: "blue" });
+    const shop = await fixture.click(inventory, "shop");
+    expect(shop.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    expect(shop.interaction.deferUpdate).not.toHaveBeenCalled();
+    await fixture.click(shop, "buy", { value: "red", user: { id: OTHER } });
+    expect(actions.purchase).toHaveBeenLastCalledWith(expect.objectContaining({ author: expect.objectContaining({ id: OTHER }) }), "red", { price: 25, refundPercent: 50 });
+  });
+
+  it("opens refunds privately from public inventory and returns to a public inventory", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue)]);
+    const fixture = setup();
+    const inventory = await fixture.open("inventory");
+    const refunds = await fixture.click(inventory, "refund");
+    expect(refunds.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    const returned = await fixture.click(refunds, "inventory");
+    expect(returned.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    expect(textOf(returned.payload)).toContain("Wallet balance: **60 points**");
   });
 
   it("captures a Buy quote before awaiting ACK even if the public page changes meanwhile", async () => {
@@ -257,7 +285,7 @@ describe("session ownership, context, and current policy", () => {
     expect(textOf(result.payload)).toContain("your own panel");
   });
 
-  it("rejects another member using private inventory controls", async () => {
+  it("rejects another member using public inventory controls", async () => {
     store.listPurchases.mockResolvedValue([owned(blue)]);
     const fixture = setup();
     const inventory = await fixture.open("inventory");

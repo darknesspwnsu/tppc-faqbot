@@ -299,12 +299,14 @@ Use `!shuffle` to randomize a public list and `/shop` to collect permanent
 cosmetic roles with points. Loot, trivia, and scramble rewards feed one shared
 wallet per member and server; shop spending leaves activity leaderboards
 unchanged. The shop has categories, Buy buttons, and pagination. Members can
-check `/balance`, manage purchased styles with `/inventory`, and use `/refund`
+check `/balance` privately, show and manage purchased styles publicly with `/inventory`, and use `/refund`
 to confirm a refund privately. Staff can bind admin-created
 roles to the approved 10/25/50-point catalogue with `!shopadmin preset` and
 manage listings live.
 Staff can use `/currency add`, `/currency remove`, `/currency set`,
 `/currency transfer`, and `/currency history` with recorded reasons, including
-contest prizes and account recovery. Wallet and purchase actions use private
-replies; `!shopadmin` remains available for catalogue setup.
+contest prizes and account recovery. Authorized currency results and history are
+public, including adjustment reasons. Balance checks, checkout, and refunds use
+private replies; public inventories include wallet balances. `!shopadmin` remains
+available for catalogue setup.
 See [setup and command examples](docs/cosmetic-shop.md).

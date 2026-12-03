@@ -52,7 +52,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("private slash wallet commands", () => {
+describe("slash wallet command visibility", () => {
   it("registers only slash commands with correct schemas and staff metadata", () => {
     const { definitions, expose } = setup();
     expect(expose).not.toHaveBeenCalled();
@@ -117,11 +117,13 @@ describe("private slash wallet commands", () => {
   });
 });
 
-describe("private staff currency controls", () => {
+describe("public staff currency controls", () => {
   it.each(["add", "remove", "set", "transfer", "history"])("gates /currency %s behind staff authorization", async sub => {
     const fixture = setup(sub);
     await fixture.admin();
     expect(fixture.content()).toContain("do not have permission");
+    expect(fixture.payload().flags).toBe(MessageFlags.Ephemeral);
+    expect(fixture.interaction.deferReply).not.toHaveBeenCalled();
     expect(store.adjustPoints).not.toHaveBeenCalled();
     expect(store.setPoints).not.toHaveBeenCalled();
     expect(store.transferPoints).not.toHaveBeenCalled();
@@ -133,20 +135,23 @@ describe("private staff currency controls", () => {
     const fixture = setup(sub);
     isAdminOrPrivileged.mockReturnValue(true);
     await fixture.admin();
-    expect(fixture.interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(fixture.interaction.guild.members.fetch).toHaveBeenCalledExactlyOnceWith({ user: "123", force: true });
     expect(store.adjustPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "g1", actorId: "999", userId: "123", amount: 20, action, reason: "Contest adjustment" });
     expect(fixture.content()).toContain("Wallet balance: **70 points**");
+    expect(fixture.content()).toContain("Reason: Contest adjustment");
     expect(fixture.payload().allowedMentions.parse).toEqual([]);
   });
 
-  it("sets an exact zero balance and shows the old and new balances privately", async () => {
+  it("sets an exact zero balance and shows the old and new balances publicly with the reason", async () => {
     const fixture = setup("set", { amount: 0, reason: "Balance correction" });
     isAdminOrPrivileged.mockReturnValue(true);
     await fixture.admin();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(store.setPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "g1", actorId: "999", userId: "123", amount: 0, reason: "Balance correction" });
     expect(store.adjustPoints).not.toHaveBeenCalled();
     expect(fixture.content()).toContain("**50 → 0 points**");
+    expect(fixture.content()).toContain("Reason: Balance correction");
   });
 
   it.each([0, -1, 1.5, 1_000_001, Number.MAX_SAFE_INTEGER + 1, NaN, "all"])("rejects invalid add amount %s before member lookup or mutation", async amount => {
@@ -196,10 +201,12 @@ describe("private staff currency controls", () => {
     const fixture = setup("transfer", { from: "<@!123>", amount: "all", reason: "Hacked account recovery" });
     isAdminOrPrivileged.mockReturnValue(true);
     await fixture.admin();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(fixture.interaction.guild.members.fetch).toHaveBeenCalledExactlyOnceWith({ user: "456", force: true });
     expect(store.transferPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "g1", actorId: "999", fromUserId: "123", toUserId: "456", amount: "all", reason: "Hacked account recovery" });
     expect(fixture.content()).toContain("**20 points** moved");
     expect(fixture.content()).toContain("Source balance: **30**");
+    expect(fixture.content()).toContain("Reason: Hacked account recovery");
   });
 
   it("supports an exact transfer amount and scopes it to the invoking server", async () => {
@@ -236,7 +243,7 @@ describe("private staff currency controls", () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
-  it("handles storage failures privately without exposing database details", async () => {
+  it("handles storage failures without exposing database details in the public response", async () => {
     const fixture = setup();
     isAdminOrPrivileged.mockReturnValue(true);
     store.adjustPoints.mockRejectedValue(new Error("database credentials or internals"));
@@ -247,7 +254,7 @@ describe("private staff currency controls", () => {
   });
 });
 
-describe("private staff currency history", () => {
+describe("public staff currency history", () => {
   it("shows adjustments for a former account without requiring membership", async () => {
     const fixture = setup("history");
     isAdminOrPrivileged.mockReturnValue(true);
@@ -256,6 +263,7 @@ describe("private staff currency history", () => {
       { action: "transfer_out", actor_id: "999", counterparty_id: "456", amount: 10, reason: "Hacked account recovery", created_at: new Date("2026-12-01T12:00:00Z") },
     ]);
     await fixture.admin();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(store.listPointAdjustments).toHaveBeenCalledExactlyOnceWith("g1", "123", 10);
     expect(fixture.interaction.guild.members.fetch).not.toHaveBeenCalled();
     expect(fixture.content()).toContain("−20 balance set by <@999>");

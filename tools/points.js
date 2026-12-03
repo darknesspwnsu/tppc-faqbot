@@ -72,7 +72,7 @@ function adjustmentOptions(sub, minimum) {
   return sub
     .addUserOption(option => option.setName("user").setDescription("Member whose wallet to update").setRequired(true))
     .addIntegerOption(option => option.setName("amount").setDescription(minimum === 0 ? "New wallet balance" : "Number of points").setMinValue(minimum).setMaxValue(MAX_AMOUNT).setRequired(true))
-    .addStringOption(option => option.setName("reason").setDescription("Reason saved in the staff points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true));
+    .addStringOption(option => option.setName("reason").setDescription("Reason shown publicly and saved in points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true));
 }
 
 function currencyDefinition() {
@@ -85,7 +85,7 @@ function currencyDefinition() {
       .addStringOption(option => option.setName("from").setDescription("Source member mention or user ID; may have left the server").setMinLength(1).setMaxLength(40).setRequired(true))
       .addUserOption(option => option.setName("to").setDescription("Current member receiving the points").setRequired(true))
       .addStringOption(option => option.setName("amount").setDescription("Number of points to transfer, or all").setMinLength(1).setMaxLength(16).setRequired(true))
-      .addStringOption(option => option.setName("reason").setDescription("Reason saved in the staff points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true)))
+      .addStringOption(option => option.setName("reason").setDescription("Reason shown publicly and saved in points history").setMinLength(1).setMaxLength(MAX_REASON).setRequired(true)))
     .addSubcommand(sub => sub.setName("history").setDescription("Review a member's latest 10 staff adjustments")
       .addStringOption(option => option.setName("user").setDescription("Member mention or user ID; may have left the server").setMinLength(1).setMaxLength(40).setRequired(true)))
     .toJSON();
@@ -93,7 +93,9 @@ function currencyDefinition() {
 
 export function registerPoints(register) {
   const guarded = (handler, { admin = false } = {}) => async ({ interaction }) => {
-    const respond = embed => privateReply(interaction, { embeds: [embed] });
+    const respond = embed => interaction.deferred
+      ? interaction.editReply({ embeds: [embed], allowedMentions: { parse: [], repliedUser: false } })
+      : privateReply(interaction, { embeds: [embed] });
     const report = err => {
       if (!(err instanceof PointsError) && !(err instanceof RewardsAccessError)) {
         logger.error("points.command.failed", { guildId: interaction.guildId, userId: interaction.user.id, error: logger.serializeError(err) });
@@ -106,8 +108,8 @@ export function registerPoints(register) {
     } catch (err) {
       return report(err);
     }
-    // Acknowledge privately before database or Discord member lookups.
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    // Staff adjustments are public for accountability; personal balances stay private.
+    await interaction.deferReply(admin ? {} : { flags: MessageFlags.Ephemeral });
     try {
       return await handler(interaction, respond);
     } catch (err) {
@@ -134,10 +136,10 @@ export function registerPoints(register) {
       await requireMember(interaction.guild, targetId);
       if (sub === "set") {
         const result = await setPoints({ guildId, actorId, userId: targetId, amount, reason });
-        return respond(card("Balance updated", `<@${targetId}>\n**${displayAmount(result.previousBalance)} → ${displayAmount(result.balance)} points**\n\nReason saved in staff points history.`));
+        return respond(card("Balance updated", `<@${targetId}>\n**${displayAmount(result.previousBalance)} → ${displayAmount(result.balance)} points**\n\nReason: ${shortReason(reason, 1000)}`));
       }
       const result = await adjustPoints({ guildId, actorId, userId: targetId, amount, action: sub === "add" ? "credit" : "debit", reason });
-      return respond(card(sub === "add" ? "Points added" : "Points removed", `${sub === "add" ? "Added" : "Removed"} **${displayAmount(amount)} points** ${sub === "add" ? "to" : "from"} <@${targetId}>.\n\nWallet balance: **${displayAmount(result.balance)} points**\nReason saved in staff points history.`));
+      return respond(card(sub === "add" ? "Points added" : "Points removed", `${sub === "add" ? "Added" : "Removed"} **${displayAmount(amount)} points** ${sub === "add" ? "to" : "from"} <@${targetId}>.\n\nWallet balance: **${displayAmount(result.balance)} points**\nReason: ${shortReason(reason, 1000)}`));
     }
     if (sub === "transfer") {
       const fromUserId = userId(interaction.options.getString("from", true));
@@ -147,7 +149,7 @@ export function registerPoints(register) {
       if (fromUserId === toUserId) throw new PointsError("Choose two different accounts for a transfer.");
       await requireMember(interaction.guild, toUserId);
       const result = await transferPoints({ guildId, actorId, fromUserId, toUserId, amount, reason });
-      return respond(card("Points transferred", `**${displayAmount(result.amount)} points** moved from <@${fromUserId}> to <@${toUserId}>.\n\nSource balance: **${displayAmount(result.fromBalance)}**\nDestination balance: **${displayAmount(result.toBalance)}**\n\nReason saved in staff points history.`));
+      return respond(card("Points transferred", `**${displayAmount(result.amount)} points** moved from <@${fromUserId}> to <@${toUserId}>.\n\nSource balance: **${displayAmount(result.fromBalance)}**\nDestination balance: **${displayAmount(result.toBalance)}**\n\nReason: ${shortReason(reason, 1000)}`));
     }
     if (sub === "history") {
       const targetId = userId(interaction.options.getString("user", true));
