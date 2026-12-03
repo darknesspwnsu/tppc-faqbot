@@ -38,7 +38,7 @@ spam, or ambiguity.
 
 ### 🎲 Contests
 - Advent: public daily claims December 1–24, per-server role/thread/host settings, dated DM reports, and role counts
-- Trivia: Pokémon questions plus TPPC wiki history, staff anecdotes, and Pokémon-page notes, with first-answer locking, scoring, and [documented sources](docs/trivia-sources.md)
+- Trivia: a 40% TPPC / 60% Pokémon mix, including wiki history, staff prizes, Pokémon notes, items and promo history, with first-answer locking, scoring, and [documented sources](docs/trivia-sources.md)
 - Scheduled reward games use boxed Discord cards: gold loot chests, purple trivia, and teal Pokémon word challenges, with rewards, relative deadlines, and matching result states
 - RNG tools: `roll`, `choose`, `elim`, `awesome`
 - Reaction-based contests (`choose` supports `winners=<n>`, default 1)

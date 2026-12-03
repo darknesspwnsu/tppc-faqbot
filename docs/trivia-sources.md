@@ -5,41 +5,65 @@ general questions (including 108 hard questions) and 72 National Pokédex landma
 Runtime selection gives dex questions a 15% chance, then selects other topics evenly. The bank is local;
 rounds do not scrape websites or depend on a trivia API being available.
 
-The TPPC bank contains 66 wiki-based questions: 26 on history and retired
-features, 20 on staff profiles, and 20 on Pokémon-page notes. These replace the
-original 12 Golden Day and beginner-rule questions. All questions are selected
-randomly from the bundled bank within the configured category and difficulty.
+The TPPC bank contains 186 questions from the full wiki export: 47 on history
+and retired features, 53 on staff profiles and prizes, 54 on Pokémon-page notes,
+25 on items, and 7 on promo history. Mixed rounds choose TPPC 40% of the time
+and Pokémon 60%; an explicit category always uses that category. Questions are
+selected from the bundled bank within the configured difficulty.
 
 ## TPPC wiki sources
 
 The TPPC questions in [trivia_questions.json](../data/trivia_questions.json)
-use facts from 27 official wiki articles, reviewed on December 3, 2026. Each
-record keeps a source link, review date, and a short `evidence` paraphrase for
-future fact checks. The source link appears after the answer window closes.
+use facts from 87 official wiki articles, reviewed on December 3, 2026. Their
+source is the complete `TPPC+Wiki-20261203122317.xml` export: 1,648 pages,
+including 1,554 articles and 94 redirects, with text and one revision per page.
+The export's SHA-256 is
+`9686bc727f6add45d9e62eea3c3282160acdc4e374693142a90a3c97ea39433a`.
 
-- [TPPC History](https://wiki.tppc.info/TPPC_History), historical challenge and
-  event pages, and retired-feature pages supply early RPG mechanics, former
-  prizes, and distinctive event changes.
-- [TPPC Staff](https://wiki.tppc.info/TPPC_Staff) supplies historical aliases,
-  promotion anecdotes, collections, and harmless profile jokes. Questions
-  about fictional profile stories explicitly attribute them to the wiki.
-- Individual Pokémon pages supply their `Additional Details` notes: old
-  distribution methods, compensation releases, unusual gender handling,
-  retired evolution items, and event-specific forms or prizes.
+Each question keeps a short factual `evidence` paraphrase plus the page title,
+revision ID, and revision timestamp. Source links pin the exported revision and
+appear after the answer window closes. The full XML supports checking the
+paragraph around a fact and comparing item, map, Pokémon, and staff pages.
 
-The bank has 8 easy, 17 medium, and 41 hard questions, rated for TPPC players.
-Historical stems specify the relevant period or retired system. Duplicate
-facts, inconsistent dates, weak distractors, and the old Eevee evolution bug
-were removed during review. Current staff status, trade rates, and live rarity
-counts are excluded. The questions and choices use original wording; source
-metadata marks the articles as factual references with `referenceOnly: true`.
+- History and retired challenge/event pages supply early mechanics, old prizes,
+  and distinctive changes to contests.
+- Staff profiles supply historical aliases, collections, and harmless profile
+  jokes. Mod-Pokémon ownership, distinct-species counts, and main trainer IDs
+  come from the corresponding wiki tables and profiles.
+- Pokémon-page notes supply release stories, old breeding methods, gender and
+  form quirks, and unusual distribution details.
+- Item questions cover breeding rewards, map holders, research recipes, unlocks,
+  and uses. Chance-based rewards remain phrased as chances.
+- Promo questions use the wiki's dated log, with exact variants and an explicit
+  December 3, 2026 snapshot. They count documented weekly entries; consecutive
+  weeks of the same promo are distinguished from separate releases. Mod-prize
+  counts group a species' Shiny, Dark, Golden, and alternate forms together.
 
-Most direct article requests were blocked by Cloudflare during this review.
-The official wiki's full indexed article text supplied the facts; directly
-accessible pages were checked as well. A fresh MediaWiki XML export can support
-future reviews. The existing `wiki_titles.json` contains 1,648 page titles for
-link lookup, rather than full article text. There is no live wiki fetch or
-automatic question generation when a trivia round starts.
+### Difficulty for TPPC players
+
+The bank has 36 easy, 103 medium, and 47 hard questions. Ratings use an
+established player's familiarity rather than the age of the fact:
+
+- **Easy:** recognizable community associations, familiar items and mechanics,
+  and straightforward facts. **Every Golden Day question is easy**, including
+  historical riddles, goldenizing windows, and related outage compensation.
+  Those entries carry the `golden-day` tag, checked by the test suite.
+- **Medium:** a less familiar fact, staff prize association, item source, or
+  release story with plausible alternatives.
+- **Hard:** a precise historical distinction, unusual combination, or obscure
+  early detail with equally plausible alternatives. A date or an old profile
+  joke alone does not justify hard.
+
+Review removed overlapping questions, giveaway clues, arbitrary old counts,
+conflicting source claims, and the old Eevee evolution bug. Questions about
+staff-bio jokes describe the bio; item rewards do not imply guaranteed drops.
+Current staff sections identify eligible names for ID questions, while answers
+remain tied to the exported revision. Live trade rates and rarity totals are
+excluded. Questions and choices use original wording, and sources are marked
+as factual references with `referenceOnly: true`.
+
+The existing `wiki_titles.json` contains 1,648 titles for link lookup. There is
+no live wiki fetch or automatic question generation when a round starts.
 
 ## Provenance and licenses
 
@@ -94,7 +118,7 @@ data reviewed even if live API values later change. Data licenses apply to their
 respective source-derived content; the Open Trivia DB adaptations are kept
 separate from the other bank and bot code.
 
-## Content review
+## Pokémon content review
 
 The imported databases are source material, not automatically trusted answers.
 Version-dependent questions name the games or form when needed. Type matchups
@@ -139,14 +163,16 @@ Open Trivia DB adaptations remain in their separate file so provenance and
 share-alike licensing stay explicit. No bulk online refresh runs automatically.
 
 TPPC additions belong in [trivia_questions.json](../data/trivia_questions.json).
-Use `category: "tppc"`, a `history`, `staff`, or `pokemon-notes` topic, and the
-same question/choice/difficulty fields. Include a canonical wiki source URL
-with a relevant section anchor, `referenceOnly: true`, a `reviewedOn` date,
-and a short factual `evidence` paraphrase. Check the whole source paragraph and
-all four choices; search-result snippets alone can assign a profile fact to
-the wrong staff member. Recheck overlapping facts across the three topics.
+Use `category: "tppc"`, a `history`, `staff`, `pokemon-notes`, `items`, or
+`promos` topic, and the same question/choice/difficulty fields. Include a wiki source URL
+pinned to its `revisionId`, with a relevant section anchor, `page`,
+`revisionTimestamp`, `referenceOnly: true`, a `reviewedOn` date, and a short
+factual `evidence` paraphrase. Tag Golden Day material `golden-day` and rate
+it easy. Check the whole source paragraph and all four choices; search-result
+snippets alone can assign a profile fact to the wrong staff member. Recheck
+overlapping facts across the five topics.
 
-Each entry needs a stable unique `id`, `category: "pokemon"`, `difficulty`
+Each Pokémon entry needs a stable unique `id`, `category: "pokemon"`, `difficulty`
 (`easy`, `medium`, or `hard`), a `topic`, a question, four distinct choices,
 `answerIndex` (zero-based), and `source` metadata (`name`, `url`, plus `license`
 for adapted code/data or `referenceOnly: true` and `reviewedOn` for original

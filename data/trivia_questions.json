@@ -3,8 +3,8 @@
     "id": "tppc:history:gymivolutions-name",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
-    "question": "What name did Shrimpy originally use for Pokémon that evolved through the Evolution Gym?",
+    "difficulty": "hard",
+    "question": "What did Shrimpy originally call Pokémon that evolved through the Evolution Gym?",
     "choices": [
       "Gymivolutions",
       "Battle Evolutions",
@@ -14,17 +14,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_1.0_-_July_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_1.0_-_July_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "The early History section records Gymivolutions as Shrimpy’s name for Evolution Gym evolutions."
+    "evidence": "The early History section records Gymivolutions as Shrimpy’s name for Evolution Gym evolutions.",
+    "tags": []
   },
   {
     "id": "tppc:history:web-gym-difference",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "How did version 1.0 Web Gyms differ from ordinary gyms?",
     "choices": [
       "They used rental teams and awarded money",
@@ -35,11 +39,15 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_1.0_-_July_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_1.0_-_July_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "Web Gyms removed level limits and rewarded exclusive Pokémon."
+    "evidence": "Web Gyms removed level limits and rewarded exclusive Pokémon.",
+    "tags": []
   },
   {
     "id": "tppc:history:first-evolution-gym-species",
@@ -56,53 +64,40 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Seel",
-      "url": "https://wiki.tppc.info/Seel#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Seel&oldid=16913#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16913,
+      "revisionTimestamp": "2023-07-15T14:01:32Z",
+      "page": "Seel"
     },
-    "evidence": "Seel pioneered Evolution Gym evolution in July 2000."
+    "evidence": "Seel pioneered Evolution Gym evolution in July 2000.",
+    "tags": []
   },
   {
-    "id": "tppc:history:first-shiny-and-golden",
+    "id": "tppc:history:first-shiny-addition",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Which Pokémon were TPPC’s first Shiny and first Golden additions, respectively?",
+    "question": "What was TPPC’s first Shiny Pokémon?",
     "choices": [
-      "ShinyLugia and GoldenOddish",
-      "ShinyMewtwo and GoldenWobbuffet",
-      "ShinyCelebi and GoldenLugia",
-      "ShinyWobbuffet and GoldenLugia"
+      "ShinyMewtwo",
+      "ShinyLugia",
+      "ShinyWobbuffet",
+      "ShinyShuckle"
     ],
-    "answerIndex": 3,
+    "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_2.0_-_September_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_2.0_-_September_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "The first additions were ShinyWobbuffet and GoldenLugia."
-  },
-  {
-    "id": "tppc:history:original-box-capacity",
-    "category": "tppc",
-    "topic": "history",
-    "difficulty": "hard",
-    "question": "When boxes were introduced in 2000, how many Pokémon could one hold beyond the six in the roster?",
-    "choices": [
-      "20",
-      "30",
-      "50",
-      "100"
-    ],
-    "answerIndex": 0,
-    "source": {
-      "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_2.0_-_September_2000",
-      "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
-    },
-    "evidence": "The first boxes added twenty storage spaces."
+    "evidence": "Version 2 introduced ShinyWobbuffet as TPPC’s first Shiny addition.",
+    "tags": []
   },
   {
     "id": "tppc:history:first-daily-gift",
@@ -119,18 +114,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_2.0_-_September_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_2.0_-_September_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "Daily Gift debuted by distributing Darkglasses."
+    "evidence": "Daily Gift debuted by distributing Darkglasses.",
+    "tags": []
   },
   {
     "id": "tppc:history:pre-cubic-experience",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Before the May 2001 experience overhaul, how did TPPC’s level requirements scale?",
+    "question": "How did experience requirements increase before TPPC’s May 2001 update?",
     "choices": [
       "Experience doubled for each level",
       "Each level required the square of its number",
@@ -140,11 +139,15 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_2.0_-_September_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_2.0_-_September_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "Before the overhaul, levels increased every 500 experience."
+    "evidence": "Before the overhaul, levels increased every 500 experience.",
+    "tags": []
   },
   {
     "id": "tppc:history:early-transfer-limit-reason",
@@ -161,11 +164,15 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#Version_2.0_-_September_2000",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_2.0_-_September_2000",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "High-level transfers risked experience loss through a bug."
+    "evidence": "High-level transfers risked experience loss through a bug.",
+    "tags": []
   },
   {
     "id": "tppc:history:old-forum-platform",
@@ -182,18 +189,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#New_Forums",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#New_Forums",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "Trainer’s Corner migrated from PunBB to vBulletin."
+    "evidence": "Trainer’s Corner migrated from PunBB to vBulletin.",
+    "tags": []
   },
   {
     "id": "tppc:history:cloud-server-celebration-promo",
     "category": "tppc",
     "topic": "history",
     "difficulty": "medium",
-    "question": "Which Golden Pokémon celebrated TPPC’s move to a cloud server in May 2018?",
+    "question": "Which Golden Pokémon was released to celebrate TPPC’s move to a cloud server in May 2018?",
     "choices": [
       "GoldenKabuto",
       "GoldenOmanyte",
@@ -203,18 +214,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC History",
-      "url": "https://wiki.tppc.info/TPPC_History#May_2018_Server_Change",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#May_2018_Server_Change",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
     },
-    "evidence": "The cloud migration was marked by GoldenOmanyte."
+    "evidence": "The cloud migration was marked by GoldenOmanyte.",
+    "tags": []
   },
   {
     "id": "tppc:history:radiate-poli-evolution-gap",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Which pair was unavailable during Radiate’s era because the Shiny and Dark Poliwhirl lines had different evolution restrictions?",
+    "question": "Which pair was unavailable during the Radiate era because ShinyPoliwhirl and DarkPoliwhirl evolved differently?",
     "choices": [
       "ShinyPolitoed and DarkPoliwrath",
       "ShinyPoliwhirl and DarkPoliwhirl",
@@ -224,18 +239,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Radiate",
-      "url": "https://wiki.tppc.info/Radiate#Additional_Information",
+      "url": "https://wiki.tppc.info/index.php?title=Radiate&oldid=15037#Additional_Information",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15037,
+      "revisionTimestamp": "2020-01-31T05:29:29Z",
+      "page": "Radiate"
     },
-    "evidence": "ShinyPoliwhirl led only to Politoed; DarkPoliwhirl only to Poliwrath."
+    "evidence": "ShinyPoliwhirl led only to Politoed; DarkPoliwhirl only to Poliwrath.",
+    "tags": []
   },
   {
     "id": "tppc:history:radiate-asymmetric-species",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Which species appears among Team Rocket’s Dark Radiate results, but not among Team TPPC’s Shiny Radiate results?",
+    "question": "Which Pokémon appears in Team Rocket’s Radiate list but not Team TPPC’s?",
     "choices": [
       "Ampharos",
       "Shuckle",
@@ -245,18 +264,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Radiate",
-      "url": "https://wiki.tppc.info/Radiate#Affected_Pok.C3.A9mon",
+      "url": "https://wiki.tppc.info/index.php?title=Radiate&oldid=15037#Affected_Pok.C3.A9mon",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15037,
+      "revisionTimestamp": "2020-01-31T05:29:29Z",
+      "page": "Radiate"
     },
-    "evidence": "The Radiate table lists DarkAmpharos without a ShinyAmpharos entry."
+    "evidence": "The Radiate table lists DarkAmpharos without a ShinyAmpharos entry.",
+    "tags": []
   },
   {
     "id": "tppc:history:buneary-madness-first-place-tie",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
-    "question": "How was the first-place tie in Easter 2011’s Buneary Madness handled?",
+    "difficulty": "medium",
+    "question": "What happened when two trainers tied for first in Buneary Madness at Easter 2011?",
     "choices": [
       "Neither tied trainer received a Golden prize",
       "Both tied trainers received GoldenBuneary",
@@ -266,18 +289,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Buneary Madness",
-      "url": "https://wiki.tppc.info/Buneary_Madness#Prizes",
+      "url": "https://wiki.tppc.info/index.php?title=Buneary_Madness&oldid=15551#Prizes",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15551,
+      "revisionTimestamp": "2020-04-16T13:03:30Z",
+      "page": "Buneary Madness"
     },
-    "evidence": "The 2011 tie resulted in two GoldenBuneary winners."
+    "evidence": "The 2011 tie resulted in two GoldenBuneary winners.",
+    "tags": []
   },
   {
     "id": "tppc:history:buneary-madness-golett-set",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Which Pokémon’s Normal, Shiny, Dark and Golden variants formed the Easter 2012 Buneary Madness grand prize?",
+    "question": "Which Pokémon came in a Normal, Shiny, Dark and Golden set as the grand prize for Buneary Madness at Easter 2012?",
     "choices": [
       "Shinx",
       "Minccino",
@@ -287,18 +314,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Buneary Madness",
-      "url": "https://wiki.tppc.info/Buneary_Madness#Prizes",
+      "url": "https://wiki.tppc.info/index.php?title=Buneary_Madness&oldid=15551#Prizes",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15551,
+      "revisionTimestamp": "2020-04-16T13:03:30Z",
+      "page": "Buneary Madness"
     },
-    "evidence": "The 2012 grand prize contained all four Golett variants."
+    "evidence": "The 2012 grand prize contained all four Golett variants.",
+    "tags": []
   },
   {
     "id": "tppc:history:swarming-pidgey-prize-change",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
-    "question": "What prize change distinguished Swarming Pidgey in 2019 from the earlier swarms?",
+    "difficulty": "hard",
+    "question": "How did the Golden prizes in 2019’s Swarming Pidgey differ from earlier swarms?",
     "choices": [
       "Every participant received a GoldenPidgey",
       "All top ten received GoldenPidgey, with a second for the winner",
@@ -308,39 +339,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Swarming Pokémon",
-      "url": "https://wiki.tppc.info/Swarming_Pok%C3%A9mon#History",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#History",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
     },
-    "evidence": "Pidgey extended Golden rewards to the top ten; first place received another."
-  },
-  {
-    "id": "tppc:history:first-three-day-swarm",
-    "category": "tppc",
-    "topic": "history",
-    "difficulty": "hard",
-    "question": "Which Easter 2020 event was TPPC’s first three-day swarm?",
-    "choices": [
-      "Swarming Togepi",
-      "Swarming Bunnelby",
-      "Swarming Exeggcute",
-      "Swarming Comfey"
-    ],
-    "answerIndex": 2,
-    "source": {
-      "name": "TPPC Wiki — Swarming Pokémon",
-      "url": "https://wiki.tppc.info/Swarming_Pok%C3%A9mon#History",
-      "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
-    },
-    "evidence": "Exeggcute was the first swarm to run for three days."
+    "evidence": "Pidgey extended Golden rewards to the top ten; first place received another.",
+    "tags": []
   },
   {
     "id": "tppc:history:mystery-swarm-silhouette",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "Which Pokémon’s form did the black silhouette in Easter 2022’s “Swarming ???” resemble?",
+    "question": "Which Pokémon form did the black silhouette resemble in Easter 2022’s “Swarming ???” event?",
     "choices": [
       "Cherubi",
       "Shaymin (Sky)",
@@ -350,18 +364,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Swarming Pokémon",
-      "url": "https://wiki.tppc.info/Swarming_Pok%C3%A9mon#History",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#History",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
     },
-    "evidence": "The mystery swarm resembled Cherrim’s Sunshine form."
+    "evidence": "The mystery swarm resembled Cherrim’s Sunshine form.",
+    "tags": []
   },
   {
     "id": "tppc:history:munna-grand-prize-level",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "What made the GoldenMunna grand prize in Easter 2023’s swarm different from the other top-ten prizes?",
+    "question": "How did the winner’s GoldenMunna differ from the other top-ten prizes in Easter 2023’s swarm?",
     "choices": [
       "It was level 5 rather than level 100",
       "It was level 4 rather than level 5",
@@ -371,11 +389,15 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Swarming Pokémon",
-      "url": "https://wiki.tppc.info/Swarming_Pok%C3%A9mon#History",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#History",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
     },
-    "evidence": "First-place GoldenMunna was level 5; other top-ten prizes were level 100."
+    "evidence": "First-place GoldenMunna was level 5; other top-ten prizes were level 100.",
+    "tags": []
   },
   {
     "id": "tppc:history:april-fools-arceus-prize",
@@ -392,17 +414,21 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Swarming Pokémon",
-      "url": "https://wiki.tppc.info/Swarming_Pok%C3%A9mon#History",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#History",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
     },
-    "evidence": "The apparent Arceus event awarded GoldenBidoof."
+    "evidence": "The apparent Arceus event awarded GoldenBidoof.",
+    "tags": []
   },
   {
     "id": "tppc:history:speed-tower-original-operators",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "Who ran the Speed Tower before the Research Lab took it over in 2017?",
     "choices": [
       "The Seven Sages",
@@ -413,11 +439,15 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Speed Tower",
-      "url": "https://wiki.tppc.info/Speed_Tower#What_is_the_Speed_Tower.3F",
+      "url": "https://wiki.tppc.info/index.php?title=Speed_Tower&oldid=19042#What_is_the_Speed_Tower.3F",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19042,
+      "revisionTimestamp": "2026-08-27T20:33:06Z",
+      "page": "Speed Tower"
     },
-    "evidence": "Biker gangs operated the original Speed Tower."
+    "evidence": "Biker gangs operated the original Speed Tower.",
+    "tags": []
   },
   {
     "id": "tppc:history:speed-tower-old-tied-first-prize",
@@ -434,11 +464,15 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Speed Tower",
-      "url": "https://wiki.tppc.info/Speed_Tower#Past_Prizes",
+      "url": "https://wiki.tppc.info/index.php?title=Speed_Tower&oldid=19042#Past_Prizes",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19042,
+      "revisionTimestamp": "2026-08-27T20:33:06Z",
+      "page": "Speed Tower"
     },
-    "evidence": "The old tied-first reward was the Shiny/Dark Drilbur pair."
+    "evidence": "The old tied-first reward was the Shiny/Dark Drilbur pair.",
+    "tags": []
   },
   {
     "id": "tppc:history:training-challenge-original-prize",
@@ -455,11 +489,15 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Training Challenge",
-      "url": "https://wiki.tppc.info/Training_Challenge#Past_Prizes",
+      "url": "https://wiki.tppc.info/index.php?title=Training_Challenge&oldid=17202#Past_Prizes",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17202,
+      "revisionTimestamp": "2024-01-09T05:51:10Z",
+      "page": "Training Challenge"
     },
-    "evidence": "DarkCroagunk preceded the Unova starter prize rotation."
+    "evidence": "DarkCroagunk preceded the Unova starter prize rotation.",
+    "tags": []
   },
   {
     "id": "tppc:history:training-challenge-monkey-era",
@@ -476,17 +514,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Training Challenge",
-      "url": "https://wiki.tppc.info/Training_Challenge#Past_Prizes",
+      "url": "https://wiki.tppc.info/index.php?title=Training_Challenge&oldid=17202#Past_Prizes",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17202,
+      "revisionTimestamp": "2024-01-09T05:51:10Z",
+      "page": "Training Challenge"
     },
-    "evidence": "The 2014 replacement trio was Pansage, Pansear and Panpour."
+    "evidence": "The 2014 replacement trio was Pansage, Pansear and Panpour.",
+    "tags": []
   },
   {
     "id": "tppc:history:half-million-account-promo",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "easy",
+    "difficulty": "medium",
     "question": "Which Mythical Pokémon was released as a special promo when TPPC reached 500,000 accounts?",
     "choices": [
       "Mew",
@@ -497,18 +539,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Mythical Pokémon",
-      "url": "https://wiki.tppc.info/Mythical_Pok%C3%A9mon#Third_Generation",
+      "url": "https://wiki.tppc.info/index.php?title=Mythical_Pok%C3%A9mon&oldid=18568#Third_Generation",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18568,
+      "revisionTimestamp": "2025-09-09T08:57:28Z",
+      "page": "Mythical Pokémon"
     },
-    "evidence": "Jirachi marked the half-million-account milestone."
+    "evidence": "Jirachi marked the half-million-account milestone.",
+    "tags": []
   },
   {
     "id": "tppc:history:research-lab-retired-exchange",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "What could a trainer receive by turning a Generation 3 Pokémon in to the old Research Lab?",
+    "question": "What could you get by turning in a Generation 3 Pokémon at the old Research Lab?",
     "choices": [
       "A random Shiny Pokémon",
       "A random Golden Pokémon",
@@ -518,18 +564,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Research Lab",
-      "url": "https://wiki.tppc.info/Research_Lab#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Research_Lab&oldid=17904#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17904,
+      "revisionTimestamp": "2025-07-15T09:41:17Z",
+      "page": "Research Lab"
     },
-    "evidence": "The retired exchange converted Generation 3 Pokémon into random Shiny Pokémon."
+    "evidence": "The retired exchange converted Generation 3 Pokémon into random Shiny Pokémon.",
+    "tags": []
   },
   {
     "id": "tppc:history:rocket-retired-faction-tradeoff",
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "What was Team Rocket’s built-in faction tradeoff in older TPPC versions?",
+    "question": "In older TPPC versions, what advantage and drawback did Team Rocket trainers have?",
     "choices": [
       "5% more experience but 5% less money",
       "5% more money but 5% less experience",
@@ -539,18 +589,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Team Stats",
-      "url": "https://wiki.tppc.info/Team_Stats#Trivia",
+      "url": "https://wiki.tppc.info/index.php?title=Team_Stats&oldid=18292#Trivia",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18292,
+      "revisionTimestamp": "2025-07-16T09:56:34Z",
+      "page": "Team Stats"
     },
-    "evidence": "Old Team Rocket gained extra money at the cost of experience."
+    "evidence": "Old Team Rocket gained extra money at the cost of experience.",
+    "tags": []
   },
   {
     "id": "tppc:staff:first-super-moderator",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "hard",
-    "question": "Who does the TPPC staff page credit as the game's first Super Moderator?",
+    "question": "Who was TPPC's first Super Moderator?",
     "choices": [
       "Badcrow",
       "Gman",
@@ -560,11 +614,15 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Super_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Badcrow received the first Super Moderator promotion."
+    "evidence": "Badcrow received the first Super Moderator promotion.",
+    "tags": []
   },
   {
     "id": "tppc:staff:ash28133-alias",
@@ -581,18 +639,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Ash28133 was another name for Tommy."
+    "evidence": "Ash28133 was another name for Tommy.",
+    "tags": []
   },
   {
     "id": "tppc:staff:three-year-assistant",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "hard",
-    "question": "Whose staff profile describes roughly three years as an assistant before a brief spell as moderator?",
+    "question": "Who spent about three years as an assistant before a brief stint as moderator?",
     "choices": [
       "Plastic",
       "Cool_Jessie",
@@ -602,18 +664,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Yoshe spent three years as assistant, then left one week after promotion."
+    "evidence": "Yoshe spent three years as assistant, then left one week after promotion.",
+    "tags": []
   },
   {
     "id": "tppc:staff:egg-polisher",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "medium",
-    "question": "According to the wiki's staff profiles, who carried the title TPPC's Official Egg Polisher?",
+    "question": "Who was known as TPPC's Official Egg Polisher?",
     "choices": [
       "Casterina",
       "Cool_Jessie",
@@ -623,18 +689,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "The egg-polishing title belongs to Shellie."
+    "evidence": "The egg-polishing title belongs to Shellie.",
+    "tags": []
   },
   {
     "id": "tppc:staff:never-met-kife",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "hard",
-    "question": "Which moderator does the staff page identify as the one Kife never met?",
+    "question": "Which early moderator did Kife never meet?",
     "choices": [
       "Neopian Trainer",
       "Badcrow",
@@ -644,17 +714,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Kife never met Neopian Trainer."
+    "evidence": "Kife never met Neopian Trainer.",
+    "tags": []
   },
   {
     "id": "tppc:staff:empire-of-the-ptc",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which staff member founded the forum clan Empire of the PTC?",
     "choices": [
       "ToxiCity",
@@ -665,18 +739,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Gin.A created Empire of the PTC."
+    "evidence": "Gin.A created Empire of the PTC.",
+    "tags": []
   },
   {
     "id": "tppc:staff:piggachew-protege",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "medium",
-    "question": "According to the wiki's staff profile, who is portrayed as Piggachew's protégé?",
+    "question": "Whose bio calls them Piggachew's protégé?",
     "choices": [
       "Numbers",
       "Tim",
@@ -686,18 +764,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Zepp's profile connects him with Piggachew as a protégé."
+    "evidence": "Zepp's profile connects him with Piggachew as a protégé.",
+    "tags": []
   },
   {
     "id": "tppc:staff:tyroniter-name-origin",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "easy",
-    "question": "The staff page explains Tyroniter's name as an attempted spelling of which Pokémon?",
+    "question": "Tyroniter's username started as a misspelling of which Pokémon?",
     "choices": [
       "Tyrantrum",
       "Tirtouga",
@@ -707,18 +789,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Tyroniter was named after Tyranitar with a spelling mistake."
+    "evidence": "Tyroniter was named after Tyranitar with a spelling mistake.",
+    "tags": []
   },
   {
     "id": "tppc:staff:goldengloom-trade-confusion",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
-    "question": "According to the wiki's staff profile, whose trade requests became confusing after GoldenGloom appeared?",
+    "difficulty": "medium",
+    "question": "Whose bio jokes about confusing trade requests after GoldenGloom's release?",
     "choices": [
       "GundamGal",
       "Liz",
@@ -728,17 +814,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Super_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "GundamGal's profile jokes about GoldenGloom-related trade confusion."
+    "evidence": "GundamGal's profile jokes about GoldenGloom-related trade confusion.",
+    "tags": []
   },
   {
     "id": "tppc:staff:holiday-contest-collections",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Whose profile mentions selling GoldenYanma and GoldenSnover collections for a Christmas/New Year contest?",
     "choices": [
       "NeRo",
@@ -749,18 +839,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "ToxiCity sold much of these collections for the holiday contest."
+    "evidence": "ToxiCity sold much of these collections for the holiday contest.",
+    "tags": []
   },
   {
     "id": "tppc:staff:tim-pokemon-preferences",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
-    "question": "Which Pokémon pair does Tim's staff profile say he is particularly fond of?",
+    "difficulty": "easy",
+    "question": "Which two Pokémon is Tim especially fond of?",
     "choices": [
       "Goomy and Sliggoo",
       "Dratini and Dragonair",
@@ -770,18 +864,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Tim's profile highlights Dunsparce and Roggenrola."
+    "evidence": "Tim's profile highlights Dunsparce and Roggenrola.",
+    "tags": []
   },
   {
     "id": "tppc:staff:goldendratini-collection",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
-    "question": "Which staff member's profile highlights a GoldenDratini collection?",
+    "difficulty": "easy",
+    "question": "Whose bio mentions a GoldenDratini collection?",
     "choices": [
       "Crepsley",
       "Gk",
@@ -791,18 +889,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "NeRo's profile mentions collecting GoldenDratini."
+    "evidence": "NeRo's profile mentions collecting GoldenDratini.",
+    "tags": []
   },
   {
     "id": "tppc:staff:fifth-generation-moderator",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "hard",
-    "question": "Which staff profile describes its subject as the only fifth-generation staff member promoted to moderator?",
+    "question": "Whose bio calls them the only fifth-generation staff member promoted to moderator?",
     "choices": [
       "Numbers",
       "Elris",
@@ -812,18 +914,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Numbers alone is identified with fifth-generation moderation."
+    "evidence": "Numbers alone is identified with fifth-generation moderation.",
+    "tags": []
   },
   {
     "id": "tppc:staff:space-dairy-anecdote",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
-    "question": "According to the wiki's staff profile, who combines dairy farming with outer space?",
+    "difficulty": "medium",
+    "question": "Whose bio mentions milking cows in space?",
     "choices": [
       "Deimos",
       "Crepsley",
@@ -833,18 +939,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Crepsley's profile gives him a fictional space-dairy pastime."
+    "evidence": "Crepsley's profile gives him a fictional space-dairy pastime.",
+    "tags": []
   },
   {
     "id": "tppc:staff:cataclysmic-hand-power",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
-    "question": "According to the wiki's staff profile, what food can Cataclysmic project from his hands?",
+    "difficulty": "medium",
+    "question": "What food does Cataclysmic's bio say he can fire from his hands?",
     "choices": [
       "Burritos",
       "Waffles",
@@ -854,18 +964,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Cataclysmic's fictional hand power involves tacos."
+    "evidence": "Cataclysmic's fictional hand power involves tacos.",
+    "tags": []
   },
   {
     "id": "tppc:staff:liz-comic-hero",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
-    "question": "Which comic-book hero does Liz's staff profile especially associate with her?",
+    "difficulty": "easy",
+    "question": "Which superhero is Liz a big fan of?",
     "choices": [
       "Superman",
       "Spider-Man",
@@ -875,18 +989,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Super_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Liz's profile emphasizes Batman fandom."
+    "evidence": "Liz's profile emphasizes Batman fandom.",
+    "tags": []
   },
   {
     "id": "tppc:staff:pomegranate-wordplay",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
-    "question": "According to the wiki's staff profile, who treats pomegranate as an elaborate word for apple?",
+    "difficulty": "medium",
+    "question": "Whose bio jokes that “pomegranate” is just a longer word for “apple”?",
     "choices": [
       "Gk",
       "Deimos",
@@ -896,18 +1014,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Super_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Gk's profile contains the pomegranate-and-apple joke."
+    "evidence": "Gk's profile contains the pomegranate-and-apple joke.",
+    "tags": []
   },
   {
     "id": "tppc:staff:webster-contest-comparison",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
-    "question": "According to the wiki's staff profile, whose contest wins are compared with Webster's?",
+    "difficulty": "easy",
+    "question": "Whose bio compares their contest wins to Webster's?",
     "choices": [
       "Space Cowboy",
       "Jigglypuff",
@@ -917,18 +1039,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Jigglypuff's profile uses Webster as the contest comparison."
+    "evidence": "Jigglypuff's profile uses Webster as the contest comparison.",
+    "tags": []
   },
   {
     "id": "tppc:staff:yuru-type-preference",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
-    "question": "Which Pokémon type does Yuru's staff profile say she particularly likes?",
+    "difficulty": "easy",
+    "question": "Which Pokémon type is Yuru especially fond of?",
     "choices": [
       "Ice",
       "Dragon",
@@ -938,18 +1064,22 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Yuru's profile identifies a Water-type preference."
+    "evidence": "Yuru's profile identifies a Water-type preference.",
+    "tags": []
   },
   {
     "id": "tppc:staff:farewell-tyranitar",
     "category": "tppc",
     "topic": "staff",
     "difficulty": "hard",
-    "question": "Whose staff profile recalls giving away a long-held top-50 Tyranitar upon quitting?",
+    "question": "Who gave away a long-held top-50 Tyranitar when they quit TPPC?",
     "choices": [
       "Yoshe",
       "Tommy",
@@ -959,11 +1089,15 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — TPPC Staff",
-      "url": "https://wiki.tppc.info/TPPC_Staff#Former_Moderators",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
     },
-    "evidence": "Frank gave away his high-ranked Tyranitar when he left."
+    "evidence": "Frank gave away his high-ranked Tyranitar when he left.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:snorlax-unown-collection",
@@ -980,11 +1114,15 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Snorlax",
-      "url": "https://wiki.tppc.info/Snorlax#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Snorlax&oldid=16988#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16988,
+      "revisionTimestamp": "2023-07-16T07:38:49Z",
+      "page": "Snorlax"
     },
-    "evidence": "Older versions awarded ShinySnorlax for catching the complete 26-letter Unown set."
+    "evidence": "Older versions awarded ShinySnorlax for catching the complete 26-letter Unown set.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:lugia-first-golden-promo",
@@ -1001,18 +1139,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Lugia",
-      "url": "https://wiki.tppc.info/Lugia#Types",
+      "url": "https://wiki.tppc.info/index.php?title=Lugia&oldid=16940#Types",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16940,
+      "revisionTimestamp": "2023-07-16T06:44:56Z",
+      "page": "Lugia"
     },
-    "evidence": "The Lugia page identifies GoldenLugia as the first Golden promo; its notes record the October 2000 promotion."
+    "evidence": "The Lugia page identifies GoldenLugia as the first Golden promo; its notes record the October 2000 promotion.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:mew-former-silph-prize",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "easy",
-    "question": "Which Pokémon could once be received as a rare prize for defeating Silph Co. in TPPC?",
+    "question": "Which Pokémon could you once win as a rare reward for beating Silph Co.?",
     "choices": [
       "Jirachi",
       "Celebi",
@@ -1022,17 +1164,21 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Mew",
-      "url": "https://wiki.tppc.info/Mew#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Mew&oldid=17204#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17204,
+      "revisionTimestamp": "2024-01-09T20:34:45Z",
+      "page": "Mew"
     },
-    "evidence": "The notes describe a former Mew reward from Silph Co., with a historical one-in-600 chance."
+    "evidence": "The notes describe a former Mew reward from Silph Co., with a historical one-in-600 chance.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:mew-art-contest",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "What Pokémon was awarded to the winner of TPPC's 2010 Art Contest?",
     "choices": [
       "Mew",
@@ -1043,18 +1189,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Mew",
-      "url": "https://wiki.tppc.info/Mew#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Mew&oldid=17204#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17204,
+      "revisionTimestamp": "2024-01-09T20:34:45Z",
+      "page": "Mew"
     },
-    "evidence": "Mew was a prize for the winner of the 2010 TPPC Art Contest."
+    "evidence": "Mew was a prize for the winner of the 2010 TPPC Art Contest.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:ho-oh-old-tower-reward",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "hard",
-    "question": "In older TPPC versions, what level and trade restriction applied to the Ho-Oh tower prize?",
+    "question": "In older TPPC versions, what level was the Ho-Oh tower prize, and could it be traded?",
     "choices": [
       "Level 5 and untradable",
       "Level 5 and tradable",
@@ -1064,18 +1214,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Ho-Oh",
-      "url": "https://wiki.tppc.info/Ho-Oh#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Ho-Oh&oldid=16939#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16939,
+      "revisionTimestamp": "2023-07-16T06:43:54Z",
+      "page": "Ho-Oh"
     },
-    "evidence": "Older versions awarded Ho-Oh at level 5 with trading disabled."
+    "evidence": "Older versions awarded Ho-Oh at level 5 with trading disabled.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:deoxys-revert-forme",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "In TPPC, which held item is used at the Evolution Gym to return Attack, Defense, or Speed Deoxys to its original forme?",
+    "question": "Which held item returns Attack, Defense or Speed Deoxys to its original forme at the Evolution Gym?",
     "choices": [
       "Rare Metal",
       "DNA Strand",
@@ -1085,18 +1239,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Deoxys",
-      "url": "https://wiki.tppc.info/Deoxys#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Deoxys&oldid=17228#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17228,
+      "revisionTimestamp": "2024-01-21T20:17:45Z",
+      "page": "Deoxys"
     },
-    "evidence": "A non-original Deoxys returns to its original forme after winning at the Evolution Gym while holding DNA Strand; that item is consumed."
+    "evidence": "A non-original Deoxys returns to its original forme after winning at the Evolution Gym while holding DNA Strand; that item is consumed.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:rayquaza-golden-day-extension",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
-    "question": "Trouble obtaining which item led to an extension of Rayquaza’s Golden Day?",
+    "difficulty": "easy",
+    "question": "Rayquaza’s Golden Day was extended because trainers had trouble getting which item?",
     "choices": [
       "Azure Flute",
       "Dragon Scale",
@@ -1106,18 +1264,24 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Rayquaza",
-      "url": "https://wiki.tppc.info/Rayquaza#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Rayquaza&oldid=18067#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18067,
+      "revisionTimestamp": "2025-07-15T12:14:19Z",
+      "page": "Rayquaza"
     },
-    "evidence": "The Rayquaza page attributes the extra Golden Day date to a problem obtaining Mystic Water."
+    "evidence": "The Rayquaza page attributes the extra Golden Day date to a problem obtaining Mystic Water.",
+    "tags": [
+      "golden-day"
+    ]
   },
   {
     "id": "tppc:pokemon-notes:kirlia-unknown-gender-evolution",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "easy",
-    "question": "What does a Kirlia marked with (?) evolve into in TPPC?",
+    "question": "What does Kirlia (?) evolve into in TPPC?",
     "choices": [
       "Gallade (?)",
       "Gardevoir male",
@@ -1127,18 +1291,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Kirlia",
-      "url": "https://wiki.tppc.info/Kirlia#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Kirlia&oldid=16680#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16680,
+      "revisionTimestamp": "2023-07-10T20:29:19Z",
+      "page": "Kirlia"
     },
-    "evidence": "A Kirlia with the question-mark gender evolves into Gardevoir with the same gender marker; it displays the male sprite."
+    "evidence": "A Kirlia with the question-mark gender evolves into Gardevoir with the same gender marker; it displays the male sprite.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:latios-latias-genderless",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "easy",
-    "question": "Which pair is genderless on TPPC despite having fixed male and female counterparts in the main games?",
+    "question": "Which pair is genderless in TPPC, despite being male-only and female-only in the main games?",
     "choices": [
       "Latias and Latios",
       "Volbeat and Illumise",
@@ -1148,39 +1316,22 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Latios",
-      "url": "https://wiki.tppc.info/Latios#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Latios&oldid=18048#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18048,
+      "revisionTimestamp": "2025-07-15T12:11:41Z",
+      "page": "Latios"
     },
-    "evidence": "TPPC treats both Latias and Latios as genderless rather than preserving their main-series sexes."
-  },
-  {
-    "id": "tppc:pokemon-notes:espeon-old-evolution-item",
-    "category": "tppc",
-    "topic": "pokemon-notes",
-    "difficulty": "hard",
-    "question": "Which held item was used to evolve Eevee into Espeon at TPPC's Evolution Gym in older versions?",
-    "choices": [
-      "Quick Claw",
-      "Leftovers",
-      "Twisted Spoon",
-      "Darkglasses"
-    ],
-    "answerIndex": 2,
-    "source": {
-      "name": "TPPC Wiki — Espeon",
-      "url": "https://wiki.tppc.info/Espeon#Additional_Details",
-      "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
-    },
-    "evidence": "Older TPPC versions used Twisted Spoon for Eevee's Evolution Gym evolution into Espeon."
+    "evidence": "TPPC treats both Latias and Latios as genderless rather than preserving their main-series sexes.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:unown-donation-exception",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "Which Pokémon's wiki notes say it cannot be donated for Swap Tokens, although some forms may be requested by the Radio Tower?",
+    "question": "Which Pokémon cannot be donated for Swap Tokens, even though the Radio Tower may ask for some of its forms?",
     "choices": [
       "Castform",
       "Ditto",
@@ -1190,18 +1341,22 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Unown",
-      "url": "https://wiki.tppc.info/Unown#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Unown&oldid=17614#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17614,
+      "revisionTimestamp": "2025-02-13T07:00:53Z",
+      "page": "Unown"
     },
-    "evidence": "Unown is excluded from donations that grant Swap Tokens, while some forms can have a Radio Tower use."
+    "evidence": "Unown is excluded from donations that grant Swap Tokens, while some forms can have a Radio Tower use.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:kangaskhan-legacy-genderless",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
-    "question": "Which normally female-only species has legacy genderless specimens because the old TPPC RPG did not show its gender symbol?",
+    "difficulty": "medium",
+    "question": "Which normally female-only species has genderless Pokémon left over from when TPPC did not show its gender symbol?",
     "choices": [
       "Kangaskhan",
       "Chansey",
@@ -1211,17 +1366,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Kangaskhan",
-      "url": "https://wiki.tppc.info/Kangaskhan#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Kangaskhan&oldid=18842#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18842,
+      "revisionTimestamp": "2026-01-11T22:13:55Z",
+      "page": "Kangaskhan"
     },
-    "evidence": "Some old Kangaskhan are genderless because Kangaskhan lacked a displayed gender symbol on the old RPG."
+    "evidence": "Some old Kangaskhan are genderless because Kangaskhan lacked a displayed gender symbol on the old RPG.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:combee-outage-compensation",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "Why were ShinyCombee and DarkCombee released through TPPC's buy page in January 2008?",
     "choices": [
       "To reward the first completed Pokédex",
@@ -1232,38 +1391,23 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Combee",
-      "url": "https://wiki.tppc.info/Combee#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Combee&oldid=15028#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15028,
+      "revisionTimestamp": "2020-01-31T03:37:54Z",
+      "page": "Combee"
     },
-    "evidence": "The buy-page release of ShinyCombee and DarkCombee compensated for TPPC servers failing during Golden Day."
-  },
-  {
-    "id": "tppc:pokemon-notes:combee-release-gender-batches",
-    "category": "tppc",
-    "topic": "pokemon-notes",
-    "difficulty": "hard",
-    "question": "During the ShinyCombee and DarkCombee compensation release, how many of each ten-Pokémon batch were female?",
-    "choices": [
-      "One",
-      "Four",
-      "Five",
-      "Two"
-    ],
-    "answerIndex": 3,
-    "source": {
-      "name": "TPPC Wiki — Combee",
-      "url": "https://wiki.tppc.info/Combee#Additional_Details",
-      "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
-    },
-    "evidence": "Each batch of ten released Combee consisted of eight males and two females."
+    "evidence": "The buy-page release of ShinyCombee and DarkCombee compensated for TPPC servers failing during Golden Day.",
+    "tags": [
+      "golden-day"
+    ]
   },
   {
     "id": "tppc:pokemon-notes:arceus-power-plant-forms",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Which two Arceus forms were released as promos for completing TPPC's Power Plant Community Challenge?",
     "choices": [
       "Electric and Fighting",
@@ -1274,17 +1418,21 @@
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Arceus",
-      "url": "https://wiki.tppc.info/Arceus#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Arceus&oldid=19046#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19046,
+      "revisionTimestamp": "2026-09-13T13:50:26Z",
+      "page": "Arceus"
     },
-    "evidence": "The Power Plant Community Challenge completion promos were the Electric and Fighting forms of Arceus."
+    "evidence": "The Power Plant Community Challenge completion promos were the Electric and Fighting forms of Arceus.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:arceus-ss-anne-form",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Which Arceus form was released as a promo for completing TPPC's SS Anne Community Challenge?",
     "choices": [
       "Flying",
@@ -1295,18 +1443,22 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Arceus",
-      "url": "https://wiki.tppc.info/Arceus#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Arceus&oldid=19046#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19046,
+      "revisionTimestamp": "2026-09-13T13:50:26Z",
+      "page": "Arceus"
     },
-    "evidence": "The SS Anne Community Challenge completion was associated with an Arceus Ground-form promo."
+    "evidence": "The SS Anne Community Challenge completion was associated with an Arceus Ground-form promo.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:tyrunt-wild-battle-restriction",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "easy",
-    "question": "What move restriction applies when battling a wild Tyrunt in TPPC?",
+    "question": "Which moves can you use against a wild Tyrunt in TPPC?",
     "choices": [
       "Only moves super effective against Tyrunt can be used",
       "Only Normal-type moves can be used",
@@ -1316,39 +1468,47 @@
     "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Tyrunt",
-      "url": "https://wiki.tppc.info/Tyrunt#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Tyrunt&oldid=17476#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17476,
+      "revisionTimestamp": "2024-10-18T18:44:10Z",
+      "page": "Tyrunt"
     },
-    "evidence": "The wild Tyrunt encounter restricts usable moves to types shared by the player's attacking Pokémon."
+    "evidence": "The wild Tyrunt encounter restricts usable moves to types shared by the player's attacking Pokémon.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:frillish-2014-ghost-items",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "hard",
-    "question": "During TPPC's 2014 Halloween Event, which held-item pair could reveal the Ghost encounter leading to DarkFrillish?",
+    "question": "During Halloween 2014, which two held items could each reveal the Ghost encounter for DarkFrillish?",
     "choices": [
       "Darkglasses or Spell Tag",
-      "Silph Scope or Secret Key",
-      "Twilight Orb or Twilight Rod",
-      "Gracidea or Haunted Mask"
+      "Haunted Mask or Spell Tag",
+      "Darkglasses or Silph Scope",
+      "Haunted Mask or Silph Scope"
     ],
     "answerIndex": 0,
     "source": {
       "name": "TPPC Wiki — Frillish",
-      "url": "https://wiki.tppc.info/Frillish#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Frillish&oldid=15488#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15488,
+      "revisionTimestamp": "2020-03-25T07:02:06Z",
+      "page": "Frillish"
     },
-    "evidence": "To locate the 2014 Ghost encounter, the starter needed Darkglasses or Spell Tag before searching the RPG."
+    "evidence": "To locate the 2014 Ghost encounter, the starter needed Darkglasses or Spell Tag before searching the RPG.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:frillish-2012-map",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
-    "question": "Where could Frillish be found at certain times during the week before Halloween 2012 in TPPC?",
+    "difficulty": "medium",
+    "question": "Where could you find Frillish at certain times during the week before Halloween 2012?",
     "choices": [
       "Empty Cliffs",
       "Dark Cave",
@@ -1358,11 +1518,15 @@
     "answerIndex": 1,
     "source": {
       "name": "TPPC Wiki — Frillish",
-      "url": "https://wiki.tppc.info/Frillish#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Frillish&oldid=15488#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15488,
+      "revisionTimestamp": "2020-03-25T07:02:06Z",
+      "page": "Frillish"
     },
-    "evidence": "For the week before Halloween 2012, Frillish appeared on Dark Cave at particular times of day."
+    "evidence": "For the week before Halloween 2012, Frillish appeared on Dark Cave at particular times of day.",
+    "tags": []
   },
   {
     "id": "tppc:pokemon-notes:sneasler-first-generation-eight",
@@ -1379,10 +1543,3114 @@
     "answerIndex": 2,
     "source": {
       "name": "TPPC Wiki — Sneasler",
-      "url": "https://wiki.tppc.info/Sneasler#Additional_Details",
+      "url": "https://wiki.tppc.info/index.php?title=Sneasler&oldid=17422#Additional_Details",
       "referenceOnly": true,
-      "reviewedOn": "2026-12-03"
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17422,
+      "revisionTimestamp": "2024-08-09T03:44:29Z",
+      "page": "Sneasler"
     },
-    "evidence": "The Sneasler page records it as TPPC's first added Generation VIII Pokémon."
+    "evidence": "The Sneasler page records it as TPPC's first added Generation VIII Pokémon.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:original-news-site",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Before the RPG, what kind of site was TPPC?",
+    "choices": [
+      "A Pokémon news site",
+      "A Pokémon trading card simulator",
+      "A Pokémon sprite archive",
+      "A Pokémon competitive battle league"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC History",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#TPPC",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
+    },
+    "evidence": "TPPC began as a Pokémon news site covering games, movies and the TCG.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:oddish-adventure-original-name",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "What was the TPPC RPG called early in its development?",
+    "choices": [
+      "Pikachu’s Journey",
+      "Oddish’s Adventure",
+      "Eevee’s World",
+      "Lugia’s Quest"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC History",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#TPPC",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
+    },
+    "evidence": "The RPG began as Oddish’s Adventure, a Pokémon adoptable pet game with RPG elements.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:early-transfers-one-way",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "How were TPPC’s original Pokémon transfers different from today’s trades?",
+    "choices": [
+      "Both trainers had to be online at the same time",
+      "They were restricted to Pokémon of the same species",
+      "Only Pokémon in the active roster could be transferred",
+      "They sent Pokémon one way without a linked return exchange"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — TPPC History",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_2.0_-_September_2000",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
+    },
+    "evidence": "Original transfers were one-way transactions that required more trust.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:radiate-faction-outcome",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "In the old Radiate system, what decided whether a Pokémon became Shiny or Dark?",
+    "choices": [
+      "The trainer’s Team TPPC or Team Rocket faction",
+      "Whether it was day or night",
+      "The type of evolution item held by another roster Pokémon",
+      "The Pokémon’s original gender"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Radiate",
+      "url": "https://wiki.tppc.info/index.php?title=Radiate&oldid=15037#What_was_Radiate%3F",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15037,
+      "revisionTimestamp": "2020-01-31T05:29:29Z",
+      "page": "Radiate"
+    },
+    "evidence": "Radiate produced Shiny or Dark counterparts according to the trainer’s faction.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:galactic-absent-old-team-stats",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which faction was absent from the original version 7 Team Stats rewards because it was added in version 8?",
+    "choices": [
+      "Team Aqua",
+      "Team Magma",
+      "Team Galactic",
+      "Team Rocket"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Old Team Stats",
+      "url": "https://wiki.tppc.info/index.php?title=Old_Team_Stats&oldid=17019#Intro",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17019,
+      "revisionTimestamp": "2023-07-16T08:43:25Z",
+      "page": "Old Team Stats"
+    },
+    "evidence": "Team Galactic was added in version 8 and was absent from the original Team Stats rewards.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:old-major-tppc-rocket-prizes",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "hard",
+    "question": "What were the original Major rewards for Team TPPC and Team Rocket, in that order?",
+    "choices": [
+      "ShinyMewtwo and DarkMewtwo",
+      "ShinyLugia and DarkLugia",
+      "ShinyDeoxys and DarkDeoxys",
+      "ShinyZapdos and DarkFeebas"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Old Team Stats",
+      "url": "https://wiki.tppc.info/index.php?title=Old_Team_Stats&oldid=17019#Rewards",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17019,
+      "revisionTimestamp": "2023-07-16T08:43:25Z",
+      "page": "Old Team Stats"
+    },
+    "evidence": "At Major, Team TPPC offered ShinyZapdos while Team Rocket offered DarkFeebas.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:old-specialist-shiny-snorlax",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "hard",
+    "question": "In the original Team Stats rewards, which factions offered ShinySnorlax at Specialist while the others offered normal Snorlax?",
+    "choices": [
+      "Team Aqua and Team Magma",
+      "Team TPPC and Team Rocket",
+      "Team TPPC and Team Aqua",
+      "Team Rocket and Team Magma"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Old Team Stats",
+      "url": "https://wiki.tppc.info/index.php?title=Old_Team_Stats&oldid=17019#Rewards",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17019,
+      "revisionTimestamp": "2023-07-16T08:43:25Z",
+      "page": "Old Team Stats"
+    },
+    "evidence": "Only Aqua and Magma had ShinySnorlax as their original Specialist reward.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:mewtwo-lair-v8-removal",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Pokémon could no longer be caught on a map after its lair was removed in version 8?",
+    "choices": [
+      "Lugia",
+      "Mewtwo",
+      "Celebi",
+      "Deoxys"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC History",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#Version_8.0_-_September_2010",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
+    },
+    "evidence": "Version 8 removed Mewtwo’s Lair and made Mewtwo unobtainable at that time.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:generation-six-visual-change",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "How did TPPC’s Pokémon graphics change when Generation VI was added?",
+    "choices": [
+      "Animated GIFs based on Pokémon X/Y’s 3D models",
+      "Hand-drawn static artwork",
+      "Black-and-white Game Boy sprites",
+      "Text-only Pokémon portraits"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC History",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_History&oldid=19019#May_2015_Updates",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19019,
+      "revisionTimestamp": "2026-07-27T15:47:46Z",
+      "page": "TPPC History"
+    },
+    "evidence": "The Generation VI update replaced earlier 2D sprites with animated models from Pokémon X and Y.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:buneary-madness-successor",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which swarm event replaced the retired Buneary Madness Easter challenge?",
+    "choices": [
+      "Swarming Togepi",
+      "Swarming Exeggcute",
+      "Swarming Bunnelby",
+      "Swarming Comfey"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Buneary Madness",
+      "url": "https://wiki.tppc.info/index.php?title=Buneary_Madness&oldid=15551#What_is_Buneary_Madness%3F",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15551,
+      "revisionTimestamp": "2020-04-16T13:03:30Z",
+      "page": "Buneary Madness"
+    },
+    "evidence": "Swarming Bunnelby replaced Buneary Madness in 2017.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:buneary-madness-capture-method",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "How did you catch Buneary in the old Buneary Madness event?",
+    "choices": [
+      "By catching Buneary on the Safari Zone map",
+      "By defeating Buneary in one-on-one event battles",
+      "By hatching Buneary eggs in the Breeding Center",
+      "By clicking escaped Buneary appearing on RPG pages and completing a captcha"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Buneary Madness",
+      "url": "https://wiki.tppc.info/index.php?title=Buneary_Madness&oldid=15551#Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15551,
+      "revisionTimestamp": "2020-04-16T13:03:30Z",
+      "page": "Buneary Madness"
+    },
+    "evidence": "Buneary appeared on RPG pages; clicking one and completing its captcha logged the capture.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:buneary-2011-participation-prize",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Pokémon did every participant receive in the original Easter 2011 Buneary Madness?",
+    "choices": [
+      "DarkBuneary",
+      "ShinyBuneary",
+      "NormalBuneary",
+      "GoldenBuneary"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Buneary Madness",
+      "url": "https://wiki.tppc.info/index.php?title=Buneary_Madness&oldid=15551#Prizes",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15551,
+      "revisionTimestamp": "2020-04-16T13:03:30Z",
+      "page": "Buneary Madness"
+    },
+    "evidence": "Every participant received DarkBuneary in 2011, independently of the tied GoldenBuneary grand prize.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:ducklett-swarm-participation-variant",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Ducklett variant was given to everyone who caught enough Ducklett in the Thanksgiving 2020 swarm?",
+    "choices": [
+      "NormalDucklett",
+      "ShinyDucklett",
+      "GoldenDucklett",
+      "DarkDucklett"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Swarming Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#History",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
+    },
+    "evidence": "Participants who caught at least 20 Ducklett received DarkDucklett; GoldenDucklett rewarded the top ten.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:sinistea-swarm-participation-variant",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Sinistea variant was awarded for reaching the catch target in the 2025 swarms, regardless of rank?",
+    "choices": [
+      "NormalSinistea",
+      "ShinySinistea",
+      "DarkSinistea",
+      "GoldenSinistea"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Swarming Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Swarming_Pok%C3%A9mon&oldid=18583#Additional_Prizes",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18583,
+      "revisionTimestamp": "2025-10-28T21:14:55Z",
+      "page": "Swarming Pokémon"
+    },
+    "evidence": "Collecting 25 Sinistea awarded a normal Sinistea.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:radio-tower-former-rotom",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Golden Pokémon was the Radio Tower raffle prize before GoldenKlefki?",
+    "choices": [
+      "GoldenMagnemite",
+      "GoldenRotom",
+      "GoldenVoltorb",
+      "GoldenChinchou"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Radio Tower",
+      "url": "https://wiki.tppc.info/index.php?title=Radio_Tower&oldid=17441#Past_rewards",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17441,
+      "revisionTimestamp": "2024-08-28T20:41:24Z",
+      "page": "Radio Tower"
+    },
+    "evidence": "GoldenRotom was the Radio Tower reward from the version 8 launch until January 2021.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:safari-original-prize-pair",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "hard",
+    "question": "Before the 2012 Safari Contest prize change, what were the first- and second-place prizes, in that order?",
+    "choices": [
+      "ShinyScyther and ShinyPinsir",
+      "ShinyHeracross and ShinyTauros",
+      "ShinyScyther and ShinyTauros",
+      "ShinyPinsir and ShinyHeracross"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Safari Contest",
+      "url": "https://wiki.tppc.info/index.php?title=Safari_Contest&oldid=19105#Former_Prizes",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19105,
+      "revisionTimestamp": "2026-10-26T18:53:45Z",
+      "page": "Safari Contest"
+    },
+    "evidence": "The pre-July-2012 Safari prizes were ShinyScyther for first and ShinyTauros for second.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:ghost-sand-variant-matching",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "hard",
+    "question": "During the 2020 Ghost Sand event, what gave you a slightly better chance of finding a particular sand variant?",
+    "choices": [
+      "Using a Pokémon whose level matched the sand’s reward level",
+      "Using a Ground- or Ghost-type Pokémon of the matching variant",
+      "Winning against an opponent of the matching variant",
+      "Battling during a different time of day for each variant"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Ghost Sand Event",
+      "url": "https://wiki.tppc.info/index.php?title=Ghost_Sand_Event&oldid=16644",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16644,
+      "revisionTimestamp": "2023-07-10T18:51:34Z",
+      "page": "Ghost Sand Event"
+    },
+    "evidence": "The collector’s Pokémon variant slightly influenced the variety of Ghost Sand found.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:ghost-sand-lavender-endboss",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which Pokémon was the final opponent in the Ghost Sand version of Lavender Tower?",
+    "choices": [
+      "DarkGiratina",
+      "DarkDusknoir",
+      "DarkPalossand",
+      "DarkSpiritomb"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Ghost Sand Event",
+      "url": "https://wiki.tppc.info/index.php?title=Ghost_Sand_Event&oldid=16644",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16644,
+      "revisionTimestamp": "2023-07-10T18:51:34Z",
+      "page": "Ghost Sand Event"
+    },
+    "evidence": "The Ghost Sand version of Lavender Tower ended with DarkPalossand.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:ghost-sand-item-consumed",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "What happened to your Ghost Sand after you won its special Lavender Tower battle?",
+    "choices": [
+      "It became a Ghost Sand Collector",
+      "It changed into another sand variety",
+      "It remained attached and could be used again",
+      "It broke after awarding the matching Sandygast"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Ghost Sand Event",
+      "url": "https://wiki.tppc.info/index.php?title=Ghost_Sand_Event&oldid=16644",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16644,
+      "revisionTimestamp": "2023-07-10T18:51:34Z",
+      "page": "Ghost Sand Event"
+    },
+    "evidence": "Winning gave a matching Sandygast and broke the equipped Ghost Sand.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:valentine-2011-riolu-breeding",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "hard",
+    "question": "During the 2011 Valentine’s breeding event, which two Pokémon could produce ShinyRiolu?",
+    "choices": [
+      "Lucario and Jynx",
+      "Lucario and Luvdisc",
+      "Riolu and Jynx",
+      "Lucario and Ditto"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Valentine's Breeding Event",
+      "url": "https://wiki.tppc.info/index.php?title=Valentine%27s_Breeding_Event&oldid=18892#Valentine%27s_2011",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18892,
+      "revisionTimestamp": "2026-02-16T09:58:27Z",
+      "page": "Valentine's Breeding Event"
+    },
+    "evidence": "ShinyRiolu could be bred from Lucario and Jynx during the event.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:valentine-2022-plusle-minun",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which pair’s Golden variants were available through breeding during Valentine’s 2022?",
+    "choices": [
+      "Volbeat and Illumise",
+      "Plusle and Minun",
+      "Zangoose and Seviper",
+      "Solrock and Lunatone"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Valentine's Breeding Event",
+      "url": "https://wiki.tppc.info/index.php?title=Valentine%27s_Breeding_Event&oldid=18892#Valentine%27s_2022",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18892,
+      "revisionTimestamp": "2026-02-16T09:58:27Z",
+      "page": "Valentine's Breeding Event"
+    },
+    "evidence": "Breeding Plusle with Minun could produce either GoldenPlusle or GoldenMinun.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:valentine-2024-breeding-parents",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "Which pair had to be bred to obtain the special offspring from the 2024 Valentine’s breeding event?",
+    "choices": [
+      "Volbeat and Illumise",
+      "Jynx and Mr. Mime",
+      "Aromatisse and Slurpuff",
+      "Plusle and Minun"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Valentine's Breeding Event",
+      "url": "https://wiki.tppc.info/index.php?title=Valentine%27s_Breeding_Event&oldid=18892#Valentine%27s_2024",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18892,
+      "revisionTimestamp": "2026-02-16T09:58:27Z",
+      "page": "Valentine's Breeding Event"
+    },
+    "evidence": "The 2024 event paired Aromatisse and Slurpuff to produce special Spritzee and Swirlix.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:valentine-2026-audino-mechanism",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "medium",
+    "question": "How did trainers earn GoldenAudino in the 2026 Valentine’s breeding event?",
+    "choices": [
+      "By breeding Audino with Jynx until a Golden egg appeared",
+      "By turning in a male and female Audino",
+      "By ranking in the top ten for Audino captures",
+      "By hatching enough eggs in the Breeding Center"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Valentine's Breeding Event",
+      "url": "https://wiki.tppc.info/index.php?title=Valentine%27s_Breeding_Event&oldid=18892#Valentine%27s_2026",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18892,
+      "revisionTimestamp": "2026-02-16T09:58:27Z",
+      "page": "Valentine's Breeding Event"
+    },
+    "evidence": "The 2026 event awarded GoldenAudino for hatching 30 eggs.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:piggachew-math-genius",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose bio describes them as a math genius?",
+    "choices": [
+      "Piggachew",
+      "Tim",
+      "Gin.A",
+      "Zepp"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "Piggachew's profile calls him a math genius by nature.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:toxicity-goomy-favorite",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Which Pokémon is ToxiCity known for loving?",
+    "choices": [
+      "Dunsparce",
+      "Goomy",
+      "Roggenrola",
+      "Dratini"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "ToxiCity's profile highlights his love of Goomy.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:zeppers-zepperoni-aliases",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Who goes by “Zeppers” and “Zepperoni”?",
+    "choices": [
+      "kobk",
+      "NeRo",
+      "Zepp",
+      "Tim"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The Zepp profile opens with Zepp, Zeppers, and Zepperoni.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:korn-on-the-kobk-nickname",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Who is nicknamed “Korn on the Kobk”?",
+    "choices": [
+      "Gin.A",
+      "Numbers",
+      "ToxiCity",
+      "kobk"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The wiki gives kobk the nickname Korn on the Kobk.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:tyroniter-club-penguin",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Which other online game does Tyroniter's bio mention him playing?",
+    "choices": [
+      "Club Penguin",
+      "MapleStory",
+      "Neopets",
+      "RuneScape"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "Tyroniter's profile says he may play Club Penguin in his free time.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:tommy-irc-bots",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "hard",
+    "question": "Which early staff member was known for IRC bots and stayed on MediaDriven after quitting TPPC?",
+    "choices": [
+      "Frank",
+      "Tommy",
+      "Yoshe",
+      "Neopian Trainer"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "Tommy's profile recalls his IRC bots and continued presence on MediaDriven after quitting.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:staff-generation-meaning",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What does a TPPC staff member's “generation” refer to?",
+    "choices": [
+      "When they first began playing TPPC",
+      "Which staff rank they reached",
+      "When they were promoted",
+      "When they left the staff team"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#General",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The wiki defines staff generation by the period of promotion, rather than how long someone has been around.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:numbers-potato-sack",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What does Numbers' bio say he can hide in for an unknown length of time?",
+    "choices": [
+      "A laundry basket",
+      "A wooden barrel",
+      "A cardboard box",
+      "A potato sack"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Former_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The fictional Numbers profile says he can hide in a potato sack for an unspecified duration.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:aegislash-form-switch",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "easy",
+    "question": "Where can Aegislash switch between its forms in TPPC?",
+    "choices": [
+      "The Evolution Gym",
+      "The Battle Frontier",
+      "The Power Plant",
+      "The Research Lab"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Aegislash",
+      "url": "https://wiki.tppc.info/index.php?title=Aegislash&oldid=17162#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17162,
+      "revisionTimestamp": "2023-12-29T18:41:01Z",
+      "page": "Aegislash"
+    },
+    "evidence": "Aegislash can switch forms at the Evolution Gym at any time.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:aerodactyl-hourly-sales",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How was ShinyAerodactyl distributed in older versions of TPPC?",
+    "choices": [
+      "It hatched from fossils found on maps",
+      "It was sold on the buy page every hour",
+      "It was awarded for completing the Unown collection",
+      "It was a rare Silph Co. victory reward"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Aerodactyl",
+      "url": "https://wiki.tppc.info/index.php?title=Aerodactyl&oldid=18525#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18525,
+      "revisionTimestamp": "2025-08-02T05:53:22Z",
+      "page": "Aerodactyl"
+    },
+    "evidence": "Older versions sold ShinyAerodactyl on the buy page hourly.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:anorith-old-egg-carriers",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "In older TPPC versions, which caught Pokémon could carry eggs that hatched into Anorith or Lileep?",
+    "choices": [
+      "Aipom, Mankey and Slakoth",
+      "Teddiursa, Phanpy and Swinub",
+      "Meowth, Aipom and Teddiursa",
+      "Meowth, Sentret and Zigzagoon"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Anorith",
+      "url": "https://wiki.tppc.info/index.php?title=Anorith&oldid=16870#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16870,
+      "revisionTimestamp": "2023-07-14T10:46:54Z",
+      "page": "Anorith"
+    },
+    "evidence": "Caught Meowth, Aipom and Teddiursa could carry eggs that hatched into Anorith or Lileep.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:blaziken-first-mega-trio",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "easy",
+    "question": "Which trio was the first to Mega Evolve in TPPC?",
+    "choices": [
+      "Venusaur, Charizard and Blastoise",
+      "Groudon, Kyogre and Rayquaza",
+      "Garchomp, Lucario and Salamence",
+      "Swampert, Blaziken and Sceptile"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Blaziken",
+      "url": "https://wiki.tppc.info/index.php?title=Blaziken&oldid=18407#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18407,
+      "revisionTimestamp": "2025-07-17T03:09:03Z",
+      "page": "Blaziken"
+    },
+    "evidence": "The Hoenn final-stage starter trio was the first group able to Mega Evolve.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:bouffalant-ungendered-safari-pair",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "Before the January 2021 Safari prize change, which Shiny pair could you obtain as (?) Pokémon without trading?",
+    "choices": [
+      "ShinyBouffalant and ShinyDurant",
+      "ShinyBouffalant and ShinyHeatmor",
+      "ShinyDurant and ShinyJoltik",
+      "ShinyHeatmor and ShinyJoltik"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Bouffalant",
+      "url": "https://wiki.tppc.info/index.php?title=Bouffalant&oldid=17438#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17438,
+      "revisionTimestamp": "2024-08-27T18:14:19Z",
+      "page": "Bouffalant"
+    },
+    "evidence": "ShinyBouffalant and ShinyDurant were the two ungendered Pokémon obtainable without trading before the Safari Zone prize change.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:bunnelby-swarming-form-order",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "For both 2017 and 2018, what were the top-ten prizes in the first Bunnelby swarm and the second?",
+    "choices": [
+      "DarkBunnelby in both events",
+      "ShinyBunnelby first, DarkBunnelby second",
+      "DarkBunnelby first, ShinyBunnelby second",
+      "ShinyBunnelby in both events"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Bunnelby",
+      "url": "https://wiki.tppc.info/index.php?title=Bunnelby&oldid=15548#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15548,
+      "revisionTimestamp": "2020-04-16T10:28:52Z",
+      "page": "Bunnelby"
+    },
+    "evidence": "The first Swarming Bunnelby event of each year distributed Shiny prizes, and the second distributed Dark prizes.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:burmy-million-battle-march",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which TPPC event released all three Burmy forms in both Shiny and Dark?",
+    "choices": [
+      "Weatherman Event",
+      "Swarming Bunnelby",
+      "Million Battle March",
+      "Buneary Madness"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Burmy",
+      "url": "https://wiki.tppc.info/index.php?title=Burmy&oldid=15978#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15978,
+      "revisionTimestamp": "2020-10-25T12:28:44Z",
+      "page": "Burmy"
+    },
+    "evidence": "The Million Battle March released Shiny and Dark versions of all three Burmy forms.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:chansey-original-radio-prize",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "What was the original Pokémon prize for TPPC’s Radio Tower?",
+    "choices": [
+      "ShinyChansey",
+      "ShinyAudino",
+      "ShinyBlissey",
+      "ShinyWobbuffet"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Chansey",
+      "url": "https://wiki.tppc.info/index.php?title=Chansey&oldid=16758#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16758,
+      "revisionTimestamp": "2023-07-10T23:09:33Z",
+      "page": "Chansey"
+    },
+    "evidence": "ShinyChansey was the Radio Tower’s original prize.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:chingling-breeding-exception",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How does breeding Chimecho for Chingling work in TPPC?",
+    "choices": [
+      "Chimecho must occupy the first roster slot",
+      "Chimecho does not breed to produce Chingling",
+      "Both parents must be ShinyChimecho",
+      "Chingling eggs are produced only at night"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Chingling",
+      "url": "https://wiki.tppc.info/index.php?title=Chingling&oldid=16761#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16761,
+      "revisionTimestamp": "2023-07-10T23:10:33Z",
+      "page": "Chingling"
+    },
+    "evidence": "Breeding Chimecho does not create Chingling on TPPC.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:corphish-version-five-debut",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Pokémon was the debut promo for TPPCRPG version 5.0?",
+    "choices": [
+      "Carvanha",
+      "Wailmer",
+      "Feebas",
+      "Corphish"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Corphish",
+      "url": "https://wiki.tppc.info/index.php?title=Corphish&oldid=16921#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16921,
+      "revisionTimestamp": "2023-07-15T14:38:54Z",
+      "page": "Corphish"
+    },
+    "evidence": "Corphish was the debut promo for version 5.0.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:dialga-frontier-form-change",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "Why did the Battle Frontier’s Dialga and Palkia prizes change from normal to Shiny shortly after version 8 launched?",
+    "choices": [
+      "The normal forms were also Team Quest rewards",
+      "The normal forms could not be traded",
+      "The normal forms were reserved for the Pokédex reward",
+      "The normal forms were accidentally breedable"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Dialga",
+      "url": "https://wiki.tppc.info/index.php?title=Dialga&oldid=18574#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18574,
+      "revisionTimestamp": "2025-10-06T21:09:29Z",
+      "page": "Dialga"
+    },
+    "evidence": "Dialga and Palkia initially appeared as normal Battle Frontier prizes, then became Shiny because their normal forms were also Team Quest rewards.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:diancie-last-generation-six",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Pokémon was the last Generation VI species added to TPPC?",
+    "choices": [
+      "Xerneas",
+      "Diancie",
+      "Hoopa",
+      "Volcanion"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Diancie",
+      "url": "https://wiki.tppc.info/index.php?title=Diancie&oldid=18405#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18405,
+      "revisionTimestamp": "2025-07-17T03:08:22Z",
+      "page": "Diancie"
+    },
+    "evidence": "Diancie was the final Generation VI Pokémon added.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:feebas-suicune-cup-prize",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which retired contest offered Feebas (?) as a prize?",
+    "choices": [
+      "Magikarp Cup",
+      "Gyarados Cup",
+      "Suicune Cup",
+      "Safari Contest"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Feebas",
+      "url": "https://wiki.tppc.info/index.php?title=Feebas&oldid=17427#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17427,
+      "revisionTimestamp": "2024-08-21T15:26:45Z",
+      "page": "Feebas"
+    },
+    "evidence": "Feebas (?) was a prize for the Suicune Cup in the Seafoam Islands fishing contest.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:genesect-former-ss-anne-prize",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Golden Pokémon used to be the SS Anne Special Prize?",
+    "choices": [
+      "GoldenKeldeo",
+      "GoldenGenesect",
+      "GoldenVictini",
+      "GoldenMeloetta"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Genesect",
+      "url": "https://wiki.tppc.info/index.php?title=Genesect&oldid=16157#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16157,
+      "revisionTimestamp": "2021-02-01T05:06:18Z",
+      "page": "Genesect"
+    },
+    "evidence": "GoldenGenesect was a former SS Anne Special Prize.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:litwick-hanukkah-release",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which holiday brought Litwick onto a TPPC map in 2011?",
+    "choices": [
+      "Halloween",
+      "Thanksgiving",
+      "Christmas",
+      "Hanukkah"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Litwick",
+      "url": "https://wiki.tppc.info/index.php?title=Litwick&oldid=15502#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15502,
+      "revisionTimestamp": "2020-03-25T07:07:02Z",
+      "page": "Litwick"
+    },
+    "evidence": "Litwick was obtainable on a map during the eight days of Hanukkah in 2011.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:manaphy-rare-egg-milestone",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "easy",
+    "question": "What do you get for completing half of TPPC’s Pokédex?",
+    "choices": [
+      "A Rare Egg that hatches into Manaphy",
+      "A Rare Egg that hatches into Phione",
+      "A Manaphy added directly to the roster",
+      "A choice between Manaphy and Phione"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Manaphy",
+      "url": "https://wiki.tppc.info/index.php?title=Manaphy&oldid=16291#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16291,
+      "revisionTimestamp": "2021-12-01T13:51:25Z",
+      "page": "Manaphy"
+    },
+    "evidence": "Reaching 50% Pokédex completion awards a Rare Egg that hatches into Manaphy after 24 hours.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:meloetta-rematch-badge-requirement",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "What do you need to unlock the Sunday Gym Championship Rematch for Meloetta?",
+    "choices": [
+      "Reaching General rank in Team Stats",
+      "Collecting all the other gym rematch badges",
+      "Completing the normal Unova gym badges only",
+      "Winning every Battle Frontier challenge"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Meloetta",
+      "url": "https://wiki.tppc.info/index.php?title=Meloetta&oldid=16436#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16436,
+      "revisionTimestamp": "2022-10-18T20:50:36Z",
+      "page": "Meloetta"
+    },
+    "evidence": "The Gym Championship Rematch requires all other gym rematch badges.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:mimikyu-first-generation-seven",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Pokémon was the first Generation VII species released in TPPC?",
+    "choices": [
+      "Rockruff",
+      "Bruxish",
+      "Mimikyu",
+      "Rowlet"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Mimikyu",
+      "url": "https://wiki.tppc.info/index.php?title=Mimikyu&oldid=18981#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18981,
+      "revisionTimestamp": "2026-05-02T13:46:17Z",
+      "page": "Mimikyu"
+    },
+    "evidence": "Mimikyu was TPPC’s first released Generation VII species.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:mimikyu-mod-prize-rerelease",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How was GoldenMimikyu re-released after its original event?",
+    "choices": [
+      "As a Secret Swap Pokémon",
+      "As an hourly sale on the buy page",
+      "As a Team Quest reward",
+      "As a moderator contest prize"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Mimikyu",
+      "url": "https://wiki.tppc.info/index.php?title=Mimikyu&oldid=18981#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18981,
+      "revisionTimestamp": "2026-05-02T13:46:17Z",
+      "page": "Mimikyu"
+    },
+    "evidence": "GoldenMimikyu was re-released as a Mod Pokémon.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:mimikyu-form-change-time",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "When must Mimikyu win at the Evolution Gym with a Haunted Mask attached to change forms?",
+    "choices": [
+      "At night",
+      "During the daytime",
+      "Only on Halloween",
+      "Only on Sundays"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mimikyu",
+      "url": "https://wiki.tppc.info/index.php?title=Mimikyu&oldid=18981#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18981,
+      "revisionTimestamp": "2026-05-02T13:46:17Z",
+      "page": "Mimikyu"
+    },
+    "evidence": "Mimikyu changes forms by winning at the Evolution Gym at night while holding a Haunted Mask, which breaks on use.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:minccino-buneary-madness-winner-set",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "What was unique about the first-place Shiny/DarkMinccino set in Buneary Madness 2014?",
+    "choices": [
+      "It was the only male Shiny/Dark set",
+      "It was the only female Shiny/Dark set",
+      "It was an ungendered Shiny/Dark set",
+      "It was a mixed-gender Shiny/Dark set"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Minccino",
+      "url": "https://wiki.tppc.info/index.php?title=Minccino&oldid=15469#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15469,
+      "revisionTimestamp": "2020-03-25T06:58:14Z",
+      "page": "Minccino"
+    },
+    "evidence": "First place in Buneary Madness 2014 received the male Shiny/DarkMinccino set along with GoldenMinccino.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:munna-forum-thread-release",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How did Shrimpy once give out normal Munna?",
+    "choices": [
+      "To voters in a forum Pokémon poll",
+      "To users who submitted a completed Pokédex",
+      "To posters in a Sack Full Of Muk forum thread",
+      "To users who won a Help forum quiz"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Munna",
+      "url": "https://wiki.tppc.info/index.php?title=Munna&oldid=16575#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16575,
+      "revisionTimestamp": "2023-07-10T16:32:32Z",
+      "page": "Munna"
+    },
+    "evidence": "Shrimpy gave normal Munna to posters in a thread in Sack Full Of Muk.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:nincada-extra-box-pokemon",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "easy",
+    "question": "When Nincada evolves into Ninjask at TPPC’s Evolution Gym, what extra Pokémon is added to the box?",
+    "choices": [
+      "A Shedinja matching Nincada’s level",
+      "A level 5 Nincada",
+      "A Ninjask matching Nincada’s level",
+      "A level 5 Shedinja"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Nincada",
+      "url": "https://wiki.tppc.info/index.php?title=Nincada&oldid=15245#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15245,
+      "revisionTimestamp": "2020-03-24T05:06:57Z",
+      "page": "Nincada"
+    },
+    "evidence": "A level 5 Shedinja is added to the box when Nincada evolves into Ninjask at the Evolution Gym.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:phione-last-man-standing-sets",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which contest gave out some of Shrimpy’s special level 5 Shiny/Dark/Golden Phione sets?",
+    "choices": [
+      "Last Man Standing",
+      "Battle Roulette",
+      "Buneary Madness",
+      "Million Battle March"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Phione",
+      "url": "https://wiki.tppc.info/index.php?title=Phione&oldid=18861#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18861,
+      "revisionTimestamp": "2026-01-29T03:49:01Z",
+      "page": "Phione"
+    },
+    "evidence": "Some of Shrimpy’s level 5 Shiny/Dark/Golden Phione sets were contested out through Last Man Standing.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:pumpkaboo-super-halloween-sale",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "Which Pumpkaboo form was sold hourly on the buy page during Halloween 2016?",
+    "choices": [
+      "Pumpkaboo (Large)",
+      "Pumpkaboo (Super)",
+      "Pumpkaboo (Small)",
+      "Pumpkaboo (Average)"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Pumpkaboo",
+      "url": "https://wiki.tppc.info/index.php?title=Pumpkaboo&oldid=17178#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17178,
+      "revisionTimestamp": "2024-01-03T22:57:15Z",
+      "page": "Pumpkaboo"
+    },
+    "evidence": "Halloween 2016 made Pumpkaboo available at Dark Cave, while Pumpkaboo (Super) was sold hourly on October 31.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:rotom-ditto-breeding-position",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Where does Ditto need to be in your roster to breed with Rotom?",
+    "choices": [
+      "Ditto must be in slot 6",
+      "Rotom and Ditto must occupy slots 5 and 6",
+      "Ditto must be in slot 1",
+      "Rotom must be in slot 1"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Rotom",
+      "url": "https://wiki.tppc.info/index.php?title=Rotom&oldid=16099#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16099,
+      "revisionTimestamp": "2021-01-03T21:39:49Z",
+      "page": "Rotom"
+    },
+    "evidence": "Rotom can breed with Ditto only when Ditto occupies roster slot 1.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:sawk-opening-roster-order",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "For a chance at ShinySawk in the Martial Arts Demonstration on the 31st, which Pokémon must be in roster slots 1 and 2?",
+    "choices": [
+      "Hitmonchan in slot 1 and Hitmonlee in slot 2",
+      "Hitmonlee in slot 1 and Hitmontop in slot 2",
+      "Hitmontop in slot 1 and Hitmonchan in slot 2",
+      "Hitmonlee in slot 1 and Hitmonchan in slot 2"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Sawk",
+      "url": "https://wiki.tppc.info/index.php?title=Sawk&oldid=17455#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17455,
+      "revisionTimestamp": "2024-08-31T23:18:32Z",
+      "page": "Sawk"
+    },
+    "evidence": "The ShinySawk condition uses Hitmonlee in slot 1 and Hitmonchan in slot 2, both holding Blackbelt, on the 31st.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:shedinja-no-extra-immunities",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "easy",
+    "question": "Which main-series defensive trait does Shedinja lack in TPPC?",
+    "choices": [
+      "Only taking damage from super-effective attacks",
+      "Immunity to Normal-type attacks",
+      "Immunity to Fighting-type attacks",
+      "A weakness to Fire-type attacks"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Shedinja",
+      "url": "https://wiki.tppc.info/index.php?title=Shedinja&oldid=15564#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15564,
+      "revisionTimestamp": "2020-05-10T22:06:49Z",
+      "page": "Shedinja"
+    },
+    "evidence": "TPPC treats Shedinja as an ordinary Ghost/Bug type rather than granting its extra type immunities.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:snorunt-unknown-gender-evolution",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "What does Snorunt (?) evolve into in TPPC?",
+    "choices": [
+      "Glalie male",
+      "Froslass female",
+      "Glalie (?)",
+      "Froslass (?)"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Snorunt",
+      "url": "https://wiki.tppc.info/index.php?title=Snorunt&oldid=16683#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16683,
+      "revisionTimestamp": "2023-07-10T20:35:04Z",
+      "page": "Snorunt"
+    },
+    "evidence": "Snorunt with the question-mark gender evolves into Glalie with the same marker, rather than Froslass.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:vanillite-breeding-glitch-removal",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "What happened to the Vanillite obtained through an old TPPC breeding glitch?",
+    "choices": [
+      "They were converted into Snorunt",
+      "They became Secret Swap prizes",
+      "They were moved into Mod Storage",
+      "They were all deleted"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Vanillite",
+      "url": "https://wiki.tppc.info/index.php?title=Vanillite&oldid=15479#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15479,
+      "revisionTimestamp": "2020-03-25T07:00:07Z",
+      "page": "Vanillite"
+    },
+    "evidence": "Vanillite was once obtained through a breeding glitch, and those specimens were all deleted.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:vivillon-pokeball-season-exception",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Vivillon form can you evolve into on National Pokémon Day, rather than in a particular season?",
+    "choices": [
+      "Marine",
+      "Pokéball",
+      "Fancy",
+      "Icy Snow"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Vivillon",
+      "url": "https://wiki.tppc.info/index.php?title=Vivillon&oldid=17257#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17257,
+      "revisionTimestamp": "2024-02-27T20:36:13Z",
+      "page": "Vivillon"
+    },
+    "evidence": "Vivillon (Pokéball) is the form whose evolution is tied to National Pokémon Day rather than a season.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:xerneas-first-prize-level-distinction",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "hard",
+    "question": "How did the first GoldenXerneas release differ in level from subsequent releases?",
+    "choices": [
+      "The first was level 125; subsequent ones were level 100",
+      "The first was level 5; subsequent ones were level 125",
+      "The first was level 5; subsequent ones were level 100",
+      "The first was level 100; subsequent ones were level 5"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Xerneas",
+      "url": "https://wiki.tppc.info/index.php?title=Xerneas&oldid=14610#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 14610,
+      "revisionTimestamp": "2019-12-25T06:57:49Z",
+      "page": "Xerneas"
+    },
+    "evidence": "The first GoldenXerneas was released at level 5, while subsequent releases were level 100.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:pichu-old-shiny-hatching",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "What could hatch from a Pichu egg in older versions of TPPC?",
+    "choices": [
+      "A GoldenPichu",
+      "A genderless Pichu",
+      "A Pikachu instead of Pichu",
+      "A ShinyPichu"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Pichu",
+      "url": "https://wiki.tppc.info/index.php?title=Pichu&oldid=16744#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16744,
+      "revisionTimestamp": "2023-07-10T22:33:41Z",
+      "page": "Pichu"
+    },
+    "evidence": "In older TPPC versions, a Pichu egg could hatch a ShinyPichu.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:duraludon-webster-wild-card",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "Which Pokémon did Webster choose as the Wild Card promo for Advent Calendar 2025?",
+    "choices": [
+      "Duraludon",
+      "Drampa",
+      "Turtonator",
+      "Stonjourner"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Duraludon",
+      "url": "https://wiki.tppc.info/index.php?title=Duraludon&oldid=18682#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18682,
+      "revisionTimestamp": "2025-12-22T03:36:06Z",
+      "page": "Duraludon"
+    },
+    "evidence": "Webster selected Duraludon as the Wild Card promo during Advent Calendar 2025.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:rotom-form-change-randomness",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How does Rotom’s form change at TPPC’s Evolution Gym?",
+    "choices": [
+      "The result is random, and it can fail to change",
+      "It always advances to the next form in a fixed cycle",
+      "It changes only to a form chosen before battle",
+      "It always returns to its original form"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Rotom",
+      "url": "https://wiki.tppc.info/index.php?title=Rotom&oldid=16099#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16099,
+      "revisionTimestamp": "2021-01-03T21:39:49Z",
+      "page": "Rotom"
+    },
+    "evidence": "The Evolution Gym selects Rotom’s form randomly, including its original form, and can sometimes fail to change it.",
+    "tags": []
+  },
+  {
+    "id": "tppc:pokemon-notes:lugia-normal-original-release",
+    "category": "tppc",
+    "topic": "pokemon-notes",
+    "difficulty": "medium",
+    "question": "How was normal Lugia first released in TPPC?",
+    "choices": [
+      "A special promotional giveaway",
+      "A reward for completing Whirlpool Tower",
+      "A Radiate conversion",
+      "A reward for collecting every Unown"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Lugia",
+      "url": "https://wiki.tppc.info/index.php?title=Lugia&oldid=16940#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16940,
+      "revisionTimestamp": "2023-07-16T06:44:56Z",
+      "page": "Lugia"
+    },
+    "evidence": "Normal Lugia first appeared through the Lugia Revealed promotion.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:darktauros-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose mod Pokémon is DarkTauros?",
+    "choices": [
+      "Darkheart",
+      "Piggachew",
+      "Tim",
+      "Kife"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns DarkTauros to Darkheart; the Tauros page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:goldendeoxys-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose mod Pokémon is GoldenDeoxys?",
+    "choices": [
+      "Kife",
+      "Piggachew",
+      "Darkheart",
+      "ToxiCity"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns GoldenDeoxys to Piggachew; the Deoxys page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:shinymew-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is ShinyMew?",
+    "choices": [
+      "Space Cowboy",
+      "Gin.A",
+      "kobk",
+      "Jigglypuff"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns ShinyMew to kobk; the Mew page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:dialga-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose mod Pokémon is normal Dialga?",
+    "choices": [
+      "Piggachew",
+      "Space Cowboy",
+      "Tim",
+      "Tyroniter"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns Normal Dialga to Tyroniter; the Dialga page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:shinyphantump-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is ShinyPhantump?",
+    "choices": [
+      "Zepp",
+      "Gin.A",
+      "Yuru",
+      "kobk"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns ShinyPhantump to Zepp; the Phantump page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:shinynoibat-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is ShinyNoibat?",
+    "choices": [
+      "Zepp",
+      "Gin.A",
+      "Jigglypuff",
+      "Tyroniter"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns ShinyNoibat to Gin.A; the Noibat page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:shinycutiefly-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is ShinyCutiefly?",
+    "choices": [
+      "Yuru",
+      "Gin.A",
+      "Jigglypuff",
+      "ToxiCity"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns ShinyCutiefly to Jigglypuff; the Cutiefly page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:darkcelebi-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is DarkCelebi?",
+    "choices": [
+      "Kife",
+      "Piggachew",
+      "kobk",
+      "Space Cowboy"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns DarkCelebi to Space Cowboy; the Celebi page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:goldenho-oh-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose mod Pokémon is GoldenHo-Oh?",
+    "choices": [
+      "Kife",
+      "Darkheart",
+      "Tim",
+      "Space Cowboy"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns GoldenHo-Oh to Kife; the Ho-Oh page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:shinylarvesta-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "easy",
+    "question": "Whose mod Pokémon is ShinyLarvesta?",
+    "choices": [
+      "ToxiCity",
+      "Tim",
+      "Tyroniter",
+      "Piggachew"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns ShinyLarvesta to Tim; the Larvesta page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:goldenmimikyu-mod-owner",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "Whose mod Pokémon is GoldenMimikyu?",
+    "choices": [
+      "Jigglypuff",
+      "Yuru",
+      "ToxiCity",
+      "Zepp"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The Mod Pokémon table assigns GoldenMimikyu to ToxiCity; the Mimikyu page independently gives the same staff member as its contest-prize source.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:kife-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for Kife? Count each species once, regardless of form or variant.",
+    "choices": [
+      "1",
+      "3",
+      "4",
+      "2"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Larvitar, Ho-Oh for Kife: 2 distinct species across 4 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:darkheart-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for Darkheart? Count each species once, regardless of form or variant.",
+    "choices": [
+      "3",
+      "2",
+      "4",
+      "5"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Tauros, Blitzle, Deerling for Darkheart: 3 distinct species across 3 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:piggachew-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for Piggachew? Count each species once, regardless of form or variant.",
+    "choices": [
+      "3",
+      "4",
+      "5",
+      "6"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Deoxys, Gible, Deino, Tyrunt for Piggachew: 4 distinct species across 4 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:tim-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for Tim? Count each species once, regardless of form or variant.",
+    "choices": [
+      "2",
+      "4",
+      "3",
+      "5"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Larvesta, Honedge, Minior for Tim: 3 distinct species across 5 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:toxicity-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for ToxiCity? Count each species once, regardless of form or variant.",
+    "choices": [
+      "1",
+      "3",
+      "4",
+      "2"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Goomy, Mimikyu for ToxiCity: 2 distinct species across 4 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:tyroniter-distinct-mod-species",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "How many distinct mod Pokémon species are listed for Tyroniter? Count each species once, regardless of form or variant.",
+    "choices": [
+      "3",
+      "2",
+      "4",
+      "5"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Mod Pokémon",
+      "url": "https://wiki.tppc.info/index.php?title=Mod_Pok%C3%A9mon&oldid=18826",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18826,
+      "revisionTimestamp": "2026-01-08T04:15:08Z",
+      "page": "Mod Pokémon"
+    },
+    "evidence": "The table lists Dialga, Rockruff, Stufful for Tyroniter: 3 distinct species across 5 variant entries. Count species once, grouping all Normal, Shiny, Dark, Golden and alternate forms together; this is the table's inventory, not a count of individual Pokémon distributed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:kife-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What is Kife's main trainer ID?",
+    "choices": [
+      "1",
+      "13",
+      "24168",
+      "2445"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Administrators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Administrators section lists Kife's main account as #13; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:darkheart-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What is Darkheart's main trainer ID?",
+    "choices": [
+      "2445",
+      "97173",
+      "24168",
+      "619018"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Super Moderators section lists Darkheart's main account as #24168; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:piggachew-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What is Piggachew's main trainer ID?",
+    "choices": [
+      "24168",
+      "97173",
+      "619018",
+      "2445"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Super Moderators section lists Piggachew's main account as #2445; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:tim-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "medium",
+    "question": "What is Tim's main trainer ID?",
+    "choices": [
+      "3071281",
+      "2937009",
+      "3344939",
+      "3425327"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Super Moderators section lists Tim's main account as #3071281; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:space-cowboy-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "hard",
+    "question": "What is Space Cowboy's main trainer ID?",
+    "choices": [
+      "3425327",
+      "3409900",
+      "2645731",
+      "3344939"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Super_Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Super Moderators section lists Space Cowboy's main account as #3409900; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:zepp-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "hard",
+    "question": "What is Zepp's main trainer ID?",
+    "choices": [
+      "97173",
+      "24168",
+      "619018",
+      "2445"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Moderators section lists Zepp's main account as #619018; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:yuru-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "hard",
+    "question": "What is Yuru's main trainer ID?",
+    "choices": [
+      "3344939",
+      "3425327",
+      "2937009",
+      "3354423"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Moderators section lists Yuru's main account as #3354423; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:staff:jigglypuff-main-trainer-id",
+    "category": "tppc",
+    "topic": "staff",
+    "difficulty": "hard",
+    "question": "What is Jigglypuff's main trainer ID?",
+    "choices": [
+      "2645731",
+      "3409900",
+      "3425327",
+      "2937009"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — TPPC Staff",
+      "url": "https://wiki.tppc.info/index.php?title=TPPC_Staff&oldid=18934#Moderators",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18934,
+      "revisionTimestamp": "2026-04-16T13:45:01Z",
+      "page": "TPPC Staff"
+    },
+    "evidence": "The page's Moderators section lists Jigglypuff's main account as #2645731; the page states that only main accounts are listed.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:magikarp-documented-weekly-count",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "medium",
+    "question": "As of 3 December 2026, how many weekly entries in the promo log list normal Magikarp?",
+    "choices": [
+      "6",
+      "8",
+      "7",
+      "9"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "Normal Magikarp has eight weekly entries: 2007-03-18, 2009-01-25, 2009-09-06, 2009-10-25, 2010-05-09, 2010-07-11, 2010-09-05, 2013-02-17.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:dark-heracross-documented-weekly-count",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "medium",
+    "question": "As of 3 December 2026, how many weekly entries in the promo log list DarkHeracross?",
+    "choices": [
+      "5",
+      "3",
+      "4",
+      "6"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "DarkHeracross has five weekly entries: 2007-04-29, 2008-04-13, 2009-03-29, 2011-02-27, 2021-01-24.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:pikachu-documented-weekly-count",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "medium",
+    "question": "As of 3 December 2026, how many weekly entries in the promo log list normal Pikachu?",
+    "choices": [
+      "2",
+      "3",
+      "5",
+      "4"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "Normal Pikachu has four weekly entries: 2007-05-20, 2008-07-20, 2009-01-18, 2021-01-31.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:absol-variant-weekly-counts",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "hard",
+    "question": "As of 3 December 2026, how many weekly entries does the promo log list for ShinyAbsol and DarkAbsol, in that order?",
+    "choices": [
+      "4 and 4",
+      "5 and 4",
+      "4 and 5",
+      "5 and 5"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "ShinyAbsol has four entries (2011-09-11, 2014-01-19, 2019-05-19, 2019-09-22); DarkAbsol has five (2008-06-22, 2008-12-14, 2017-04-23, 2019-05-26, 2023-07-30). These are separate exact-variant counts.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:second-most-documented-weekly-entries",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "hard",
+    "question": "As of 3 December 2026, which Pokémon variant has the second-most weekly entries in the promo log?",
+    "choices": [
+      "DarkHeracross",
+      "ShinyDragonite",
+      "ShinyGrowlithe",
+      "DarkAbsol"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "Exact-variant counts across all 869 dated rows put normal Magikarp first with eight entries and ShinyDragonite second with seven. The next-highest count is five. ShinyDragonite dates: 2012-09-16, 2015-03-08, 2015-03-15, 2015-03-22, 2015-03-29, 2015-04-05, 2015-04-12.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:normal-castform-form-weekly-count",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "medium",
+    "question": "As of 3 December 2026, which form of normal Castform appears in exactly five weekly entries in the promo log?",
+    "choices": [
+      "Castform (Rainy)",
+      "Castform (Snowy)",
+      "Castform",
+      "Castform (Sunny)"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "Normal Castform (Sunny) has five entries (2017-06-04, 2018-05-06, 2018-05-13, 2018-05-20, 2019-11-17); Rainy has three, Snowy two, and base Castform one. Sunny’s 2018 dates are a three-week continuation, not three separate releases.",
+    "tags": []
+  },
+  {
+    "id": "tppc:promos:shiny-dragonite-extended-weekly-run",
+    "category": "tppc",
+    "topic": "promos",
+    "difficulty": "hard",
+    "question": "As of 3 December 2026, how are ShinyDragonite's seven weekly entries in the promo log split into runs of consecutive weeks?",
+    "choices": [
+      "One six-week run and one isolated entry",
+      "Seven isolated entries",
+      "Two three-week runs and one isolated entry",
+      "One four-week run and three isolated entries"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Promos",
+      "page": "Promos",
+      "url": "https://wiki.tppc.info/index.php?title=Promos&oldid=19093",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 19093,
+      "revisionTimestamp": "2026-10-26T13:02:35Z"
+    },
+    "evidence": "ShinyDragonite is logged once on 2012-09-16 and then on six consecutive weeks from 2015-03-08 through 2015-04-12. Seven weekly entries therefore do not establish seven separate promo releases.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:clamperl-egg-mystic-water",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item can an egg from breeding two Clamperl hold?",
+    "choices": [
+      "Mystic Water",
+      "Kings Rock",
+      "Dragon Scale",
+      "Griseous Orb"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Clamperl",
+      "url": "https://wiki.tppc.info/index.php?title=Clamperl&oldid=15310#Additional_Details",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 15310,
+      "revisionTimestamp": "2020-03-24T05:37:22Z",
+      "page": "Clamperl"
+    },
+    "evidence": "Breeding two Clamperl can produce an egg holding Mystic Water. The source describes a chance, not a guaranteed item.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:dark-cave-pink-bow-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which Pokémon in Dark Cave can be found holding a Pink Bow?",
+    "choices": [
+      "Cubone",
+      "Phanpy",
+      "Aron",
+      "Gligar"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Dark Cave",
+      "url": "https://wiki.tppc.info/index.php?title=Dark_Cave&oldid=12193",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12193,
+      "revisionTimestamp": "2016-12-26T03:07:39Z",
+      "page": "Dark Cave"
+    },
+    "evidence": "The Dark Cave list marks Phanpy as a possible Pink Bow holder; the Pink Bow item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:dark-cave-spell-tag-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Which Pokémon in Dark Cave can be found holding a Spell Tag?",
+    "choices": [
+      "Cubone",
+      "Skorupi",
+      "Shuppet",
+      "Zubat"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Dark Cave",
+      "url": "https://wiki.tppc.info/index.php?title=Dark_Cave&oldid=12193",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12193,
+      "revisionTimestamp": "2016-12-26T03:07:39Z",
+      "page": "Dark Cave"
+    },
+    "evidence": "The Dark Cave list marks Shuppet as a possible Spell Tag holder; the Spell Tag item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:dark-cave-darkglasses-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Which Pokémon in Dark Cave can be found holding Darkglasses?",
+    "choices": [
+      "Golbat",
+      "Phanpy",
+      "Zubat",
+      "Poochyena"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Dark Cave",
+      "url": "https://wiki.tppc.info/index.php?title=Dark_Cave&oldid=12193",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12193,
+      "revisionTimestamp": "2016-12-26T03:07:39Z",
+      "page": "Dark Cave"
+    },
+    "evidence": "The Dark Cave list marks Poochyena as a possible Darkglasses holder; the Darkglasses item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:memorial-caves-kings-rock-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which Pokémon in Memorial Caves can be found holding a Kings Rock?",
+    "choices": [
+      "Teddiursa",
+      "Duskull",
+      "Stantler",
+      "Zigzagoon"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Memorial Caves",
+      "url": "https://wiki.tppc.info/index.php?title=Memorial_Caves&oldid=12197",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12197,
+      "revisionTimestamp": "2016-12-26T03:38:55Z",
+      "page": "Memorial Caves"
+    },
+    "evidence": "The Memorial Caves list marks Teddiursa as a possible Kings Rock holder; the Kings Rock item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:victory-path-exp-share-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Which Pokémon on Victory Path can be found holding an Exp Share?",
+    "choices": [
+      "Mr Mime",
+      "Wobbuffet",
+      "Smeargle",
+      "Spoink"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Victory Path",
+      "url": "https://wiki.tppc.info/index.php?title=Victory_Path&oldid=12945",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12945,
+      "revisionTimestamp": "2017-04-25T03:23:16Z",
+      "page": "Victory Path"
+    },
+    "evidence": "The Victory Path list marks Wobbuffet as a possible Exp Share holder; the Exp Share item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:toadstool-gardens-sweet-berry-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which Pokémon in Toadstool Gardens can be found holding a Sweet Berry?",
+    "choices": [
+      "Gossifleur",
+      "Wooloo",
+      "Ponyta (Galar)",
+      "Morelull"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Toadstool Gardens",
+      "url": "https://wiki.tppc.info/index.php?title=Toadstool_Gardens&oldid=18929",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18929,
+      "revisionTimestamp": "2026-04-05T22:02:53Z",
+      "page": "Toadstool Gardens"
+    },
+    "evidence": "The Toadstool Gardens list marks Ponyta (Galar) as a possible Sweet Berry holder; the Sweet Berry item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:meteor-hills-soft-sand-holder",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Which Pokémon in Meteor Hills can be found holding Soft Sand?",
+    "choices": [
+      "NidoranM",
+      "Vulpix",
+      "Whismur",
+      "Trapinch"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Meteor Hills",
+      "url": "https://wiki.tppc.info/index.php?title=Meteor_Hills&oldid=14443",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 14443,
+      "revisionTimestamp": "2019-05-19T21:20:05Z",
+      "page": "Meteor Hills"
+    },
+    "evidence": "The Meteor Hills list marks Trapinch as a possible Soft Sand holder; the Soft Sand item page independently lists the same Pokémon and map.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:griseous-orb-leading-pokemon",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which Pokémon must lead your roster when you search Caverns of Alph for a Griseous Orb?",
+    "choices": [
+      "Giratina",
+      "Unown",
+      "Dialga",
+      "Palkia"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Griseous Orb",
+      "url": "https://wiki.tppc.info/index.php?title=Griseous_Orb&oldid=13874",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13874,
+      "revisionTimestamp": "2019-03-02T05:15:23Z",
+      "page": "Griseous Orb"
+    },
+    "evidence": "Search Caverns of Alph with Giratina first; the item page then requires clicking the yellow object and defeating Giratina. The map page corroborates the lead-Giratina requirement.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:azure-flute-research-battle",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which battle can award an Azure Flute?",
+    "choices": [
+      "Origin Battle",
+      "Research Battle",
+      "Unown Tower Phase #1",
+      "Speed Tower"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Azure Flute",
+      "url": "https://wiki.tppc.info/index.php?title=Azure_Flute&oldid=17527",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17527,
+      "revisionTimestamp": "2024-12-23T00:29:51Z",
+      "page": "Azure Flute"
+    },
+    "evidence": "The Azure Flute item page identifies the Research Battle as its chance-based source; the Origin Tower guide gives the same reward.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:azure-flutes-roster-count",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "How many Azure Flutes do you need to attach to your roster to unlock the Origin Battle?",
+    "choices": [
+      "1",
+      "3",
+      "6",
+      "5"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Origin Tower",
+      "url": "https://wiki.tppc.info/index.php?title=Origin_Tower&oldid=17526#Origin_Battle",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17526,
+      "revisionTimestamp": "2024-12-23T00:29:38Z",
+      "page": "Origin Tower"
+    },
+    "evidence": "The Origin Tower guide requires six Azure Flutes attached to the roster before returning to the researchers; it says a specific Pokémon roster is no longer required.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:charged-rod-scrap-metal",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "What does a Charged Rod turn into when your faction loses control of the Power Plant?",
+    "choices": [
+      "Rare Metal",
+      "Rough Diamond",
+      "Training Bonus",
+      "Scrap Metal"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Charged Rod",
+      "url": "https://wiki.tppc.info/index.php?title=Charged_Rod&oldid=18559",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18559,
+      "revisionTimestamp": "2025-08-22T17:05:25Z",
+      "page": "Charged Rod"
+    },
+    "evidence": "Charged Rod expires into Scrap Metal when its faction loses Power Plant control; the Scrap Metal page corroborates this.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:twilight-rod-steel-requirement",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "With six Rare Metals attached to your roster, what Pokémon type do you need at the Evolution Gym for a Twilight Rod?",
+    "choices": [
+      "Steel",
+      "Fire",
+      "Ghost",
+      "Rock"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Twilight Rod",
+      "url": "https://wiki.tppc.info/index.php?title=Twilight_Rod&oldid=12647",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12647,
+      "revisionTimestamp": "2017-03-19T17:02:44Z",
+      "page": "Twilight Rod"
+    },
+    "evidence": "The Twilight Rod recipe uses six Rare Metals and a Steel Pokémon at the Evolution Gym. The corresponding Twilight Orb recipe uses Fire instead.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:smooth-diamond-electivire",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item must Electabuzz hold when it beats the Evolution Gym to evolve into Electivire?",
+    "choices": [
+      "Smooth Pearl",
+      "Smooth Diamond",
+      "Magnet",
+      "Charged Rod"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Smooth Diamond",
+      "url": "https://wiki.tppc.info/index.php?title=Smooth_Diamond&oldid=13899",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13899,
+      "revisionTimestamp": "2019-03-02T05:29:05Z",
+      "page": "Smooth Diamond"
+    },
+    "evidence": "Smooth Diamond evolves Electabuzz into Electivire when held for the Evolution Gym; the Electivire page agrees.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:smooth-diamond-rough-diamond-recipe",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "How many Rough Diamonds does the Research Lab recipe for one Smooth Diamond require?",
+    "choices": [
+      "5",
+      "15",
+      "10",
+      "20"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Research Lab",
+      "url": "https://wiki.tppc.info/index.php?title=Research_Lab&oldid=17904",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17904,
+      "revisionTimestamp": "2025-07-15T09:41:17Z",
+      "page": "Research Lab"
+    },
+    "evidence": "The recipe lists ten Rough Diamonds for one Smooth Diamond. This states the recipe requirement without promising that every refinement attempt succeeds.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:sapphire-shard-piplup-swap",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item gives your starter a chance of becoming ShinyPiplup or DarkPiplup in Secret Swap?",
+    "choices": [
+      "Ruby Shard",
+      "Emerald Shard",
+      "Small Charm",
+      "Sapphire Shard"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Sapphire Shard",
+      "url": "https://wiki.tppc.info/index.php?title=Sapphire_Shard&oldid=13891",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13891,
+      "revisionTimestamp": "2019-03-02T05:21:13Z",
+      "page": "Sapphire Shard"
+    },
+    "evidence": "Sapphire Shard is refined from ten Sapphire Fragments and gives a low Secret Swap chance for Shiny/Dark Piplup when held by the swapped starter. Piplup and Research Lab pages corroborate the mechanic and recipe.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:dna-splicer-kyurem-fusion",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item must Kyurem hold to fuse with Reshiram or Zekrom at N's Castle?",
+    "choices": [
+      "DNA Splicer",
+      "DNA Strand",
+      "Griseous Orb",
+      "Elemental Stone"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — DNA Splicer",
+      "url": "https://wiki.tppc.info/index.php?title=DNA_Splicer&oldid=13869",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13869,
+      "revisionTimestamp": "2019-03-02T05:12:47Z",
+      "page": "DNA Splicer"
+    },
+    "evidence": "DNA Splicer is attached to Kyurem in slot one, with Reshiram or Zekrom in slot two, for fusion at N’s Castle. The castle guide independently gives the same held item.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:gracidea-missing-radio-engineer",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Who must you defeat in the Underground Passage to get a Gracidea?",
+    "choices": [
+      "Team Rocket Grunt",
+      "Missing Radio Engineer",
+      "Twilight Mystic",
+      "Tower Tycoon"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Gracidea",
+      "url": "https://wiki.tppc.info/index.php?title=Gracidea&oldid=13873",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13873,
+      "revisionTimestamp": "2019-03-02T05:14:42Z",
+      "page": "Gracidea"
+    },
+    "evidence": "Gracidea is awarded for defeating the Missing Radio Engineer, reached through Dark Islands with Secret Key. The Shaymin guide independently names the opponent and reward.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:alph-glyph-unown-variants",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item must your starter hold to find Shiny and Dark Unown in Caverns of Alph?",
+    "choices": [
+      "Griseous Orb",
+      "Silph Scope",
+      "Alph Glyph",
+      "Secret Key"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Alph Glyph",
+      "url": "https://wiki.tppc.info/index.php?title=Alph_Glyph&oldid=13857",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 13857,
+      "revisionTimestamp": "2019-03-02T04:41:50Z",
+      "page": "Alph Glyph"
+    },
+    "evidence": "Alph Glyph reveals Shiny/Dark Unown in Caverns of Alph when attached to the starter; the map page agrees.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:exp-freeze-effect",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Which item stops its holder from earning battle experience?",
+    "choices": [
+      "Exp Share",
+      "Training Bonus",
+      "Power Boost",
+      "Exp Freeze"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Exp Freeze",
+      "url": "https://wiki.tppc.info/index.php?title=Exp_Freeze&oldid=17525",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17525,
+      "revisionTimestamp": "2024-12-23T00:26:30Z",
+      "page": "Exp Freeze"
+    },
+    "evidence": "Exp Freeze prevents the holding Pokémon from earning battle experience.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:life-orb-attack-hp-tradeoff",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which item boosts attack power by 30% but costs 10% HP each turn?",
+    "choices": [
+      "Life Orb",
+      "Charged Rod",
+      "Elemental Stone",
+      "Power Boost"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Life Orb",
+      "url": "https://wiki.tppc.info/index.php?title=Life_Orb&oldid=12861",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 12861,
+      "revisionTimestamp": "2017-04-14T12:47:07Z",
+      "page": "Life Orb"
+    },
+    "evidence": "The Life Orb page describes a 30% attack-power boost with a 10%-HP cost each turn.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:training-bonus-challenge-only",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which challenge is the Training Bonus experience boost limited to?",
+    "choices": [
+      "Speed Tower",
+      "Training Challenge",
+      "Battle Roulette",
+      "SS Anne"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "name": "TPPC Wiki — Training Bonus",
+      "url": "https://wiki.tppc.info/index.php?title=Training_Bonus&oldid=17116",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 17116,
+      "revisionTimestamp": "2023-11-11T18:10:10Z",
+      "page": "Training Bonus"
+    },
+    "evidence": "Training Bonus gives a 10% experience boost specifically in the Training Challenge.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:audinite-hatching-reward",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "medium",
+    "question": "Which Mega Stone do you get for hatching 100 eggs?",
+    "choices": [
+      "Lopunnite",
+      "Kangaskhanite",
+      "Audinite",
+      "Beedrillite"
+    ],
+    "answerIndex": 2,
+    "source": {
+      "name": "TPPC Wiki — Breeding Guide",
+      "url": "https://wiki.tppc.info/index.php?title=Breeding_Guide&oldid=18917#Hatching_Rewards",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 18917,
+      "revisionTimestamp": "2026-03-01T22:46:55Z",
+      "page": "Breeding Guide"
+    },
+    "evidence": "The Breeding Guide awards Audinite for hatching 100 eggs; the Audinite item page corroborates that threshold.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:silph-scope-lavender-tower",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "Where does Silph Scope let you identify Pokémon so you can battle them?",
+    "choices": [
+      "Unown Tower",
+      "Origin Tower",
+      "Battle Frontier",
+      "Lavender Tower"
+    ],
+    "answerIndex": 3,
+    "source": {
+      "name": "TPPC Wiki — Silph Scope",
+      "url": "https://wiki.tppc.info/index.php?title=Silph_Scope&oldid=344",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 344,
+      "revisionTimestamp": "2011-07-24T04:26:53Z",
+      "page": "Silph Scope"
+    },
+    "evidence": "The Silph Scope item page says it lets players identify and battle the Pokémon in Lavender Tower; the tower guide distinguishes rosters with and without it.",
+    "tags": []
+  },
+  {
+    "id": "tppc:items:amulet-coin-cash",
+    "category": "tppc",
+    "topic": "items",
+    "difficulty": "easy",
+    "question": "What does an Amulet Coin double after a battle?",
+    "choices": [
+      "Cash earned",
+      "Experience earned",
+      "Team Stat points earned",
+      "Held-item drop chance"
+    ],
+    "answerIndex": 0,
+    "source": {
+      "name": "TPPC Wiki — Amulet Coin",
+      "url": "https://wiki.tppc.info/index.php?title=Amulet_Coin&oldid=16918",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "revisionId": 16918,
+      "revisionTimestamp": "2023-07-15T14:30:37Z",
+      "page": "Amulet Coin"
+    },
+    "evidence": "Amulet Coin doubles the cash earned after a battle.",
+    "tags": []
   }
 ]

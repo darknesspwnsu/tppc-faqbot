@@ -20,7 +20,7 @@ import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
-import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
+import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
 
 const CURATED_FILES = [
   "data/trivia_questions.json",
@@ -196,7 +196,7 @@ function resolveQuestionSelection({ category = "all", difficulty = "all", recent
     ? chooseOne(["easy", "medium", "hard"])
     : difficulty;
   const selectedCategory = category === "all"
-    ? chooseOne(["pokemon", "tppc"])
+    ? (Math.random() < TPPC_CATEGORY_CHANCE ? "tppc" : "pokemon")
     : category;
 
   if (selectedCategory === "pokemon") {

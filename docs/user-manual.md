@@ -489,6 +489,10 @@ source credit, and the answer buttons become disabled.
 
 TPPC rounds draw from wiki history, staff profiles, and Pokémon-page notes,
 including retired mechanics, old challenge prizes, and unusual release stories.
+They also include mod-Pokémon ownership, main trainer IDs, item sources and
+uses, and documented promo-history counts. Mixed rounds are 40% TPPC and 60%
+Pokémon; staff can still choose either category explicitly. Golden Day
+questions are always easy. Count questions specify their snapshot and units.
 Each TPPC answer links to its wiki source after the round closes.
 
 Scheduled loot and Pokémon word challenges use matching gold and teal cards.

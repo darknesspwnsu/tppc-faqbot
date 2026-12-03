@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComponentType, MessageFlags } from "discord.js";
 
-import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS } from "../../configs/trivia.js";
+import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE } from "../../configs/trivia.js";
 import { EVENT_ACCENTS } from "../../shared/event_cards.js";
 import { __testables } from "../../tools/trivia.js";
 import { buttonsOf, componentsOf, textOf } from "../helpers/discord_components.js";
@@ -35,7 +35,7 @@ describe("trivia helpers", () => {
     expect(questions).toHaveLength(raw.length);
     expect(new Set(questions.map(question => question.id)).size).toBe(questions.length);
     expect(new Set(questions.map(question => question.question.toLowerCase())).size).toBe(questions.length);
-    expect(new Set(questions.map(question => question.topic))).toEqual(new Set(["history", "staff", "pokemon-notes"]));
+    expect(new Set(questions.map(question => question.topic))).toEqual(new Set(["history", "staff", "pokemon-notes", "items", "promos"]));
     for (const difficulty of ["easy", "medium", "hard"]) {
       expect(questions.some((question) => question.difficulty === difficulty)).toBe(true);
     }
@@ -49,9 +49,29 @@ describe("trivia helpers", () => {
       expect(new URL(question.source.url).protocol).toBe("https:");
       expect(question.source.referenceOnly).toBe(true);
       expect(question.source.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(question.source.page.trim().length).toBeGreaterThan(0);
+      expect(String(question.source.revisionId)).toMatch(/^\d+$/);
+      expect(Number.isFinite(Date.parse(question.source.revisionTimestamp))).toBe(true);
+      const sourceUrl = new URL(question.source.url);
+      expect(sourceUrl.searchParams.get("oldid")).toBe(String(question.source.revisionId));
+      expect(sourceUrl.searchParams.get("title")).toBe(question.source.page.replace(/ /g, "_"));
       expect(question.evidence.trim().length).toBeGreaterThan(15);
     }
     expect(questions.some(question => question.id === "goldenize-result-slot")).toBe(false);
+  });
+
+  it("keeps every TPPC Golden Day question easy and explicitly tagged", () => {
+    const questions = JSON.parse(fs.readFileSync(new URL("../../data/trivia_questions.json", import.meta.url), "utf8"));
+    const goldenDay = questions.filter(question => question.tags?.includes("golden-day"));
+    expect(goldenDay.length).toBeGreaterThan(0);
+    for (const question of goldenDay) expect(question.difficulty, question.id).toBe("easy");
+    for (const question of questions) {
+      const content = [question.question, question.evidence, question.source.page].join(" ");
+      if (/golden[\s_-]*day|goldeni[sz]/i.test(content)) {
+        expect(question.tags, question.id).toContain("golden-day");
+        expect(question.difficulty, question.id).toBe("easy");
+      }
+    }
   });
 
   it("loads a varied Pokemon bank at every difficulty without silently dropping entries", () => {
@@ -122,6 +142,29 @@ describe("trivia helpers", () => {
     for (const [number, name] of [[666, "Vivillon"], [777, "Togedemaru"], [1000, "Gholdengo"]]) {
       const q = dex.find((q) => q.dexDirection === "name" && q.dexNumber === number);
       expect(q.choices[q.answerIndex]).toBe(name);
+    }
+  });
+
+  it.each([
+    [0, "tppc"],
+    [0.399999, "tppc"],
+    [0.4, "pokemon"],
+    [0.999999, "pokemon"],
+  ])("reserves 40 percent of mixed trivia for TPPC at draw %s", (draw, category) => {
+    expect(TPPC_CATEGORY_CHANCE).toBe(0.4);
+    vi.spyOn(Math, "random").mockReturnValue(0.5).mockReturnValueOnce(draw);
+    expect(resolveQuestionSelection({ category: "all", difficulty: "medium" }))
+      .toMatchObject({ category, difficulty: "medium" });
+  });
+
+  it("keeps explicitly selected trivia categories unchanged", () => {
+    const random = vi.spyOn(Math, "random");
+    for (const category of ["tppc", "pokemon"]) {
+      for (const draw of [0, 0.999999]) {
+        random.mockReturnValue(draw);
+        expect(resolveQuestionSelection({ category, difficulty: "medium" }))
+          .toMatchObject({ category, difficulty: "medium" });
+      }
     }
   });
 
