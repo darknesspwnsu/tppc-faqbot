@@ -36,7 +36,7 @@ export const AVATAR_ROTATION_RULES = [
   {
     id: "christmas",
     ranges: [{ start: { month: 11, day: 1 }, end: { month: 11, day: 31 } }],
-    file: "assets/avatars/christmas.png",
+    file: "assets/avatars/christmas-v2.png",
   },
   {
     id: "default",
