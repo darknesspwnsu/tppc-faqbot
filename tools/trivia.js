@@ -35,6 +35,7 @@ const DEFAULT_CATEGORY = "all";
 const DEFAULT_DIFFICULTY = "all";
 const SCHEDULER_TICK_MS = 60_000;
 const STARTUP_DELAY_MS = 5_000;
+const UNWON_RESULT_DELETE_DELAY_MS = 5_000;
 const MIN_CADENCE_MINUTES = 5;
 const MAX_CADENCE_MINUTES = 7 * 24 * 60;
 const MIN_DURATION_SECONDS = 10;
@@ -425,6 +426,20 @@ async function finishTrivia(state) {
     logger.warn("trivia.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
     activeByGuild.delete(String(state.guildId));
+  }
+
+  if (!winners.length && !awardFailed) {
+    startTimeout({
+      label: `trivia:${state.guildId}:delete_unwon`,
+      ms: UNWON_RESULT_DELETE_DELAY_MS,
+      fn: async () => {
+        try {
+          await state.message.delete?.();
+        } catch (err) {
+          logger.warn("trivia.unwon_delete.failed", { guildId: state.guildId, error: logger.serializeError(err) });
+        }
+      },
+    });
   }
 }
 

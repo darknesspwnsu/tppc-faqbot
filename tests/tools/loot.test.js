@@ -127,7 +127,7 @@ describe("loot wallet rewards", () => {
       }
       return [{ affectedRows: 1 }];
     });
-    resultMessage = { edit: vi.fn(async () => {}) };
+    resultMessage = { edit: vi.fn(async () => {}), delete: vi.fn(async () => {}) };
     channel = { isTextBased: () => true, send: vi.fn(async () => resultMessage) };
     registerLoot({
       listener: () => {},
@@ -161,6 +161,8 @@ describe("loot wallet rewards", () => {
       winners: [{ userId: "first", displayName: "first" }], points: 1 });
     expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("earned **1 point**");
     expect(buttonsOf(resultMessage.edit.mock.lastCall[0])).toMatchObject([{ custom_id: customId, disabled: true }]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
   it("credits all eligible claimants together in all mode", async () => {
@@ -175,6 +177,8 @@ describe("loot wallet rewards", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "loot-wallet", source: "loot",
       winners: [{ userId: "first", displayName: "first" }, { userId: "second", displayName: "second" }], points: 1 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
   it("enters random claimants privately and awards only the selected winner at timeout", async () => {
@@ -189,6 +193,8 @@ describe("loot wallet rewards", () => {
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "loot-wallet", source: "loot",
       winners: [{ userId: "second", displayName: "second" }], points: 1 });
     expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("Eligible claims: **2**");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
   it("keeps duplicate and ended claims private and ineligible", async () => {
@@ -205,13 +211,80 @@ describe("loot wallet rewards", () => {
       winners: [{ userId: "first", displayName: "first" }], points: 1 });
   });
 
-  it("expires an unclaimed chest and disables its original button", async () => {
-    const customId = await startDrop("random");
-    await vi.advanceTimersByTimeAsync(30_000);
+  it.each(["random", "first", "all"])("deletes an unclaimed %s chest five seconds after closing its original card", async (mode) => {
+    const customId = await startDrop(mode);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(resultMessage.edit).not.toHaveBeenCalled();
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     const payload = resultMessage.edit.mock.lastCall[0];
     expect(textOf(payload)).toContain("Nobody claimed the chest in time.");
     expect(buttonsOf(payload)).toMatchObject([{ custom_id: customId, disabled: true }]);
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "loot-wallet", source: "loot", winners: [], points: 1 });
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultMessage.delete).toHaveBeenCalledTimes(1);
+    expect(channel.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the cleanup delay only after the expired result is shown", async () => {
+    let showResult;
+    resultMessage.edit.mockImplementationOnce(() => new Promise((resolve) => { showResult = resolve; }));
+    await startDrop("random");
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(resultMessage.edit).toHaveBeenCalledTimes(1);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    showResult();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultMessage.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["rejected", "thrown", "missing", "non-promise"])("handles %s deletion without affecting the next active chest", async (failure) => {
+    const expiredMessage = resultMessage;
+    const deleteMessage = expiredMessage.delete;
+    const error = new Error("Missing permissions");
+    if (failure === "missing") delete expiredMessage.delete;
+    else deleteMessage.mockImplementationOnce(failure === "thrown"
+      ? () => { throw error; }
+      : failure === "rejected" ? async () => { throw error; } : () => undefined);
+    await startDrop("random");
+    await vi.advanceTimersByTimeAsync(30_000);
+    const nextMessage = { edit: vi.fn(async () => {}), delete: vi.fn(async () => {}) };
+    channel.send.mockResolvedValueOnce(nextMessage);
+    const nextCustomId = await startDrop("all");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(deleteMessage).toHaveBeenCalledTimes(failure === "missing" ? 0 : 1);
+    expect(nextMessage.delete).not.toHaveBeenCalled();
+    expect(nextMessage.edit).not.toHaveBeenCalled();
+    await claim(click(nextCustomId, "next-winner"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(textOf(nextMessage.edit.mock.lastCall[0])).toContain("<@next-winner> earned");
+    expect(nextMessage.delete).not.toHaveBeenCalled();
+  });
+
+  it("still cleans up an unclaimed chest five seconds after its closed result edit fails", async () => {
+    resultMessage.edit.mockRejectedValueOnce(new Error("Missing permissions"));
+    await startDrop("random");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(resultMessage.edit).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resultMessage.delete).toHaveBeenCalledTimes(1);
+    await startDrop();
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains an empty chest if awarding points fails", async () => {
+    mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
+    await startDrop("random");
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(resultMessage.edit).toHaveBeenCalledTimes(1);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
   it("credits every all-mode winner even when the public recap is shortened", async () => {
@@ -228,6 +301,8 @@ describe("loot wallet rewards", () => {
     await claim(click(customId, "first"));
     expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("points could not be saved");
     expect(textOf(resultMessage.edit.mock.lastCall[0])).not.toContain("earned");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
     await startDrop();
     expect(channel.send).toHaveBeenCalledTimes(2);
   });

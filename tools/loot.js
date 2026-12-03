@@ -23,6 +23,7 @@ const DEFAULT_CLAIM_SECONDS = 30;
 const DEFAULT_MODE = "random";
 const SCHEDULER_TICK_MS = 60_000;
 const STARTUP_DELAY_MS = 5_000;
+const EMPTY_RESULT_DELETE_DELAY_MS = 5_000;
 const MIN_CADENCE_MINUTES = 5;
 const MAX_CADENCE_MINUTES = 7 * 24 * 60;
 const MIN_CLAIM_SECONDS = 10;
@@ -276,6 +277,20 @@ async function finishLoot(state, firstWinner = null) {
     logger.warn("loot.result_edit.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   } finally {
     activeByGuild.delete(String(state.guildId));
+  }
+
+  if (!claimants.length && !awardFailed) {
+    startTimeout({
+      label: `loot:${state.guildId}:delete_empty`,
+      ms: EMPTY_RESULT_DELETE_DELAY_MS,
+      fn: async () => {
+        try {
+          await state.message.delete?.();
+        } catch (err) {
+          logger.warn("loot.empty_delete.failed", { guildId: state.guildId, error: logger.serializeError(err) });
+        }
+      },
+    });
   }
 }
 
