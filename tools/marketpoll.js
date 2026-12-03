@@ -463,7 +463,7 @@ function buildHelpText(prefix = "!", showExport = false) {
     `• \`${prefix}marketpoll status\``,
     `• \`${prefix}marketpoll history [asset_or_name] [gender] [limit]\``,
     `• \`${prefix}marketpoll leaderboard [limit]\``,
-    ...(showExport ? [`• \`${prefix}marketpoll export [YYYY-MM-DD] [YYYY-MM-DD]\` — DM polls from this server (Administrator). Dates use TPPC time and include both days. Omit dates for all history.`] : []),
+    ...(showExport ? [`• \`${prefix}marketpoll export [YYYY-MM-DD] [YYYY-MM-DD]\` — DM polls from this server (admin/privileged). Dates use TPPC time and include both days. Omit dates for all history.`] : []),
     "",
     "**Admin/Privileged**",
     `• \`${prefix}marketpoll config show\``,
@@ -1879,16 +1879,15 @@ export function registerMarketPoll(register) {
       const tokens = tokenizeArgs(rest);
       const sub = String(tokens.shift() || "help").toLowerCase();
       const isAdmin = isAdminOrPrivileged(message);
-      const canExport = isAdmin && isAdminOrPrivileged(message, { administratorOnly: true });
 
       if (sub === "help") {
-        await message.reply(buildHelpText(prefix, canExport));
+        await message.reply(buildHelpText(prefix, isAdmin));
         return;
       }
 
       if (sub === "export") {
-        if (!canExport) {
-          await message.reply("You need the Discord Administrator permission to export this server’s polls.");
+        if (!isAdmin) {
+          await message.reply("Only admins and privileged users can export this server’s polls.");
           return;
         }
         const dates = parseMarketPollExportDates(tokens);
@@ -1952,7 +1951,7 @@ export function registerMarketPoll(register) {
         return;
       }
 
-      await message.reply(buildHelpText(prefix, canExport));
+      await message.reply(buildHelpText(prefix, isAdmin));
     },
     help: "!marketpoll <help|status|history|leaderboard|config|seeds|tiers|poll now> — market poll tools",
     opts: {

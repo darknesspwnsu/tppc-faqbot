@@ -306,9 +306,9 @@ Golden market preference tooling (base-stage Goldens only).
 - `!marketpoll history [asset_or_name] [gender] [limit]`
 - `!marketpoll leaderboard [limit]`
 
-**Discord Administrator only**
+**Admin/privileged exports:**
 
-- `!marketpoll export` sends the requesting admin a CSV with one row for every stored poll in this server. It works while polling is paused. Large exports arrive in numbered DMs, one CSV of up to 8 MiB per message. Import ID columns as text in your spreadsheet.
+- `!marketpoll export` sends the requesting admin or privileged user a CSV with one row for every stored poll in this server. It works while polling is paused. Large exports arrive in numbered DMs, one CSV of up to 8 MiB per message. Import ID columns as text in your spreadsheet.
 - `!marketpoll export 2026-11-30` selects polls started on November 30 in TPPC time (America/New_York).
 - `!marketpoll export 2026-11-01 2026-11-30` selects polls started from November 1 through November 30, inclusive.
 

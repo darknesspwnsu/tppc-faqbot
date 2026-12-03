@@ -1,6 +1,6 @@
 # MarketPoll production audit
 
-For the raw spreadsheet, run `!marketpoll export` in the Discord server with the Administrator permission. The bot DMs you every stored poll for that server, including open, failed, low-turnout, and exhibition polls. Each CSV includes a header and complete rows. Large exports arrive in numbered parts of up to 8 MiB each. Import the ID columns as text to keep all their digits.
+For the raw spreadsheet, run `!marketpoll export` in the Discord server as an admin or configured privileged user. The bot DMs you every stored poll for that server, including open, failed, low-turnout, and exhibition polls. Each CSV includes a header and complete rows. Large exports arrive in numbered parts of up to 8 MiB each. Import the ID columns as text to keep all their digits.
 
 For final vote totals before a break, run `!marketpoll config enabled off` and leave the bot running until `!marketpoll status` shows zero open polls. You can then export while polling is paused.
 

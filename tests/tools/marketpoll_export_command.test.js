@@ -7,7 +7,7 @@ import { registerMarketPoll } from "../../tools/marketpoll.js";
 import { getMarketPollSettings, iterateMarketPollExportPages } from "../../tools/marketpoll_store.js";
 
 vi.mock("tsx/esm/api", () => ({
-  tsImport: async () => ({ default: { "test-guild": { users: ["privileged-user"], roles: [] } } }),
+  tsImport: async () => ({ default: { "test-guild": { users: ["privileged-user"], roles: ["privileged-role"] } } }),
 }));
 
 vi.mock("../../tools/marketpoll_store.js", async importOriginal => ({
@@ -60,18 +60,46 @@ describe("!marketpoll export delivery", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("requires Administrator before reading or sending, even for a privileged member or server manager", async () => {
-    const privilegedMember = message({ guild: "test-guild", user: "privileged-user", permissions: 0n });
-    expect(isAdminOrPrivileged(privilegedMember)).toBe(true);
-    for (const member of [privilegedMember, message({ permissions: PermissionsBitField.Flags.ManageGuild }), message({ permissions: 0n })]) {
+  it("denies ordinary members and privileges from a different server before reading or sending", async () => {
+    for (const member of [
+      message({ permissions: 0n }),
+      message({ permissions: 0n, user: "privileged-user" }),
+      message({ permissions: 0n, roles: ["privileged-role"] }),
+      message({ permissions: 0n, guild: "test-guild", roles: ["unrelated-role"] }),
+    ]) {
       await run(member);
-      expect(member.reply).toHaveBeenCalledWith(expect.stringMatching(/Administrator/));
+      expect(member.reply).toHaveBeenCalledWith(expect.stringMatching(/Only admins and privileged users/));
       expect(member.author.send).not.toHaveBeenCalled();
     }
     const dm = message({ guild: null });
     await run(dm);
     expect(dm.author.send).not.toHaveBeenCalled();
     expect(iterateMarketPollExportPages).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Administrator", {}],
+    ["server manager", { permissions: PermissionsBitField.Flags.ManageGuild }],
+    ["configured user", { guild: "test-guild", user: "privileged-user", permissions: 0n }],
+    ["configured role", { guild: "test-guild", roles: ["privileged-role"], permissions: 0n }],
+  ])("allows the standard %s access to export and its help entry", async (_label, options) => {
+    const member = message(options);
+    expect(isAdminOrPrivileged(member)).toBe(true);
+    iterateMarketPollExportPages.mockReturnValue([]);
+    await run(member, "help");
+    expect(member.reply).toHaveBeenLastCalledWith(expect.stringContaining("marketpoll export"));
+    await run(member);
+    expect(iterateMarketPollExportPages).toHaveBeenCalledExactlyOnceWith({ guildId: member.guildId });
+    expect(member.author.send).toHaveBeenCalledOnce();
+    expect(member.reply).toHaveBeenLastCalledWith(expect.stringContaining("Sent all 0 MarketPoll records"));
+  });
+
+  it("does not advertise staff-only export to an ordinary member", async () => {
+    const member = message({ permissions: 0n });
+    await run(member, "help");
+    expect(member.reply.mock.lastCall[0]).not.toContain("marketpoll export");
+    expect(iterateMarketPollExportPages).not.toHaveBeenCalled();
+    expect(member.author.send).not.toHaveBeenCalled();
   });
 
   it.each([
