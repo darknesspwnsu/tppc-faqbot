@@ -7,8 +7,8 @@ rounds do not scrape websites or depend on a trivia API being available.
 
 The TPPC bank contains 186 questions: 48 on history
 and retired features, 53 on staff profiles and prizes, 54 on Pokémon-page notes,
-24 on items, and 7 on promo history. Mixed rounds choose TPPC 40% of the time
-and Pokémon 60%; an explicit category always uses that category. Questions are
+24 on items, and 7 on promo history. Mixed rounds choose TPPC 60% of the time
+and Pokémon 40%; an explicit category always uses that category. Questions are
 selected from the bundled bank within the configured difficulty.
 
 ## TPPC wiki sources
@@ -50,7 +50,7 @@ These results credit “TPPC community review” without inventing a wiki citati
 
 ### Difficulty for TPPC players
 
-The bank has 42 easy, 105 medium, and 39 hard questions. Ratings use an
+The bank has 73 easy, 75 medium, and 38 hard questions. Ratings use an
 established player's familiarity rather than the age of the fact:
 
 - **Easy:** recognizable community associations, familiar items and mechanics,
@@ -74,17 +74,19 @@ as factual references with `referenceOnly: true`.
 The existing `wiki_titles.json` contains 1,648 titles for link lookup. There is
 no live wiki fetch or automatic question generation when a round starts.
 
-### Manual review bookmark
+### Completed manual review
 
-The first December 3 review stopped at the original medium question 24:
-`tppc:history:early-transfers-one-way` — “How were TPPC’s original Pokémon
-transfers different from today’s trades?” This was medium question 22 in the v2
-review file. The original file and v2 remain unchanged so existing annotations
-can still be located. The later pass also applies eight hard-question downgrades
-and Jigglypuff's trainer-ID distractors, replaces the old Vanillite outcome
-question with the egg-hatching question, and adds the easy unique-ID question.
-Unannotated entries still await manual review; these edits do not mark the whole
-bank as reviewed by the user.
+The user completed the TPPC bank review on December 3, 2026. The final pass
+applied all 54 annotations: revised difficulty ratings, more plausible choices,
+and clearer wording. The 2022 and 2024 Valentine questions share the requested
+choice set, with each answer index preserved for its own correct pair. The
+Rotom breeding question asks for the full placement requirement, so an option
+that unnecessarily restricts Rotom to slot 2 is not also correct. The forum
+software names were verified against official project/vendor sources.
+
+The original review file and earlier revisions remain unchanged so their line
+annotations can still be located. The final review copy uses stable IDs as well
+as the new numbering. Every Golden Day question remains easy.
 
 ## Provenance and licenses
 
@@ -222,16 +224,32 @@ npx vitest run tests/tools/trivia.test.js tests/tools/trivia.answers.test.js --m
 ```
 
 Restart the bot to load the changed bank. Successfully posted questions, including
-unanswered rounds, are recorded per server in `trivia_question_history`. History
+unanswered rounds, are recorded per server in `trivia_question_history`. Recent history
 survives restarts and score resets. Selection targets a 14-day cooldown; manual
 and scheduled rounds use the same history. A failed post does not consume a
 question. The default schedule remains one round every three hours.
 
 Category, difficulty, and the 15% dex draw happen before cooldown filtering, so
-history does not alter the 40% TPPC / 60% Pokémon split. If every question in the
+history does not alter the 60% TPPC / 40% Pokémon split. If every question in the
 chosen pool is within its cooldown, selection falls back to the least recently
 shown question, with random tie-breaking. This keeps narrowly filtered games
 available; the cooldown is a target rather than a strict guarantee for tiny
-pools. At the default cadence there are 112 rounds in 14 days, roughly 45 TPPC
+pools. At the default cadence there are 112 rounds in 14 days, roughly 67 TPPC
 rounds spread over three difficulties. History cannot reconstruct rounds posted
 before this feature was installed.
+
+### Memory and storage limits
+
+The table keeps one timestamp per server/question, updated in place. Reads only
+load the last 14 days. An index on `last_asked_at_ms` supports global retention
+cleanup, including inactive servers: the scheduler deletes at most 1,000 expired
+rows per batch, hourly when caught up and once a minute while batches remain
+full. Cleanup runs even with automatic rounds disabled. Expired rows free space
+for MySQL to reuse; the bot does not rebuild tables on each cleanup.
+
+Successful history reads are used for the current selection and then discarded.
+The RAM fallback cache is capped at 100 servers with least-recently-used eviction.
+Each server retains at most 20 recent IDs and one pending timestamp per known
+question; a successful database write removes that pending timestamp. Inactive
+cache entries and individual timestamps expire after 14 days when next accessed.
+No per-round history or per-member answer data is stored in this history table.

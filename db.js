@@ -4,7 +4,7 @@ import "dotenv/config";
 import { logger } from "./shared/logger.js";
 import { SHOP_SCHEMA } from "./tools/shop_schema.js";
 import { initializePoints } from "./tools/points_store.js";
-import { TRIVIA_HISTORY_SCHEMA } from "./tools/trivia_history_schema.js";
+import { ensureTriviaHistoryRetentionIndex, TRIVIA_HISTORY_SCHEMA } from "./tools/trivia_history_schema.js";
 
 let pool;
 
@@ -598,6 +598,7 @@ export async function initDb() {
   );
 
   for (const sql of TRIVIA_HISTORY_SCHEMA) await execDb(db, sql, [], "init.trivia_question_history");
+  await ensureTriviaHistoryRetentionIndex(db);
 
   await execDb(
     db,

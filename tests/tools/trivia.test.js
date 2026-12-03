@@ -193,11 +193,11 @@ describe("trivia helpers", () => {
 
   it.each([
     [0, "tppc"],
-    [0.399999, "tppc"],
-    [0.4, "pokemon"],
+    [0.599999, "tppc"],
+    [0.6, "pokemon"],
     [0.999999, "pokemon"],
-  ])("reserves 40 percent of mixed trivia for TPPC at draw %s", (draw, category) => {
-    expect(TPPC_CATEGORY_CHANCE).toBe(0.4);
+  ])("reserves 60 percent of mixed trivia for TPPC at draw %s", (draw, category) => {
+    expect(TPPC_CATEGORY_CHANCE).toBe(0.6);
     vi.spyOn(Math, "random").mockReturnValue(0.5).mockReturnValueOnce(draw);
     expect(resolveQuestionSelection({ category: "all", difficulty: "medium" }))
       .toMatchObject({ category, difficulty: "medium" });

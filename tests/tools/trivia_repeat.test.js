@@ -127,7 +127,7 @@ describe("trivia repeat selection and posting", () => {
     }
   );
 
-  it.each([[0, "tppc"], [0.399999, "tppc"], [0.4, "pokemon"], [0.999999, "pokemon"]])(
+  it.each([[0, "tppc"], [0.599999, "tppc"], [0.6, "pokemon"], [0.999999, "pokemon"]])(
     "retains the mixed-category probability under exhaustion at %s", (draw, category) => {
       vi.spyOn(Math, "random").mockReturnValue(0.5).mockReturnValueOnce(draw);
       expect(trivia.resolveQuestionSelection({ category: "all", difficulty: "medium", history: recentHistory() }).category)
@@ -266,5 +266,35 @@ describe("trivia repeat selection and posting", () => {
     expect(await trivia.postTrivia(setting("guild-a", { difficulty: "missing" })))
       .toEqual({ ok: false, reason: "no_question" });
     expect((await trivia.postTrivia(setting())).ok).toBe(true);
+  });
+
+  it("runs global retention hourly and drains full batches on the next minute", async () => {
+    const deletes = () => mocks.execute.mock.calls.filter(([sql]) => sql.includes("DELETE FROM trivia_question_history"));
+    await trivia.pruneHistoryIfDue(NOW_MS);
+    await trivia.pruneHistoryIfDue(NOW_MS + 3_599_999);
+    expect(deletes()).toHaveLength(1);
+    mocks.execute.mockResolvedValueOnce([{ affectedRows: 1000 }]);
+    await trivia.pruneHistoryIfDue(NOW_MS + 3_600_000);
+    await trivia.pruneHistoryIfDue(NOW_MS + 3_659_999);
+    expect(deletes()).toHaveLength(2);
+    await trivia.pruneHistoryIfDue(NOW_MS + 3_660_000);
+    expect(deletes()).toHaveLength(3);
+    for (const [sql, params] of deletes()) {
+      expect(sql).toMatch(/LIMIT 1000\s*$/);
+      expect(params).toHaveLength(1);
+    }
+  });
+
+  it("allows only one cleanup in flight and retries failures on the next minute", async () => {
+    let rejectCleanup;
+    mocks.execute.mockImplementationOnce(() => new Promise((_, reject) => { rejectCleanup = reject; }));
+    const cleanup = trivia.pruneHistoryIfDue(NOW_MS);
+    await trivia.pruneHistoryIfDue(NOW_MS);
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    rejectCleanup(new Error("cleanup unavailable"));
+    await cleanup;
+    expect(mocks.logWarn).toHaveBeenCalledWith("trivia.history_prune.failed", expect.any(Object));
+    await trivia.pruneHistoryIfDue(NOW_MS + 60_000);
+    expect(mocks.execute).toHaveBeenCalledTimes(2);
   });
 });

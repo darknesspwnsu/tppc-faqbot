@@ -490,7 +490,7 @@ source credit, and the answer buttons become disabled.
 TPPC rounds draw from wiki history, staff profiles, and Pokémon-page notes,
 including retired mechanics, old challenge prizes, and unusual release stories.
 They also include mod-Pokémon ownership, main trainer IDs, item sources and
-uses, and documented promo-history counts. Mixed rounds are 40% TPPC and 60%
+uses, and documented promo-history counts. Mixed rounds are 60% TPPC and 40%
 Pokémon; staff can still choose either category explicitly. Golden Day
 questions are always easy. Count questions specify their snapshot and units.
 TPPC answers show their wiki source or manual community-review credit after
@@ -513,7 +513,8 @@ are selected evenly so larger sections do not dominate. Each server targets a
 14-day cooldown per question, shared by manual and scheduled rounds. This history
 survives restarts and score resets. If the selected category/difficulty pool runs
 out of eligible questions, the oldest shown question becomes available again.
-The default cadence remains one round every three hours.
+The default cadence remains one round every three hours. Expired history is
+removed automatically, and the memory cache has a fixed server limit.
 Question banks are bundled locally, with source credits shown after each round.
 Hard rounds include historical battle quirks, move/Ability/item interactions,
 unusual evolution conditions, challenge rules, and spin-off details.

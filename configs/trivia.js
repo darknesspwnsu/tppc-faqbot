@@ -1,8 +1,9 @@
-// Mixed-category rounds use 40% TPPC and 60% Pokémon; explicit categories stay fixed.
-export const TPPC_CATEGORY_CHANCE = 0.4;
+// Mixed-category rounds use 60% TPPC and 40% Pokémon; explicit categories stay fixed.
+export const TPPC_CATEGORY_CHANCE = 0.6;
 // Dex questions are occasional landmarks, not arbitrary number memorization.
 export const POKEMON_DEX_CHANCE = 0.15;
 export const TRIVIA_RECENT_QUESTION_LIMIT = 20;
+export const TRIVIA_HISTORY_MEMORY_GUILD_LIMIT = 100;
 // Per-server soft target; exhausted selection groups fall back to their oldest question.
 export const TRIVIA_QUESTION_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 

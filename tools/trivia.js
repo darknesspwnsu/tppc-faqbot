@@ -15,13 +15,14 @@ import {
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { awardPoints } from "./points_store.js";
-import { loadTriviaQuestionHistory, recordTriviaQuestionShown } from "./trivia_history_store.js";
+import { loadTriviaQuestionHistory, pruneExpiredTriviaQuestionHistory, recordTriviaQuestionShown } from "./trivia_history_store.js";
+import { TriviaHistoryMemory } from "./trivia_history_memory.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
-import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_QUESTION_COOLDOWN_MS, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
+import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_QUESTION_COOLDOWN_MS } from "../configs/trivia.js";
 
 const CURATED_FILES = [
   "data/trivia_questions.json",
@@ -49,9 +50,10 @@ const LETTERS = ["A", "B", "C", "D"];
 const POINTS_BY_DIFFICULTY = { easy: 1, medium: 2, hard: 2 };
 
 const activeByGuild = new Map();
-const recentQuestionsByGuild = new Map();
-const questionHistoryByGuild = new Map();
 const postingByGuild = new Set();
+let historyMemory = null;
+let historyPruneInFlight = null;
+let nextHistoryPruneAtMs = 0;
 
 let clientRef = null;
 let schedulerBooted = false;
@@ -202,6 +204,24 @@ function mergeQuestionHistory(persisted, local = new Map()) {
     merged.set(questionId, Math.max(merged.get(questionId) ?? 0, askedAtMs));
   }
   return merged;
+}
+
+function getHistoryMemory() {
+  historyMemory ??= new TriviaHistoryMemory(loadCuratedQuestions().map(question => question.id));
+  return historyMemory;
+}
+
+async function pruneHistoryIfDue(nowMs = Date.now()) {
+  if (historyPruneInFlight || nowMs < nextHistoryPruneAtMs) return;
+  // One bounded batch; retry on the next tick if it fills or storage fails.
+  nextHistoryPruneAtMs = nowMs + SCHEDULER_TICK_MS;
+  historyPruneInFlight = pruneExpiredTriviaQuestionHistory({ nowMs, limit: 1000 })
+    .then(count => {
+      nextHistoryPruneAtMs = nowMs + (count >= 1000 ? SCHEDULER_TICK_MS : 60 * SCHEDULER_TICK_MS);
+    })
+    .catch(error => logger.warn("trivia.history_prune.failed", { error: logger.serializeError(error) }))
+    .finally(() => { historyPruneInFlight = null; });
+  await historyPruneInFlight;
 }
 
 function buildPokemonQuestion(difficulty, recentIds = [], selection = {}) {
@@ -486,9 +506,11 @@ async function postTrivia(setting, overrides = {}) {
   // Acquire before the first await so manual and scheduled starts cannot race.
   postingByGuild.add(guildId);
   try {
+    const memory = getHistoryMemory();
+    const { recentIds, pendingHistory } = memory.get(guildId);
     let history;
     try {
-      history = mergeQuestionHistory(await loadTriviaQuestionHistory(guildId), questionHistoryByGuild.get(guildId));
+      history = mergeQuestionHistory(await loadTriviaQuestionHistory(guildId), pendingHistory);
     } catch (err) {
       logger.error("trivia.history_load.failed", { guildId, error: logger.serializeError(err) });
       return { ok: false, reason: "history_unavailable" };
@@ -497,7 +519,7 @@ async function postTrivia(setting, overrides = {}) {
     const category = CATEGORIES.has(overrides.category) ? overrides.category : setting.category;
     const difficulty = DIFFICULTIES.has(overrides.difficulty) ? overrides.difficulty : setting.difficulty;
     const question = resolveQuestionSelection({
-      category, difficulty, recentIds: recentQuestionsByGuild.get(guildId), history,
+      category, difficulty, recentIds, history,
     });
     if (!question) return { ok: false, reason: "no_question" };
 
@@ -523,9 +545,7 @@ async function postTrivia(setting, overrides = {}) {
     // A public post consumes the question even if nobody answers or persistence
     // fails. Retain the timestamp locally before awaiting the durable write.
     const askedAtMs = Date.now();
-    history.set(question.id, Math.max(history.get(question.id) ?? 0, askedAtMs));
-    questionHistoryByGuild.set(guildId, history);
-    recentQuestionsByGuild.set(guildId, [...(recentQuestionsByGuild.get(guildId) || []), question.id].slice(-TRIVIA_RECENT_QUESTION_LIMIT));
+    memory.recordShown({ guildId, questionId: question.id, askedAtMs });
 
     const state = {
       guildId,
@@ -547,6 +567,7 @@ async function postTrivia(setting, overrides = {}) {
 
     try {
       await recordTriviaQuestionShown({ guildId, questionId: question.id, askedAtMs });
+      memory.markSaved(guildId, question.id, askedAtMs);
     } catch (err) {
       logger.error("trivia.history_record.failed", { guildId, questionId: question.id, error: logger.serializeError(err) });
     }
@@ -565,6 +586,8 @@ async function postTrivia(setting, overrides = {}) {
 async function schedulerTick() {
   if (tickInFlight) return;
   tickInFlight = true;
+  // Retention also runs when automatic rounds are disabled, without delaying a round.
+  void pruneHistoryIfDue();
   try {
     const nowMs = Date.now();
     const settings = await listDueSettings(nowMs);
@@ -865,6 +888,7 @@ export const __testables = {
   availableQuestions,
   questionCandidates,
   mergeQuestionHistory,
+  pruneHistoryIfDue,
   buildPokemonQuestion,
   resolveQuestionSelection,
   postTrivia,

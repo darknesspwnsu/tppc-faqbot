@@ -78,7 +78,7 @@
     "id": "tppc:history:first-shiny-addition",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "What was TPPC’s first Shiny Pokémon?",
     "choices": [
       "ShinyMewtwo",
@@ -328,7 +328,7 @@
     "id": "tppc:history:swarming-pidgey-prize-change",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "How did the Golden prizes in 2019’s Swarming Pidgey differ from earlier swarms?",
     "choices": [
       "Every participant received a GoldenPidgey",
@@ -357,7 +357,7 @@
     "question": "Which Pokémon form did the black silhouette resemble in Easter 2022’s “Swarming ???” event?",
     "choices": [
       "Cherubi",
-      "Shaymin (Sky)",
+      "??? Silhouette",
       "Cherrim (Overcast)",
       "Cherrim (Sunshine)"
     ],
@@ -378,7 +378,7 @@
     "id": "tppc:history:munna-grand-prize-level",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "How did the winner’s GoldenMunna differ from the other top-ten prizes in Easter 2023’s swarm?",
     "choices": [
       "It was level 5 rather than level 100",
@@ -453,7 +453,7 @@
     "id": "tppc:history:speed-tower-old-tied-first-prize",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Before the 2017 Speed Tower update, which Shiny/Dark pair was awarded for a tie for first place?",
     "choices": [
       "ShinyPawniard and DarkPawniard",
@@ -478,7 +478,7 @@
     "id": "tppc:history:training-challenge-original-prize",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "Which Pokémon was the Training Challenge prize before the Snivy, Tepig and Oshawott rotation began?",
     "choices": [
       "DarkCroagunk",
@@ -554,12 +554,12 @@
     "category": "tppc",
     "topic": "history",
     "difficulty": "hard",
-    "question": "What could you get by turning in a Generation 3 Pokémon at the old Research Lab?",
+    "question": "Which reward pool did the old Research Lab use when you turned in a Generation 3 Pokémon?",
     "choices": [
       "A random Shiny Pokémon",
-      "A random Golden Pokémon",
+      "A random Dark Pokémon",
       "A random Evolution Gym item",
-      "A random Legendary Pokémon"
+      "A random Shiny or Dark Pokémon"
     ],
     "answerIndex": 0,
     "source": {
@@ -603,7 +603,7 @@
     "id": "tppc:staff:first-super-moderator",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Who was TPPC's first Super Moderator?",
     "choices": [
       "Badcrow",
@@ -1657,7 +1657,7 @@
     "id": "tppc:history:galactic-absent-old-team-stats",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which faction was absent from the original version 7 Team Stats rewards because it was added in version 8?",
     "choices": [
       "Team Aqua",
@@ -1732,7 +1732,7 @@
     "id": "tppc:history:mewtwo-lair-v8-removal",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Pokémon could no longer be caught on a map after its lair was removed in version 8?",
     "choices": [
       "Lugia",
@@ -1757,13 +1757,13 @@
     "id": "tppc:history:generation-six-visual-change",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "How did TPPC’s Pokémon graphics change when Generation VI was added?",
     "choices": [
       "Animated GIFs based on Pokémon X/Y’s 3D models",
-      "Hand-drawn static artwork",
+      "Sprites from Pokémon HeartGold and SoulSilver",
       "Black-and-white Game Boy sprites",
-      "Text-only Pokémon portraits"
+      "Animated sprites from Pokémon Black and White"
     ],
     "answerIndex": 0,
     "source": {
@@ -1807,7 +1807,7 @@
     "id": "tppc:history:buneary-madness-capture-method",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "How did you catch Buneary in the old Buneary Madness event?",
     "choices": [
       "By catching Buneary on the Safari Zone map",
@@ -1832,7 +1832,7 @@
     "id": "tppc:history:buneary-2011-participation-prize",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Pokémon did every participant receive in the original Easter 2011 Buneary Madness?",
     "choices": [
       "DarkBuneary",
@@ -1907,7 +1907,7 @@
     "id": "tppc:history:radio-tower-former-rotom",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Golden Pokémon was the Radio Tower raffle prize before GoldenKlefki?",
     "choices": [
       "GoldenMagnemite",
@@ -1982,7 +1982,7 @@
     "id": "tppc:history:ghost-sand-lavender-endboss",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Pokémon was the final opponent in the Ghost Sand version of Lavender Tower?",
     "choices": [
       "DarkGiratina",
@@ -2061,11 +2061,11 @@
     "question": "Which pair’s Golden variants were available through breeding during Valentine’s 2022?",
     "choices": [
       "Volbeat and Illumise",
-      "Plusle and Minun",
-      "Zangoose and Seviper",
-      "Solrock and Lunatone"
+      "Jynx and Mr. Mime",
+      "Aromatisse and Slurpuff",
+      "Plusle and Minun"
     ],
-    "answerIndex": 1,
+    "answerIndex": 3,
     "source": {
       "name": "TPPC Wiki — Valentine's Breeding Event",
       "url": "https://wiki.tppc.info/index.php?title=Valentine%27s_Breeding_Event&oldid=18892#Valentine%27s_2022",
@@ -2107,7 +2107,7 @@
     "id": "tppc:history:valentine-2026-audino-mechanism",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "How did trainers earn GoldenAudino in the 2026 Valentine’s breeding event?",
     "choices": [
       "By breeding Audino with Jynx until a Golden egg appeared",
@@ -2282,7 +2282,7 @@
     "id": "tppc:staff:staff-generation-meaning",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "What does a TPPC staff member's “generation” refer to?",
     "choices": [
       "When they first began playing TPPC",
@@ -2657,13 +2657,13 @@
     "id": "tppc:pokemon-notes:genesect-former-ss-anne-prize",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Golden Pokémon used to be the SS Anne Special Prize?",
     "choices": [
-      "GoldenKeldeo",
+      "GoldenMinccino",
       "GoldenGenesect",
-      "GoldenVictini",
-      "GoldenMeloetta"
+      "GoldenDruddigon",
+      "GoldenChatot"
     ],
     "answerIndex": 1,
     "source": {
@@ -2732,7 +2732,7 @@
     "id": "tppc:pokemon-notes:meloetta-rematch-badge-requirement",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "What do you need to unlock the Sunday Gym Championship Rematch for Meloetta?",
     "choices": [
       "Reaching General rank in Team Stats",
@@ -2782,10 +2782,10 @@
     "id": "tppc:pokemon-notes:mimikyu-mod-prize-rerelease",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "How was GoldenMimikyu re-released after its original event?",
     "choices": [
-      "As a Secret Swap Pokémon",
+      "It was never re-released",
       "As an hourly sale on the buy page",
       "As a Team Quest reward",
       "As a moderator contest prize"
@@ -2807,7 +2807,7 @@
     "id": "tppc:pokemon-notes:mimikyu-form-change-time",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "When must Mimikyu win at the Evolution Gym with a Haunted Mask attached to change forms?",
     "choices": [
       "At night",
@@ -2911,8 +2911,8 @@
     "question": "Which contest gave out some of Shrimpy’s special level 5 Shiny/Dark/Golden Phione sets?",
     "choices": [
       "Last Man Standing",
-      "Battle Roulette",
-      "Buneary Madness",
+      "Gotta Catch Em All",
+      "Do You Even Play Bro",
       "Million Battle March"
     ],
     "answerIndex": 0,
@@ -2958,11 +2958,11 @@
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "Where does Ditto need to be in your roster to breed with Rotom?",
+    "question": "Which statement gives the full roster-position requirement for breeding Ditto with Rotom?",
     "choices": [
-      "Ditto must be in slot 6",
-      "Rotom and Ditto must occupy slots 5 and 6",
-      "Ditto must be in slot 1",
+      "Ditto must be in slot 1 and Rotom in slot 2",
+      "Rotom must be in slot 1; Ditto can be in any other slot",
+      "Ditto must be in slot 1; Rotom can be in any other slot",
       "Rotom must be in slot 1"
     ],
     "answerIndex": 2,
@@ -3033,7 +3033,7 @@
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "What does Snorunt (?) evolve into in TPPC?",
+    "question": "What is the only evolution available to Snorunt (?) in TPPC?",
     "choices": [
       "Glalie male",
       "Froslass female",
@@ -3143,7 +3143,7 @@
     "id": "tppc:pokemon-notes:pichu-old-shiny-hatching",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "What could hatch from a Pichu egg in older versions of TPPC?",
     "choices": [
       "A GoldenPichu",
@@ -3174,7 +3174,7 @@
       "Duraludon",
       "Drampa",
       "Turtonator",
-      "Stonjourner"
+      "Falinks"
     ],
     "answerIndex": 0,
     "source": {
@@ -3198,7 +3198,7 @@
     "choices": [
       "The result is random, and it can fail to change",
       "It always advances to the next form in a fixed cycle",
-      "It changes only to a form chosen before battle",
+      "The result is random, and it always changes form",
       "It always returns to its original form"
     ],
     "answerIndex": 0,
@@ -3293,7 +3293,7 @@
     "id": "tppc:staff:shinymew-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is ShinyMew?",
     "choices": [
       "Space Cowboy",
@@ -3343,7 +3343,7 @@
     "id": "tppc:staff:shinyphantump-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is ShinyPhantump?",
     "choices": [
       "Zepp",
@@ -3368,7 +3368,7 @@
     "id": "tppc:staff:shinynoibat-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is ShinyNoibat?",
     "choices": [
       "Zepp",
@@ -3393,7 +3393,7 @@
     "id": "tppc:staff:shinycutiefly-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is ShinyCutiefly?",
     "choices": [
       "Yuru",
@@ -3418,7 +3418,7 @@
     "id": "tppc:staff:darkcelebi-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is DarkCelebi?",
     "choices": [
       "Kife",
@@ -3493,7 +3493,7 @@
     "id": "tppc:staff:goldenmimikyu-mod-owner",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Whose mod Pokémon is GoldenMimikyu?",
     "choices": [
       "Jigglypuff",
@@ -3668,7 +3668,7 @@
     "id": "tppc:staff:kife-main-trainer-id",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "What is Kife's main trainer ID?",
     "choices": [
       "1",
@@ -3743,7 +3743,7 @@
     "id": "tppc:staff:tim-main-trainer-id",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "What is Tim's main trainer ID?",
     "choices": [
       "3071281",
@@ -3868,7 +3868,7 @@
     "id": "tppc:promos:magikarp-documented-weekly-count",
     "category": "tppc",
     "topic": "promos",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "As of 3 December 2026, how many weekly entries in the promo log list normal Magikarp?",
     "choices": [
       "6",
@@ -3893,7 +3893,7 @@
     "id": "tppc:promos:dark-heracross-documented-weekly-count",
     "category": "tppc",
     "topic": "promos",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "As of 3 December 2026, how many weekly entries in the promo log list DarkHeracross?",
     "choices": [
       "5",
@@ -3918,7 +3918,7 @@
     "id": "tppc:promos:pikachu-documented-weekly-count",
     "category": "tppc",
     "topic": "promos",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "As of 3 December 2026, how many weekly entries in the promo log list normal Pikachu?",
     "choices": [
       "2",
@@ -3993,7 +3993,7 @@
     "id": "tppc:promos:normal-castform-form-weekly-count",
     "category": "tppc",
     "topic": "promos",
-    "difficulty": "medium",
+    "difficulty": "hard",
     "question": "As of 3 December 2026, which form of normal Castform appears in exactly five weekly entries in the promo log?",
     "choices": [
       "Castform (Rainy)",
@@ -4243,7 +4243,7 @@
     "id": "tppc:items:griseous-orb-leading-pokemon",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which Pokémon must lead your roster when you search Caverns of Alph for a Griseous Orb?",
     "choices": [
       "Giratina",
@@ -4274,7 +4274,7 @@
       "Origin Battle",
       "Research Battle",
       "Unown Tower Phase #1",
-      "Speed Tower"
+      "Darkrai Ruins"
     ],
     "answerIndex": 1,
     "source": {
@@ -4293,10 +4293,10 @@
     "id": "tppc:items:azure-flutes-roster-count",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
-    "question": "How many Azure Flutes do you need to attach to your roster to unlock the Origin Battle?",
+    "difficulty": "easy",
+    "question": "How many of your roster Pokémon must hold an Azure Flute to unlock the Origin Battle?",
     "choices": [
-      "1",
+      "Your starter only",
       "3",
       "6",
       "5"
@@ -4323,7 +4323,7 @@
     "choices": [
       "Rare Metal",
       "Rough Diamond",
-      "Training Bonus",
+      "No change",
       "Scrap Metal"
     ],
     "answerIndex": 3,
@@ -4393,7 +4393,7 @@
     "id": "tppc:items:smooth-diamond-rough-diamond-recipe",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "How many Rough Diamonds does the Research Lab recipe for one Smooth Diamond require?",
     "choices": [
       "5",
@@ -4418,7 +4418,7 @@
     "id": "tppc:items:sapphire-shard-piplup-swap",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which item gives your starter a chance of becoming ShinyPiplup or DarkPiplup in Secret Swap?",
     "choices": [
       "Ruby Shard",
@@ -4449,7 +4449,7 @@
       "DNA Splicer",
       "DNA Strand",
       "Griseous Orb",
-      "Elemental Stone"
+      "Charged Rod"
     ],
     "answerIndex": 0,
     "source": {
@@ -4493,7 +4493,7 @@
     "id": "tppc:items:alph-glyph-unown-variants",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which item must your starter hold to find Shiny and Dark Unown in Caverns of Alph?",
     "choices": [
       "Griseous Orb",
@@ -4518,7 +4518,7 @@
     "id": "tppc:items:life-orb-attack-hp-tradeoff",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which item boosts attack power by 30% but costs 10% HP each turn?",
     "choices": [
       "Life Orb",
@@ -4543,7 +4543,7 @@
     "id": "tppc:items:training-bonus-challenge-only",
     "category": "tppc",
     "topic": "items",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Which challenge is the Training Bonus experience boost limited to?",
     "choices": [
       "Speed Tower",
