@@ -136,6 +136,16 @@ describe("auth.js", () => {
     expect(isAdminOrPrivileged(interaction)).toBe(false);
   });
 
+  it("identifies privileged role IDs independently of member permissions", async () => {
+    const { isPrivilegedRole } = await loadAuthModule({
+      config: { g1: { users: ["u1"], roles: ["r1"] } },
+    });
+    expect(isPrivilegedRole("g1", "r1")).toBe(true);
+    expect(isPrivilegedRole("g1", "u1")).toBe(false);
+    expect(isPrivilegedRole("g1", "other")).toBe(false);
+    expect(isPrivilegedRole("g2", "r1")).toBe(false);
+  });
+
   it.each([
     ["8", true],
     ["32", true],

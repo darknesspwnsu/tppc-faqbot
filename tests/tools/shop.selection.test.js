@@ -1,0 +1,217 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../auth.js", () => ({
+  isAdminOrPrivileged: vi.fn(() => false),
+  isPrivilegedRole: vi.fn(() => false),
+}));
+vi.mock("../../shared/logger.js", () => ({
+  logger: { error: vi.fn(), serializeError: err => ({ message: err.message }) },
+}));
+vi.mock("../../tools/shop_store.js", async importOriginal => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(), saveItem: vi.fn(),
+    setItemEnabled: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(),
+    beginRefund: vi.fn(), finishRefund: vi.fn(),
+  };
+});
+
+import { registerShop } from "../../tools/shop.js";
+import * as store from "../../tools/shop_store.js";
+import { isAdminOrPrivileged, isPrivilegedRole } from "../../auth.js";
+
+const blue = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "loot", refund_percent: 0, name: "Blue" };
+const red = { ...blue, item_id: "red", role_id: "456", name: "Red" };
+const green = { ...blue, item_id: "green", role_id: "789", name: "Green" };
+const external = { ...blue, item_id: "external", role_id: "888", name: "External" };
+const owned = item => ({ ...item, state: "owned" });
+
+function setup(receipts = [], activeIds = []) {
+  store.listPurchases.mockResolvedValue(receipts);
+  const handlers = {};
+  registerShop({ expose: def => { handlers[def.name] = def.handler; } });
+  const roles = new Map([blue, red, green, external, { role_id: "999" }].map(item => [item.role_id, {
+    id: item.role_id, managed: false, editable: true, permissions: { bitfield: 0n },
+  }]));
+  const cache = new Map(activeIds.map(id => [id, roles.get(id)]));
+  const member = { roles: {
+    cache,
+    add: vi.fn(async id => { cache.set(id, roles.get(id)); }),
+    remove: vi.fn(async id => { cache.delete(id); }),
+  } };
+  const message = {
+    guildId: "g1", author: { id: "u1", username: "User" }, reply: vi.fn(),
+    guild: {
+      id: "g1", features: ["ROLE_ICONS", "ENHANCED_ROLE_COLORS"], fetch: vi.fn(),
+      roles: { fetch: vi.fn(async id => roles.get(id) || null) },
+      channels: { fetch: vi.fn(), cache: { some: () => false } },
+      members: { me: { permissions: { has: () => true } }, fetchMe: vi.fn(), fetch: vi.fn(async () => member) },
+    },
+  };
+  return {
+    message, member, roles, receipts,
+    run: rest => handlers.shop({ message, rest, cmd: "?shop" }),
+    content: () => message.reply.mock.lastCall[0].content,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  isAdminOrPrivileged.mockReturnValue(false);
+  isPrivilegedRole.mockReturnValue(false);
+  store.listItems.mockResolvedValue([blue, red, green, external]);
+  store.reservePurchase.mockImplementation(async (_guild, _user, id) => [blue, red, green, external].find(item => item.item_id === id));
+  store.finishPurchase.mockResolvedValue(undefined);
+});
+
+describe("permanent cosmetic style selection", () => {
+  it("equips a purchased style even when its listing is paused without charging points", async () => {
+    const fixture = setup([owned({ ...blue, enabled: 0 }), owned(red)], ["456"]);
+    await fixture.run("equip blue");
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["123"]);
+    expect(fixture.member.roles.add).toHaveBeenCalledWith("123", expect.any(String));
+    expect(fixture.member.roles.remove).toHaveBeenCalledWith("456", expect.any(String));
+    expect(store.listItems).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(fixture.content()).toContain("Equipped **blue**");
+  });
+
+  it("clears purchased roles while preserving collection receipts, points, and unrelated roles", async () => {
+    const receipts = [owned(blue), owned(red)];
+    const fixture = setup(receipts, ["123", "456", "888", "999"]);
+    await fixture.run("clear");
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["888", "999"]);
+    expect(receipts).toEqual([owned(blue), owned(red)]);
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(store.beginRefund).not.toHaveBeenCalled();
+    expect(store.finishRefund).not.toHaveBeenCalled();
+    expect(store.finishPurchase).not.toHaveBeenCalled();
+    expect(fixture.content()).toContain("All purchases remain owned");
+  });
+
+  it("rejects equipping an unowned listing before any Discord mutation", async () => {
+    const fixture = setup([owned(blue)], ["123"]);
+    await fixture.run("equip red");
+    expect(fixture.content()).toContain("must own this style");
+    expect(fixture.message.guild.fetch).not.toHaveBeenCalled();
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+
+  it("switches only roles recorded in this member's purchases and leaves external catalogue and staff roles alone", async () => {
+    const fixture = setup([owned(blue), owned(red)], ["456", "888", "999"]);
+    await fixture.run("equip blue");
+    expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["123", "888", "999"]);
+    expect(fixture.member.roles.remove.mock.calls.map(([id]) => id)).toEqual(["456"]);
+    expect(fixture.message.guild.roles.fetch.mock.calls.map(([id]) => id)).toEqual(["123", "456"]);
+  });
+
+  it("automatically equips a new purchase and retains the older style's entitlement", async () => {
+    const receipts = [owned(blue)];
+    const fixture = setup(receipts, ["123", "999"]);
+    await fixture.run("buy red");
+    expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["456", "999"]);
+    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "red");
+    expect(store.reservePurchase.mock.invocationCallOrder[0]).toBeLessThan(fixture.member.roles.add.mock.invocationCallOrder[0]);
+    expect(store.finishPurchase).toHaveBeenCalledWith("g1", "u1", "red");
+    expect(receipts).toEqual([owned(blue)]);
+    expect(store.beginRefund).not.toHaveBeenCalled();
+    expect(fixture.content()).toContain("Your other styles remain owned");
+  });
+
+  it.each(["equip blue", "buy green"])("preflights every previous role before mutating roles or debiting points for %s", async command => {
+    const fixture = setup([owned(blue), owned(red)], ["123", "456"]);
+    fixture.roles.get("456").editable = false;
+    await fixture.run(command);
+    expect(fixture.content()).toContain("highest role must be above");
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["123", "456"]);
+  });
+
+  it("retries a partially completed purchase using its pending receipt rather than a fresh listing", async () => {
+    const fixture = setup([owned(blue), owned(green)], ["123", "789"]);
+    fixture.member.roles.remove
+      .mockImplementationOnce(async id => { fixture.member.roles.cache.delete(id); })
+      .mockRejectedValueOnce(new Error("Discord unavailable"));
+    await fixture.run("buy red");
+    expect(fixture.content()).toContain("payment is saved");
+    expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["456", "789"]);
+    expect(store.finishPurchase).not.toHaveBeenCalled();
+    store.listPurchases.mockResolvedValue([owned(blue), owned(green), { ...red, state: "pending" }]);
+    store.listItems.mockResolvedValue([]);
+    await fixture.run("buy red");
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["456"]);
+    expect(store.listItems).toHaveBeenCalledOnce();
+    expect(store.reservePurchase).toHaveBeenCalledTimes(2);
+    expect(store.finishPurchase).toHaveBeenCalledExactlyOnceWith("g1", "u1", "red");
+    expect(fixture.content()).toContain("Purchased and equipped **red**");
+  });
+
+  it("can retry equipping after a role add succeeds but removing the previous style fails", async () => {
+    const fixture = setup([owned(blue), owned(red)], ["456"]);
+    fixture.member.roles.remove.mockRejectedValueOnce(new Error("Discord unavailable"));
+    await fixture.run("equip blue");
+    expect(fixture.content()).toContain("Retry `?shop equip blue`");
+    expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["123", "456"]);
+    await fixture.run("equip blue");
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["123"]);
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(store.finishPurchase).not.toHaveBeenCalled();
+  });
+
+  it.each(["pending", "refunding"])("blocks selection and other purchases while a receipt is %s", async state => {
+    const fixture = setup([owned(blue), { ...red, state }], ["123"]);
+    for (const command of ["equip blue", "clear", "buy green"]) {
+      await fixture.run(command);
+      expect(fixture.content()).toContain("Finish or refund your pending shop action");
+    }
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+
+  it("serializes selection together with purchases and refunds for one member", async () => {
+    const fixture = setup([owned(blue)], []);
+    let release;
+    fixture.member.roles.add.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const equipping = fixture.run("equip blue");
+    try {
+      await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+      await fixture.run("buy red");
+      expect(fixture.content()).toContain("still processing");
+      await fixture.run("refund blue");
+      expect(fixture.content()).toContain("still processing");
+      expect(store.reservePurchase).not.toHaveBeenCalled();
+      expect(store.beginRefund).not.toHaveBeenCalled();
+    } finally {
+      release?.();
+      await equipping;
+    }
+  });
+
+  it("retains ownership and existing styles when the selected role has been deleted", async () => {
+    const fixture = setup([owned(blue), owned(red)], ["456"]);
+    fixture.roles.delete("123");
+    await fixture.run("equip blue");
+    expect(fixture.content()).toContain("cosmetic role with no permissions");
+    expect([...fixture.member.roles.cache.keys()]).toEqual(["456"]);
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+
+  it("ignores a deleted previous role when equipping another purchased style", async () => {
+    const fixture = setup([owned(blue), owned(red)], ["456"]);
+    fixture.roles.delete("456");
+    await fixture.run("equip blue");
+    expect(fixture.content()).toContain("Equipped **blue**");
+    expect(fixture.member.roles.add).toHaveBeenCalledWith("123", expect.any(String));
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+});

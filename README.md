@@ -295,6 +295,9 @@ register(
 
 ## Cosmetic shop and list randomizer
 
-Use `!shuffle` to randomize a public list, `!shop` to buy or refund cosmetic
-roles with points, and `!shopadmin` to configure listings live.
+Use `!shuffle` to randomize a public list and `!shop` to collect permanent
+cosmetic roles with points. Members can switch purchased styles with
+`!shop equip <id>` or hide them with `!shop clear`. Staff can bind admin-created
+roles to the approved 10/25/50-point catalogue with `!shopadmin preset` and
+manage listings live.
 See [setup and command examples](docs/cosmetic-shop.md).

@@ -55,3 +55,8 @@ function isPrivileged(message) {
 export function isAdminOrPrivileged(message, { administratorOnly = false } = {}) {
   return isAdmin(message, administratorOnly) || (!administratorOnly && isPrivileged(message));
 }
+
+// A permissionless Discord role may still grant privileged bot access.
+export function isPrivilegedRole(guildId, roleId) {
+  return PRIVILEGED_ACCESS[guildId]?.roles.includes(roleId) ?? false;
+}

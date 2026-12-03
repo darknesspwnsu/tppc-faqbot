@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false) }));
+vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPrivilegedRole: vi.fn(() => false) }));
 vi.mock("../../tools/shop_store.js", async importOriginal => {
   const original = await importOriginal();
   return { ...original, listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(), saveItem: vi.fn(),
@@ -7,7 +7,8 @@ vi.mock("../../tools/shop_store.js", async importOriginal => {
 });
 import { registerShop, parseListing, validateCosmeticRole } from "../../tools/shop.js";
 import * as store from "../../tools/shop_store.js";
-import { isAdminOrPrivileged } from "../../auth.js";
+import { isAdminOrPrivileged, isPrivilegedRole } from "../../auth.js";
+import { SHOP_PROTECTED_ROLES_BY_GUILD } from "../../configs/cosmetic_shop.js";
 
 function setup() {
   const handlers = {};
@@ -16,7 +17,7 @@ function setup() {
   const member = { roles: { cache: new Map(), add: vi.fn(), remove: vi.fn() } };
   const message = {
     guildId: "g1", author: { id: "u1", username: "User" }, reply: vi.fn(),
-    guild: { id: "g1", roles: { fetch: vi.fn(async () => role) },
+    guild: { id: "g1", fetch: vi.fn(), features: ["ROLE_ICONS", "ENHANCED_ROLE_COLORS"], roles: { fetch: vi.fn(async () => role) },
       channels: { fetch: vi.fn(), cache: { some: () => false } },
       members: { me: { permissions: { has: () => true } }, fetchMe: vi.fn(), fetch: vi.fn(async () => member) } },
   };
@@ -27,6 +28,7 @@ const item = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency:
 beforeEach(() => {
   vi.clearAllMocks();
   isAdminOrPrivileged.mockReturnValue(false);
+  isPrivilegedRole.mockReturnValue(false);
   store.listItems.mockResolvedValue([item]);
   store.listPurchases.mockResolvedValue([]);
   store.reservePurchase.mockResolvedValue(item);
@@ -40,11 +42,22 @@ describe("shop configuration and permissions", () => {
   it("rejects privileged, managed, everyone, inaccessible, and channel-granting roles", () => {
     const { role, message } = setup();
     expect(() => validateCosmeticRole(role, message.guild)).not.toThrow();
-    for (const changed of [{ permissions: { bitfield: 8n } }, { managed: true }, { id: "g1" }, { editable: false }]) {
+    for (const changed of [{ permissions: { bitfield: 8n } }, { managed: true }, { tags: { premiumSubscriberRole: true } }, { tags: { subscriptionListingId: "456" } }, { id: "g1" }, { editable: false }]) {
       expect(() => validateCosmeticRole({ ...role, ...changed }, message.guild)).toThrow();
     }
     message.guild.channels.cache.some = () => true;
     expect(() => validateCosmeticRole(role, message.guild)).toThrow();
+  });
+  it("rejects permissionless bot-privileged and configured special roles", () => {
+    const { role, message } = setup();
+    isPrivilegedRole.mockReturnValueOnce(true);
+    expect(() => validateCosmeticRole(role, message.guild)).toThrow("protected");
+    SHOP_PROTECTED_ROLES_BY_GUILD.g1 = [role.id];
+    try {
+      expect(() => validateCosmeticRole(role, message.guild)).toThrow("protected");
+    } finally {
+      delete SHOP_PROTECTED_ROLES_BY_GUILD.g1;
+    }
   });
   it("gates staff writes and applies listing edits immediately", async () => {
     const { handlers, message } = setup();
@@ -63,9 +76,98 @@ describe("shop configuration and permissions", () => {
     await run("");
     expect(message.reply.mock.lastCall[0].content).toContain("20 loot");
   });
+  it("binds approved permanent presets and supports an explicit currency", async () => {
+    const { handlers, message, role } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    role.unicodeEmoji = "⚡";
+    const runAdmin = rest => handlers.shopadmin({ message, rest, cmd: "?shopadmin" });
+    await runAdmin("preset lightning <@&123>");
+    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", { id: "lightning", roleId: "123", price: 10, currency: "loot", refundPercent: 0, name: "Lightning icon" });
+    role.colors = { primaryColor: 0xff0000, secondaryColor: 0x9900ff };
+    await runAdmin("preset sunset 123 trivia");
+    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", expect.objectContaining({ id: "sunset", price: 50, currency: "trivia", refundPercent: 0 }));
+  });
+  it.each([
+    ["preset lightning 123", [], { unicodeEmoji: "⚡" }, "does not currently support role icons"],
+    ["preset sunset 123", ["ROLE_ICONS"], { colors: { primaryColor: 1, secondaryColor: 2 } }, "does not currently support gradient"],
+    ["preset crown 123", ["ROLE_ICONS"], {}, "Configure this preset"],
+    ["preset aurora 123", ["ENHANCED_ROLE_COLORS"], { colors: { primaryColor: 1, secondaryColor: null } }, "Configure this preset"],
+    ["set lightning 123 10 loot 0 Lightning icon", ["ROLE_ICONS"], {}, "Configure this preset"],
+  ])("does not list a preset with unavailable or unconfigured visuals: %s", async (rest, features, appearance, error) => {
+    const { handlers, message, role } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    message.guild.features = features;
+    Object.assign(role, appearance);
+    await handlers.shopadmin({ message, rest, cmd: "!shopadmin" });
+    expect(store.saveItem).not.toHaveBeenCalled();
+    expect(message.reply.mock.lastCall[0].content).toContain(error);
+  });
+  it("shows the preset catalogue without creating live listings", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest: "presets 2", cmd: "!shopadmin" });
+    expect(message.reply.mock.lastCall[0].content).toContain("crown");
+    expect(message.reply.mock.lastCall[0].content).toContain("25 points");
+    expect(message.reply.mock.lastCall[0].content).toContain("royal-purple");
+    expect(message.reply.mock.lastCall[0].content).toContain("50 points");
+    expect(store.saveItem).not.toHaveBeenCalled();
+  });
+  it("checks live role safety and reports feature and appearance availability", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest: "check blue", cmd: "!shopadmin" });
+    const content = message.reply.mock.lastCall[0].content;
+    expect(content).toContain("role safety and bot hierarchy checks passed");
+    expect(content).toContain("Role icon: **none**");
+    expect(content).toContain("Server gradients: **supported**");
+    expect(message.guild.fetch).toHaveBeenCalledOnce();
+    expect(store.saveItem).not.toHaveBeenCalled();
+  });
+  it.each(["buy", "equip", "check"])("blocks %s when a preset's artwork is removed after setup", async command => {
+    const { handlers, message, run, member } = setup();
+    const preset = { ...item, item_id: "lightning" };
+    store.listItems.mockResolvedValue([preset]);
+    if (command === "equip") store.listPurchases.mockResolvedValue([{ ...preset, state: "owned" }]);
+    if (command === "check") {
+      isAdminOrPrivileged.mockReturnValue(true);
+      await handlers.shopadmin({ message, rest: "check lightning", cmd: "!shopadmin" });
+    } else {
+      await run(`${command} lightning`);
+    }
+    expect(message.reply.mock.lastCall[0].content).toContain("Configure this preset");
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(member.roles.add).not.toHaveBeenCalled();
+    expect(member.roles.remove).not.toHaveBeenCalled();
+  });
+  it.each(["preset", "preset lightning 123 loot extra", "check blue extra", "check", "preset unknown 123", "preset lightning 123 invalid"])("rejects malformed admin commands: %s", async rest => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest, cmd: "!shopadmin" });
+    expect(store.saveItem).not.toHaveBeenCalled();
+    expect(message.reply).toHaveBeenCalledOnce();
+  });
 });
 
 describe("shop role delivery and recovery", () => {
+  it("shows which permanent purchases are equipped", async () => {
+    const { run, message, member } = setup();
+    member.roles.cache.set("123", {});
+    store.listPurchases.mockResolvedValue([
+      { ...item, state: "owned" },
+      { ...item, item_id: "red", role_id: "456", state: "owned" },
+    ]);
+    await run("owned");
+    expect(message.reply.mock.lastCall[0].content).toContain("owned; equipped");
+    expect(message.reply.mock.lastCall[0].content).toContain("owned; unequipped");
+  });
+  it("rejects an unsupported gradient before taking payment", async () => {
+    const { run, message, role } = setup();
+    role.colors = { primaryColor: 1, secondaryColor: 2 };
+    message.guild.features = [];
+    await run("buy blue");
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    expect(message.reply.mock.lastCall[0].content).toContain("does not currently support gradient");
+  });
   it("reserves points before delivery and records a completed purchase", async () => {
     const { run, member } = setup();
     await run("buy blue");
@@ -107,6 +209,14 @@ describe("shop role delivery and recovery", () => {
     message.guild.roles.fetch.mockResolvedValue(null);
     await run("refund blue");
     expect(store.finishRefund).toHaveBeenCalledOnce();
+  });
+  it("does not remove a refunded role that staff have repurposed as privileged", async () => {
+    const { run, member } = setup();
+    store.beginRefund.mockResolvedValue(item);
+    isPrivilegedRole.mockReturnValue(true);
+    await run("refund blue");
+    expect(member.roles.remove).not.toHaveBeenCalled();
+    expect(store.finishRefund).not.toHaveBeenCalled();
   });
   it("serializes simultaneous buy/refund requests for one member", async () => {
     const { run, member, message } = setup();
