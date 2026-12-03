@@ -5,7 +5,7 @@ general questions (including 108 hard questions) and 72 National Pokédex landma
 Runtime selection gives dex questions a 15% chance, then selects other topics evenly. The bank is local;
 rounds do not scrape websites or depend on a trivia API being available.
 
-The TPPC bank contains 185 questions from the full wiki export: 47 on history
+The TPPC bank contains 186 questions: 48 on history
 and retired features, 53 on staff profiles and prizes, 54 on Pokémon-page notes,
 24 on items, and 7 on promo history. Mixed rounds choose TPPC 40% of the time
 and Pokémon 60%; an explicit category always uses that category. Questions are
@@ -14,16 +14,25 @@ selected from the bundled bank within the configured difficulty.
 ## TPPC wiki sources
 
 The TPPC questions in [trivia_questions.json](../data/trivia_questions.json)
-use facts from 86 official wiki articles, reviewed on December 3, 2026. Their
+contain 184 wiki-based entries and two manually confirmed entries, reviewed on
+December 3, 2026. Wiki references cover 86 articles, including the supporting
+Vanillite reference on one manual entry. Their
 source is the complete `TPPC+Wiki-20261203122317.xml` export: 1,648 pages,
 including 1,554 articles and 94 redirects, with text and one revision per page.
 The export's SHA-256 is
 `9686bc727f6add45d9e62eea3c3282160acdc4e374693142a90a3c97ea39433a`.
 
-Each question keeps a short factual `evidence` paraphrase plus the page title,
+Each wiki-based question keeps a short factual `evidence` paraphrase plus the page title,
 revision ID, and revision timestamp. Source links pin the exported revision and
 appear after the answer window closes. The full XML supports checking the
 paragraph around a fact and comparing item, map, Pokémon, and staff pages.
+
+The two entries marked `source.kind: "manual-review"` record the catalogue
+reviewer's confirmation separately from wiki evidence. The wiki confirms a
+Vanillite breeding glitch and deletion of the affected Pokémon; the reviewer
+supplied the Deerling egg detail. The GoldenMeowth unique-Pokémon-ID-1 answer
+also comes from the reviewer and was not independently verified in the export.
+These results credit “TPPC community review” without inventing a wiki citation.
 
 - History and retired challenge/event pages supply early mechanics, old prizes,
   and distinctive changes to contests.
@@ -41,7 +50,7 @@ paragraph around a fact and comparing item, map, Pokémon, and staff pages.
 
 ### Difficulty for TPPC players
 
-The bank has 37 easy, 101 medium, and 47 hard questions. Ratings use an
+The bank has 42 easy, 105 medium, and 39 hard questions. Ratings use an
 established player's familiarity rather than the age of the fact:
 
 - **Easy:** recognizable community associations, familiar items and mechanics,
@@ -67,11 +76,15 @@ no live wiki fetch or automatic question generation when a round starts.
 
 ### Manual review bookmark
 
-The December 3 review stopped at the original medium question 24:
+The first December 3 review stopped at the original medium question 24:
 `tppc:history:early-transfers-one-way` — “How were TPPC’s original Pokémon
-transfers different from today’s trades?” After the approved edits and tier
-changes, this is medium question 22. Resume around that question; later entries
-remain for the next manual review. The 14 annotations from this pass are applied.
+transfers different from today’s trades?” This was medium question 22 in the v2
+review file. The original file and v2 remain unchanged so existing annotations
+can still be located. The later pass also applies eight hard-question downgrades
+and Jigglypuff's trainer-ID distractors, replaces the old Vanillite outcome
+question with the egg-hatching question, and adds the easy unique-ID question.
+Unannotated entries still await manual review; these edits do not mark the whole
+bank as reviewed by the user.
 
 ## Provenance and licenses
 
@@ -182,6 +195,11 @@ overlapping facts across the five topics.
 Check distractors for actual release or obtaining methods as well: a wiki page
 or sprite alone does not establish availability. Map questions should retain a
 single correct map/item match even when distractors come from other maps.
+For a manually confirmed addition without a published source, use
+`source.kind: "manual-review"`, a descriptive `name`, `referenceOnly: true`,
+`reviewedOn`, and `confirmedFacts`. Explain the verification limit in `evidence`;
+put any partial wiki evidence in `supportingReferences`, rather than claiming
+that it supports details absent from the page.
 
 Each Pokémon entry needs a stable unique `id`, `category: "pokemon"`, `difficulty`
 (`easy`, `medium`, or `hard`), a `topic`, a question, four distinct choices,
@@ -203,7 +221,17 @@ After editing, run:
 npx vitest run tests/tools/trivia.test.js tests/tools/trivia.answers.test.js --maxWorkers=1
 ```
 
-Restart the bot to load the changed bank. Recent-question memory is per server,
-holds 20 successfully posted IDs, and lasts until restart. If a filtered pool is
-exhausted, selection reuses older entries while
-avoiding the immediately preceding question whenever another is available.
+Restart the bot to load the changed bank. Successfully posted questions, including
+unanswered rounds, are recorded per server in `trivia_question_history`. History
+survives restarts and score resets. Selection targets a 14-day cooldown; manual
+and scheduled rounds use the same history. A failed post does not consume a
+question. The default schedule remains one round every three hours.
+
+Category, difficulty, and the 15% dex draw happen before cooldown filtering, so
+history does not alter the 40% TPPC / 60% Pokémon split. If every question in the
+chosen pool is within its cooldown, selection falls back to the least recently
+shown question, with random tie-breaking. This keeps narrowly filtered games
+available; the cooldown is a target rather than a strict guarantee for tiny
+pools. At the default cadence there are 112 rounds in 14 days, roughly 45 TPPC
+rounds spread over three difficulties. History cannot reconstruct rounds posted
+before this feature was installed.

@@ -95,6 +95,7 @@ describe("db.js", () => {
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS pokemon_scramble_scores/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS trivia_settings/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS trivia_scores/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS trivia_question_history[\s\S]*PRIMARY KEY \(guild_id, question_id\)/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS loot_settings/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS loot_scores/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_wallets/),

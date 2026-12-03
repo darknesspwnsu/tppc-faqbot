@@ -19,6 +19,7 @@ describe("trivia answer locking", () => {
     vi.setSystemTime(new Date("2026-10-17T12:00:00Z"));
     mocks.awardPoints.mockReset().mockResolvedValue(undefined);
     mocks.execute.mockReset().mockImplementation(async (sql, params) => {
+      if (sql.includes("SELECT question_id")) return [[]];
       if (sql.includes("SELECT guild_id")) {
         return [[{ guild_id: params[0], channel_id: "channel", duration_seconds: 30,
           category: "pokemon", difficulty: "easy" }]];

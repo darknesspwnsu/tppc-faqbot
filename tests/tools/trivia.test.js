@@ -28,7 +28,7 @@ describe("trivia helpers", () => {
     expect(pointsForDifficulty("hard")).toBe(2);
   });
 
-  it("loads the reviewed wiki-based TPPC bank without dropping questions", () => {
+  it("loads the reviewed TPPC bank and preserves wiki or manual provenance", () => {
     const raw = JSON.parse(fs.readFileSync(new URL("../../data/trivia_questions.json", import.meta.url), "utf8"));
     const questions = loadCuratedQuestions().filter((question) => question.category === "tppc");
     expect(questions.length).toBeGreaterThan(12);
@@ -45,19 +45,65 @@ describe("trivia helpers", () => {
       expect(question.choices).toHaveLength(4);
       expect(question.answerIndex).toBeGreaterThanOrEqual(0);
       expect(question.answerIndex).toBeLessThan(4);
-      expect(new URL(question.source.url).hostname).toBe("wiki.tppc.info");
-      expect(new URL(question.source.url).protocol).toBe("https:");
       expect(question.source.referenceOnly).toBe(true);
       expect(question.source.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(question.source.page.trim().length).toBeGreaterThan(0);
-      expect(String(question.source.revisionId)).toMatch(/^\d+$/);
-      expect(Number.isFinite(Date.parse(question.source.revisionTimestamp))).toBe(true);
-      const sourceUrl = new URL(question.source.url);
-      expect(sourceUrl.searchParams.get("oldid")).toBe(String(question.source.revisionId));
-      expect(sourceUrl.searchParams.get("title")).toBe(question.source.page.replace(/ /g, "_"));
+      if (question.source.kind === "manual-review") {
+        expect(question.source.name).toBe("TPPC community review");
+        expect(question.source.url).toBeUndefined();
+        expect(question.source.confirmedFacts.length).toBeGreaterThan(0);
+        expect(question.evidence).toMatch(/reviewer/i);
+      } else {
+        expect(new URL(question.source.url).hostname).toBe("wiki.tppc.info");
+        expect(new URL(question.source.url).protocol).toBe("https:");
+        expect(question.source.page.trim().length).toBeGreaterThan(0);
+        expect(String(question.source.revisionId)).toMatch(/^\d+$/);
+        expect(Number.isFinite(Date.parse(question.source.revisionTimestamp))).toBe(true);
+        const sourceUrl = new URL(question.source.url);
+        expect(sourceUrl.searchParams.get("oldid")).toBe(String(question.source.revisionId));
+        expect(sourceUrl.searchParams.get("title")).toBe(question.source.page.replace(/ /g, "_"));
+      }
       expect(question.evidence.trim().length).toBeGreaterThan(15);
     }
     expect(questions.some(question => question.id === "goldenize-result-slot")).toBe(false);
+  });
+
+  it("applies the latest difficulty and trainer-ID review without changing correct answers", () => {
+    const byId = new Map(loadCuratedQuestions().map(question => [question.id, question]));
+    for (const [suffix, difficulty] of [
+      ["staff:space-cowboy-main-trainer-id", "medium"],
+      ["pokemon-notes:sawk-opening-roster-order", "medium"],
+      ["pokemon-notes:pumpkaboo-super-halloween-sale", "easy"],
+      ["pokemon-notes:minccino-buneary-madness-winner-set", "easy"],
+      ["pokemon-notes:dialga-frontier-form-change", "medium"],
+      ["pokemon-notes:bouffalant-ungendered-safari-pair", "easy"],
+      ["history:valentine-2011-riolu-breeding", "medium"],
+      ["history:safari-original-prize-pair", "easy"],
+    ]) expect(byId.get(`tppc:${suffix}`).difficulty).toBe(difficulty);
+    const jigglypuff = byId.get("tppc:staff:jigglypuff-main-trainer-id");
+    expect(jigglypuff.choices[jigglypuff.answerIndex]).toBe("2645731");
+    for (const choice of jigglypuff.choices) {
+      expect(choice).toMatch(/^(264|2654)/);
+      expect([...choice].sort()).toEqual([..."2645731"].sort());
+    }
+  });
+
+  it("includes the reviewed egg glitch and shuffled unique-ID question with honest sources", () => {
+    const byId = new Map(loadCuratedQuestions().map(question => [question.id, question]));
+    const egg = byId.get("tppc:pokemon-notes:vanillite-deerling-breeding-glitch");
+    expect(egg.difficulty).toBe("medium");
+    expect(egg.choices[egg.answerIndex]).toBe("Vanillite hatching from a Deerling egg");
+    expect(egg.source).toMatchObject({ kind: "manual-review", supportingReferences: [{ page: "Vanillite", revisionId: 15479 }] });
+    expect(byId.has("tppc:pokemon-notes:vanillite-breeding-glitch-removal")).toBe(false);
+    const uniqueId = byId.get("tppc:history:pokemon-unique-id-one");
+    expect(uniqueId.difficulty).toBe("easy");
+    expect(uniqueId.choices).toEqual(["GoldenScyther", "GoldenMeowth", "GoldenWooper", "GoldenLugia"]);
+    expect(uniqueId.choices[uniqueId.answerIndex]).toBe("GoldenMeowth");
+    expect(uniqueId.source.kind).toBe("manual-review");
+    for (const question of [egg, uniqueId]) {
+      const text = textOf(renderResult({ question, winners: [], responseCount: 0 }));
+      expect(text).toContain("Source: TPPC community review.");
+      expect(text).not.toMatch(/undefined|\]\(\)/);
+    }
   });
 
   it("keeps every TPPC Golden Day question easy and explicitly tagged", () => {

@@ -1932,7 +1932,7 @@
     "id": "tppc:history:safari-original-prize-pair",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "Before the 2012 Safari Contest prize change, what were the first- and second-place prizes, in that order?",
     "choices": [
       "ShinyScyther and ShinyPinsir",
@@ -2032,7 +2032,7 @@
     "id": "tppc:history:valentine-2011-riolu-breeding",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "During the 2011 Valentine’s breeding event, which two Pokémon could produce ShinyRiolu?",
     "choices": [
       "Lucario and Jynx",
@@ -2432,7 +2432,7 @@
     "id": "tppc:pokemon-notes:bouffalant-ungendered-safari-pair",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "Before the January 2021 Safari prize change, which Shiny pair could you obtain as (?) Pokémon without trading?",
     "choices": [
       "ShinyBouffalant and ShinyDurant",
@@ -2582,7 +2582,7 @@
     "id": "tppc:pokemon-notes:dialga-frontier-form-change",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "Why did the Battle Frontier’s Dialga and Palkia prizes change from normal to Shiny shortly after version 8 launched?",
     "choices": [
       "The normal forms were also Team Quest rewards",
@@ -2832,7 +2832,7 @@
     "id": "tppc:pokemon-notes:minccino-buneary-madness-winner-set",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "What was unique about the first-place Shiny/DarkMinccino set in Buneary Madness 2014?",
     "choices": [
       "It was the only male Shiny/Dark set",
@@ -2932,7 +2932,7 @@
     "id": "tppc:pokemon-notes:pumpkaboo-super-halloween-sale",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "easy",
     "question": "Which Pumpkaboo form was sold hourly on the buy page during Halloween 2016?",
     "choices": [
       "Pumpkaboo (Large)",
@@ -2982,7 +2982,7 @@
     "id": "tppc:pokemon-notes:sawk-opening-roster-order",
     "category": "tppc",
     "topic": "pokemon-notes",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "For a chance at ShinySawk in the Martial Arts Demonstration on the 31st, which Pokémon must be in roster slots 1 and 2?",
     "choices": [
       "Hitmonchan in slot 1 and Hitmonlee in slot 2",
@@ -3054,28 +3054,39 @@
     "tags": []
   },
   {
-    "id": "tppc:pokemon-notes:vanillite-breeding-glitch-removal",
+    "id": "tppc:pokemon-notes:vanillite-deerling-breeding-glitch",
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "What happened to the Vanillite obtained through an old TPPC breeding glitch?",
+    "question": "Which unexpected hatch was caused by a past TPPC breeding glitch?",
     "choices": [
-      "They were converted into Snorunt",
-      "They became Secret Swap prizes",
-      "They were moved into Mod Storage",
-      "They were all deleted"
+      "Solosis hatching from a Gothita egg",
+      "Vanillite hatching from a Deerling egg",
+      "Litwick hatching from a Cubchoo egg",
+      "Emolga hatching from a Minccino egg"
     ],
-    "answerIndex": 3,
+    "answerIndex": 1,
     "source": {
-      "name": "TPPC Wiki — Vanillite",
-      "url": "https://wiki.tppc.info/index.php?title=Vanillite&oldid=15479#Additional_Details",
+      "kind": "manual-review",
+      "name": "TPPC community review",
       "referenceOnly": true,
       "reviewedOn": "2026-12-03",
-      "revisionId": 15479,
-      "revisionTimestamp": "2020-03-25T07:00:07Z",
-      "page": "Vanillite"
+      "confirmedFacts": [
+        "The catalogue reviewer identified the glitch as Vanillite hatching from a Deerling egg."
+      ],
+      "supportingReferences": [
+        {
+          "name": "TPPC Wiki — Vanillite",
+          "url": "https://wiki.tppc.info/index.php?title=Vanillite&oldid=15479#Additional_Details",
+          "referenceOnly": true,
+          "reviewedOn": "2026-12-03",
+          "revisionId": 15479,
+          "revisionTimestamp": "2020-03-25T07:00:07Z",
+          "page": "Vanillite"
+        }
+      ]
     },
-    "evidence": "Vanillite was once obtained through a breeding glitch, and those specimens were all deleted.",
+    "evidence": "The wiki records a Vanillite breeding glitch and the deletion of the resulting Pokémon. The Deerling egg detail was supplied by the catalogue reviewer; it is not stated in the exported wiki article.",
     "tags": []
   },
   {
@@ -3757,7 +3768,7 @@
     "id": "tppc:staff:space-cowboy-main-trainer-id",
     "category": "tppc",
     "topic": "staff",
-    "difficulty": "hard",
+    "difficulty": "medium",
     "question": "What is Space Cowboy's main trainer ID?",
     "choices": [
       "3425327",
@@ -3836,9 +3847,9 @@
     "question": "What is Jigglypuff's main trainer ID?",
     "choices": [
       "2645731",
-      "3409900",
-      "3425327",
-      "2937009"
+      "2645713",
+      "2645371",
+      "2654731"
     ],
     "answerIndex": 0,
     "source": {
@@ -4626,6 +4637,31 @@
       "page": "Amulet Coin"
     },
     "evidence": "Amulet Coin doubles the cash earned after a battle.",
+    "tags": []
+  },
+  {
+    "id": "tppc:history:pokemon-unique-id-one",
+    "category": "tppc",
+    "topic": "history",
+    "difficulty": "easy",
+    "question": "Which Pokémon has unique Pokémon ID 1 on TPPC?",
+    "choices": [
+      "GoldenScyther",
+      "GoldenMeowth",
+      "GoldenWooper",
+      "GoldenLugia"
+    ],
+    "answerIndex": 1,
+    "source": {
+      "kind": "manual-review",
+      "name": "TPPC community review",
+      "referenceOnly": true,
+      "reviewedOn": "2026-12-03",
+      "confirmedFacts": [
+        "The catalogue reviewer identified GoldenMeowth as the Pokémon with unique Pokémon ID 1."
+      ]
+    },
+    "evidence": "The catalogue reviewer confirmed GoldenMeowth as the Pokémon with unique Pokémon ID 1. This fact was not found in the exported wiki and has not been independently verified.",
     "tags": []
   }
 ]

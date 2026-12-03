@@ -15,12 +15,13 @@ import {
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { awardPoints } from "./points_store.js";
+import { loadTriviaQuestionHistory, recordTriviaQuestionShown } from "./trivia_history_store.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
-import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
+import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_QUESTION_COOLDOWN_MS, TRIVIA_RECENT_QUESTION_LIMIT } from "../configs/trivia.js";
 
 const CURATED_FILES = [
   "data/trivia_questions.json",
@@ -49,6 +50,8 @@ const POINTS_BY_DIFFICULTY = { easy: 1, medium: 2, hard: 2 };
 
 const activeByGuild = new Map();
 const recentQuestionsByGuild = new Map();
+const questionHistoryByGuild = new Map();
+const postingByGuild = new Set();
 
 let clientRef = null;
 let schedulerBooted = false;
@@ -173,7 +176,35 @@ function availableQuestions(candidates, recentIds = []) {
   return withoutLast.length ? withoutLast : candidates;
 }
 
-function buildPokemonQuestion(difficulty, recentIds = []) {
+function questionCandidates(candidates, {
+  history = new Map(), nowMs = Date.now(), cooldownMs = TRIVIA_QUESTION_COOLDOWN_MS, recentIds = [],
+} = {}) {
+  const eligible = candidates.filter((question) => {
+    const lastAskedAtMs = history.get(question.id);
+    return lastAskedAtMs == null || lastAskedAtMs <= nowMs - cooldownMs;
+  });
+  if (eligible.length) {
+    return { questions: availableQuestions(eligible, recentIds), cooldownExhausted: false };
+  }
+  if (!candidates.length) return { questions: [], cooldownExhausted: false };
+
+  // The cooldown is a soft target. Do not let the RAM guard or topic balancing
+  // override the least-recently-shown fallback in a small exhausted group.
+  const oldestMs = Math.min(...candidates.map((question) => history.get(question.id)));
+  const oldest = candidates.filter((question) => history.get(question.id) === oldestMs);
+  const withoutLast = oldest.filter((question) => question.id !== recentIds.at(-1));
+  return { questions: withoutLast.length ? withoutLast : oldest, cooldownExhausted: true };
+}
+
+function mergeQuestionHistory(persisted, local = new Map()) {
+  const merged = new Map(persisted);
+  for (const [questionId, askedAtMs] of local) {
+    merged.set(questionId, Math.max(merged.get(questionId) ?? 0, askedAtMs));
+  }
+  return merged;
+}
+
+function buildPokemonQuestion(difficulty, recentIds = [], selection = {}) {
   const candidates = loadCuratedQuestions().filter(
     (question) => question.category === "pokemon" && question.difficulty === difficulty
   );
@@ -182,16 +213,20 @@ function buildPokemonQuestion(difficulty, recentIds = []) {
   // Pick the group before filtering history: exhausting a small general pool
   // must not turn the next round into a guaranteed dex question.
   if (dex.length && (!general.length || Math.random() < POKEMON_DEX_CHANCE)) {
-    return randomizeChoices(chooseOne(availableQuestions(dex, recentIds)));
+    return randomizeChoices(chooseOne(questionCandidates(dex, { ...selection, recentIds }).questions));
   }
   if (!general.length) return null;
-  const available = availableQuestions(general, recentIds);
+  const { questions: available, cooldownExhausted } = questionCandidates(general, { ...selection, recentIds });
+  if (cooldownExhausted) return randomizeChoices(chooseOne(available));
   // A large trainer or type sub-pool must not drown out the other topics.
   const topic = chooseOne([...new Set(available.map((question) => question.topic))]);
   return randomizeChoices(chooseOne(available.filter((question) => question.topic === topic)));
 }
 
-function resolveQuestionSelection({ category = "all", difficulty = "all", recentIds = [] } = {}) {
+function resolveQuestionSelection({
+  category = "all", difficulty = "all", recentIds = [], history = new Map(), nowMs = Date.now(),
+  cooldownMs = TRIVIA_QUESTION_COOLDOWN_MS,
+} = {}) {
   const selectedDifficulty = difficulty === "all"
     ? chooseOne(["easy", "medium", "hard"])
     : difficulty;
@@ -200,13 +235,13 @@ function resolveQuestionSelection({ category = "all", difficulty = "all", recent
     : category;
 
   if (selectedCategory === "pokemon") {
-    return buildPokemonQuestion(selectedDifficulty, recentIds);
+    return buildPokemonQuestion(selectedDifficulty, recentIds, { history, nowMs, cooldownMs });
   }
 
   const candidates = loadCuratedQuestions().filter(
     (question) => question.category === "tppc" && question.difficulty === selectedDifficulty
   );
-  const picked = chooseOne(availableQuestions(candidates, recentIds));
+  const picked = chooseOne(questionCandidates(candidates, { history, nowMs, cooldownMs, recentIds }).questions);
   return picked ? randomizeChoices(picked) : null;
 }
 
@@ -382,7 +417,8 @@ function renderResult({ question, winners, responseCount, awardFailed = false, t
   const footer = [`Responses: **${responseCount}**`];
   if (question.source) {
     const { name, url, license } = question.source;
-    footer.push(`Source: [${name}](${url})${license === "CC BY-SA 4.0" ? " (adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))." : "."}`);
+    const reference = url ? `[${name}](${url})` : name;
+    footer.push(`Source: ${reference}${license === "CC BY-SA 4.0" ? " (adapted; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))." : "."}`);
   }
   return eventCard({
     title: `❓ ${triviaTitle(question)} — ended`,
@@ -446,58 +482,84 @@ async function finishTrivia(state) {
 async function postTrivia(setting, overrides = {}) {
   const guildId = String(setting.guildId);
   if (!clientRef) return { ok: false, reason: "missing_client" };
-  if (activeByGuild.has(guildId)) return { ok: false, reason: "already_active" };
-
-  const category = CATEGORIES.has(overrides.category) ? overrides.category : setting.category;
-  const difficulty = DIFFICULTIES.has(overrides.difficulty) ? overrides.difficulty : setting.difficulty;
-  const question = resolveQuestionSelection({ category, difficulty, recentIds: recentQuestionsByGuild.get(guildId) });
-  if (!question) return { ok: false, reason: "no_question" };
-
-  const channel = await clientRef.channels.fetch(setting.channelId).catch(() => null);
-  if (!channel?.isTextBased?.() || typeof channel.send !== "function") {
-    return { ok: false, reason: "invalid_channel" };
-  }
-
-  const durationSeconds = Math.max(
-    MIN_DURATION_SECONDS,
-    Math.min(MAX_DURATION_SECONDS, Number(setting.durationSeconds || DEFAULT_DURATION_SECONDS))
-  );
-  const endsAtMs = Date.now() + durationSeconds * 1000;
-  const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  let message;
+  if (activeByGuild.has(guildId) || postingByGuild.has(guildId)) return { ok: false, reason: "already_active" };
+  // Acquire before the first await so manual and scheduled starts cannot race.
+  postingByGuild.add(guildId);
   try {
-    message = await channel.send(renderQuestion(question, endsAtMs, { token }));
-  } catch (err) {
-    logger.warn("trivia.send.failed", { guildId, error: logger.serializeError(err) });
-    return { ok: false, reason: "send_failed" };
+    let history;
+    try {
+      history = mergeQuestionHistory(await loadTriviaQuestionHistory(guildId), questionHistoryByGuild.get(guildId));
+    } catch (err) {
+      logger.error("trivia.history_load.failed", { guildId, error: logger.serializeError(err) });
+      return { ok: false, reason: "history_unavailable" };
+    }
+
+    const category = CATEGORIES.has(overrides.category) ? overrides.category : setting.category;
+    const difficulty = DIFFICULTIES.has(overrides.difficulty) ? overrides.difficulty : setting.difficulty;
+    const question = resolveQuestionSelection({
+      category, difficulty, recentIds: recentQuestionsByGuild.get(guildId), history,
+    });
+    if (!question) return { ok: false, reason: "no_question" };
+
+    const channel = await clientRef.channels.fetch(setting.channelId).catch(() => null);
+    if (!channel?.isTextBased?.() || typeof channel.send !== "function") {
+      return { ok: false, reason: "invalid_channel" };
+    }
+
+    const durationSeconds = Math.max(
+      MIN_DURATION_SECONDS,
+      Math.min(MAX_DURATION_SECONDS, Number(setting.durationSeconds || DEFAULT_DURATION_SECONDS))
+    );
+    const endsAtMs = Date.now() + durationSeconds * 1000;
+    const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    let message;
+    try {
+      message = await channel.send(renderQuestion(question, endsAtMs, { token }));
+    } catch (err) {
+      logger.warn("trivia.send.failed", { guildId, error: logger.serializeError(err) });
+      return { ok: false, reason: "send_failed" };
+    }
+
+    // A public post consumes the question even if nobody answers or persistence
+    // fails. Retain the timestamp locally before awaiting the durable write.
+    const askedAtMs = Date.now();
+    history.set(question.id, Math.max(history.get(question.id) ?? 0, askedAtMs));
+    questionHistoryByGuild.set(guildId, history);
+    recentQuestionsByGuild.set(guildId, [...(recentQuestionsByGuild.get(guildId) || []), question.id].slice(-TRIVIA_RECENT_QUESTION_LIMIT));
+
+    const state = {
+      guildId,
+      channelId: String(setting.channelId),
+      token,
+      question,
+      answers: new Map(),
+      message,
+      endsAtMs,
+      expireTimer: null,
+      finished: false,
+    };
+    state.expireTimer = startTimeout({
+      label: `trivia:${guildId}:expire`,
+      ms: durationSeconds * 1000,
+      fn: () => void finishTrivia(activeByGuild.get(guildId)),
+    });
+    activeByGuild.set(guildId, state);
+
+    try {
+      await recordTriviaQuestionShown({ guildId, questionId: question.id, askedAtMs });
+    } catch (err) {
+      logger.error("trivia.history_record.failed", { guildId, questionId: question.id, error: logger.serializeError(err) });
+    }
+
+    await updateSettings({
+      guildId,
+      patch: { nextRunAtMs: Date.now() + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
+      updatedBy: setting.updatedBy || "scheduler",
+    });
+    return { ok: true, question };
+  } finally {
+    postingByGuild.delete(guildId);
   }
-
-  recentQuestionsByGuild.set(guildId, [...(recentQuestionsByGuild.get(guildId) || []), question.id].slice(-TRIVIA_RECENT_QUESTION_LIMIT));
-
-  const state = {
-    guildId,
-    channelId: String(setting.channelId),
-    token,
-    question,
-    answers: new Map(),
-    message,
-    endsAtMs,
-    expireTimer: null,
-    finished: false,
-  };
-  state.expireTimer = startTimeout({
-    label: `trivia:${guildId}:expire`,
-    ms: durationSeconds * 1000,
-    fn: () => void finishTrivia(activeByGuild.get(guildId)),
-  });
-  activeByGuild.set(guildId, state);
-
-  await updateSettings({
-    guildId,
-    patch: { nextRunAtMs: Date.now() + Number(setting.cadenceMinutes || DEFAULT_CADENCE_MINUTES) * 60_000 },
-    updatedBy: setting.updatedBy || "scheduler",
-  });
-  return { ok: true, question };
 }
 
 async function schedulerTick() {
@@ -711,6 +773,7 @@ async function handleRunNow(message, tokens, prefix) {
     already_active: "A trivia question is already active.",
     invalid_channel: "The configured trivia channel is unavailable.",
     no_question: "No trivia question matched that category and difficulty.",
+    history_unavailable: "Trivia question history is unavailable. Please try again later.",
     send_failed: "Discord rejected the trivia message. Check the bot's channel permissions.",
   };
   await message.reply(messages[result.reason] || `Could not start trivia (${result.reason || "unknown error"}).`);
@@ -800,8 +863,12 @@ export const __testables = {
   randomizeChoices,
   loadCuratedQuestions,
   availableQuestions,
+  questionCandidates,
+  mergeQuestionHistory,
   buildPokemonQuestion,
   resolveQuestionSelection,
+  postTrivia,
+  stopScheduler,
   parseRunOverrides,
   renderQuestion,
   renderResult,

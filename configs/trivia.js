@@ -3,6 +3,8 @@ export const TPPC_CATEGORY_CHANCE = 0.4;
 // Dex questions are occasional landmarks, not arbitrary number memorization.
 export const POKEMON_DEX_CHANCE = 0.15;
 export const TRIVIA_RECENT_QUESTION_LIMIT = 20;
+// Per-server soft target; exhausted selection groups fall back to their oldest question.
+export const TRIVIA_QUESTION_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const POKEMON_DEX_LANDMARKS = {
   // "Which Pokemon is #..." — memorable numbers and milestones.

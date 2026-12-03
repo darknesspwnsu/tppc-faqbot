@@ -493,7 +493,8 @@ They also include mod-Pokémon ownership, main trainer IDs, item sources and
 uses, and documented promo-history counts. Mixed rounds are 40% TPPC and 60%
 Pokémon; staff can still choose either category explicitly. Golden Day
 questions are always easy. Count questions specify their snapshot and units.
-Each TPPC answer links to its wiki source after the round closes.
+TPPC answers show their wiki source or manual community-review credit after
+the round closes.
 
 Scheduled loot and Pokémon word challenges use matching gold and teal cards.
 Loot states whether the first claimant, every claimant, or one random claimant
@@ -508,8 +509,11 @@ challenges. Winning rounds and reward-error results stay visible.
 Pokémon questions cover trainers, places, evolution, items, abilities, moves,
 type matchups, games, and anime. About 15% of Pokémon rounds ask about National
 Pokédex landmarks: recognizable Pokémon or memorable numbers. Other topics
-are selected evenly so larger sections do not dominate. Each server avoids its
-last 20 questions where the selected pool allows; this memory resets on restart.
+are selected evenly so larger sections do not dominate. Each server targets a
+14-day cooldown per question, shared by manual and scheduled rounds. This history
+survives restarts and score resets. If the selected category/difficulty pool runs
+out of eligible questions, the oldest shown question becomes available again.
+The default cadence remains one round every three hours.
 Question banks are bundled locally, with source credits shown after each round.
 Hard rounds include historical battle quirks, move/Ability/item interactions,
 unusual evolution conditions, challenge rules, and spin-off details.
