@@ -21,7 +21,7 @@ import { registerShop } from "../../tools/shop.js";
 import * as store from "../../tools/shop_store.js";
 import { isAdminOrPrivileged, isPrivilegedRole } from "../../auth.js";
 
-const blue = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "loot", refund_percent: 0, name: "Blue" };
+const blue = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "points", refund_percent: 0, name: "Blue" };
 const red = { ...blue, item_id: "red", role_id: "456", name: "Red" };
 const green = { ...blue, item_id: "green", role_id: "789", name: "Green" };
 const external = { ...blue, item_id: "external", role_id: "888", name: "External" };

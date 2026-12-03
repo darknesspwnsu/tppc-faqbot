@@ -17,21 +17,16 @@ describe("approved cosmetic starter catalogue", () => {
     expect(new Set(SHOP_PRESETS.map(item => item.id)).size).toBe(SHOP_PRESETS.length);
   });
 
-  it("binds a dedicated role to a permanent non-refundable listing using existing points", () => {
+  it("binds a dedicated role to a permanent listing priced in the shared wallet", () => {
     expect(listingFromPreset("lightning", "<@&123>")).toEqual({
-      id: "lightning", roleId: "123", price: 10, currency: "loot", refundPercent: 0, name: "Lightning icon",
+      id: "lightning", roleId: "123", price: 10, refundPercent: 0, name: "Lightning icon",
     });
-    for (const currency of ["loot", "trivia", "scramble"]) {
-      expect(listingFromPreset("sunset", "456", currency)).toMatchObject({ price: 50, currency, refundPercent: 0 });
-    }
+    expect(listingFromPreset("sunset", "456")).toMatchObject({ price: 50, refundPercent: 0 });
   });
 
-  it("rejects unknown choices, unrelated currency identifiers, and invalid role input", () => {
+  it("rejects unknown choices and invalid role input", () => {
     for (const preset of ["staff", "booster", "constructor", "SUNSET", undefined]) {
       expect(() => listingFromPreset(preset, "123")).toThrow(ShopError);
-    }
-    for (const currency of ["points", "__proto__", "toString", "", null]) {
-      expect(() => listingFromPreset("crown", "123", currency)).toThrow(ShopError);
     }
     for (const role of ["@Staff", "<@123>", "<@&123> extra", "", null]) {
       expect(() => listingFromPreset("crown", role)).toThrow(ShopError);

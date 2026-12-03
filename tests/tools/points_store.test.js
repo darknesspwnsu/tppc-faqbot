@@ -1,0 +1,245 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
+vi.mock("../../db.js", () => ({ getDb: mocks.getDb }));
+
+import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, PointsError, transferPoints, walletBalance, withPointsTransaction } from "../../tools/points_store.js";
+
+// A transactional fixture lets fault-injection tests observe balances and audits,
+// rather than passing merely because rollback() was called.
+function database() {
+  let state = { wallets: {}, scores: {}, adjustments: [], migrated: false };
+  let snapshot;
+  let fail;
+  const key = (guild, user) => `${guild}:${user}`;
+  const connection = {
+    beginTransaction: vi.fn(async () => { snapshot = structuredClone(state); }),
+    commit: vi.fn(async () => { snapshot = undefined; }),
+    rollback: vi.fn(async () => { state = snapshot; snapshot = undefined; }),
+    release: vi.fn(),
+    execute: vi.fn(async (sql, params = []) => {
+      const query = sql.replace(/\s+/g, " ").trim();
+      if (fail?.(query, params)) throw new Error("injected database failure");
+      if (query.startsWith("CREATE TABLE")) return [{}];
+      if (query.startsWith("INSERT IGNORE INTO points_migrations")) {
+        if (state.migrated) return [{ affectedRows: 0 }];
+        state.migrated = true;
+        return [{ affectedRows: 1 }];
+      }
+      if (query.startsWith("UPDATE shop_items")) return [{ affectedRows: 0 }];
+      if (query.startsWith("SELECT balance FROM points_wallets")) {
+        const balance = state.wallets[key(...params)];
+        return [balance === undefined ? [] : [{ balance }]];
+      }
+      if (query.startsWith("INSERT IGNORE INTO points_wallets")) {
+        state.wallets[key(...params)] ??= 0;
+        return [{ affectedRows: 1 }];
+      }
+      if (query.startsWith("INSERT INTO points_wallets") && query.includes("SELECT guild_id")) {
+        for (const [scoreKey, score] of Object.entries(state.scores)) {
+          const [, guild, user] = scoreKey.split(":");
+          state.wallets[key(guild, user)] = (state.wallets[key(guild, user)] || 0) + score;
+        }
+        return [{ affectedRows: 1 }];
+      }
+      if (query.startsWith("INSERT INTO points_wallets")) {
+        const [guild, user, amount] = params;
+        state.wallets[key(guild, user)] = (state.wallets[key(guild, user)] || 0) + amount;
+        return [{ affectedRows: 1 }];
+      }
+      if (query.startsWith("UPDATE points_wallets SET balance = ?")) {
+        const [balance, guild, user] = params;
+        state.wallets[key(guild, user)] = balance;
+        return [{ affectedRows: 1 }];
+      }
+      const source = /^INSERT INTO (loot_scores|trivia_scores|pokemon_scramble_scores) /.exec(query)?.[1];
+      if (source) {
+        const [guild, user, , amount] = params;
+        const scoreKey = `${source}:${guild}:${user}`;
+        state.scores[scoreKey] = (state.scores[scoreKey] || 0) + amount;
+        return [{ affectedRows: 1 }];
+      }
+      if (query.startsWith("INSERT INTO points_adjustments")) {
+        const [guild_id, actor_id, user_id, action, counterparty_id, amount, reason] = params;
+        state.adjustments.push({ guild_id, actor_id, user_id, action, counterparty_id, amount, reason });
+        return [{ affectedRows: 1 }];
+      }
+      if (query.includes("FROM points_adjustments")) {
+        return [state.adjustments.filter(row => row.guild_id === params[0] && row.user_id === params[1]).reverse()];
+      }
+      throw new Error(`Unexpected query: ${query}`);
+    }),
+  };
+  const pool = { execute: connection.execute, getConnection: vi.fn(async () => connection) };
+  mocks.getDb.mockReturnValue(pool);
+  return {
+    pool, connection, state: () => state, failOn: predicate => { fail = predicate; },
+    setWallet: (guild, user, amount) => { state.wallets[key(guild, user)] = amount; },
+    setScore: (source, guild, user, amount) => { state.scores[`${source}:${guild}:${user}`] = amount; },
+  };
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+const credit = overrides => ({ guildId: "g1", actorId: "staff", userId: "u1", action: "credit", amount: 5, reason: "Contest prize", ...overrides });
+const transfer = overrides => ({ guildId: "g1", actorId: "staff", fromUserId: "u1", toUserId: "u2", amount: 5, reason: "Account recovery", ...overrides });
+
+describe("shared points awards and startup migration", () => {
+  it("sums awards from every activity into one wallet while keeping activity scores", async () => {
+    const db = database();
+    const winners = [{ userId: "u1", displayName: "User" }];
+    await awardPoints({ guildId: "g1", source: "loot", winners });
+    await awardPoints({ guildId: "g1", source: "trivia", winners, points: 5 });
+    await awardPoints({ guildId: "g1", source: "scramble", winners });
+    expect(await walletBalance("g1", "u1")).toBe(7);
+    expect(await walletBalance("g2", "u1")).toBe(0);
+    expect(db.state().scores).toEqual({ "loot_scores:g1:u1": 1, "trivia_scores:g1:u1": 5, "pokemon_scramble_scores:g1:u1": 1 });
+  });
+
+  it("rolls back the leaderboard as well as the wallet if an award cannot finish", async () => {
+    const db = database();
+    db.failOn(query => query.startsWith("INSERT INTO points_wallets"));
+    await expect(awardPoints({ guildId: "g1", source: "trivia", winners: [{ userId: "u1" }], points: 5 })).rejects.toThrow("injected");
+    expect(db.state().scores).toEqual({});
+    expect(db.state().wallets).toEqual({});
+    expect(db.connection.commit).not.toHaveBeenCalled();
+    expect(db.connection.release).toHaveBeenCalledOnce();
+  });
+
+  it("deduplicates winners and validates the source and award before touching storage", async () => {
+    const db = database();
+    await awardPoints({ guildId: "g1", source: "loot", winners: [{ userId: "u1" }, { userId: "u1" }] });
+    expect(await walletBalance("g1", "u1")).toBe(1);
+    db.pool.getConnection.mockClear();
+    for (const source of ["__proto__", "constructor", "unknown"]) {
+      await expect(awardPoints({ guildId: "g1", source, winners: [] })).rejects.toThrow("Unknown points source");
+    }
+    for (const points of [-1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(awardPoints({ guildId: "g1", source: "loot", winners: [{ userId: "u1" }], points })).rejects.toThrow();
+    }
+    await awardPoints({ guildId: "g1", source: "loot", winners: [] });
+    expect(db.pool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("seeds existing scores once and never recreates points after a restart or score reset", async () => {
+    const db = database();
+    db.setScore("loot_scores", "g1", "u1", 5);
+    db.setScore("trivia_scores", "g1", "u1", 10);
+    db.setScore("pokemon_scramble_scores", "g2", "u1", 2);
+    expect(await initializePoints()).toBe(true);
+    expect(await walletBalance("g1", "u1")).toBe(15);
+    expect(await walletBalance("g2", "u1")).toBe(2);
+    await adjustPoints(credit({ action: "debit", amount: 3, reason: "Penalty" }));
+    db.setScore("loot_scores", "g1", "u1", 0);
+    expect(await initializePoints()).toBe(false);
+    expect(await walletBalance("g1", "u1")).toBe(12);
+  });
+
+  it("rolls back the migration marker and seed together so failed startup can retry", async () => {
+    const db = database();
+    db.setScore("loot_scores", "g1", "u1", 5);
+    db.failOn(query => query.startsWith("UPDATE shop_items"));
+    await expect(initializePoints()).rejects.toThrow("injected");
+    expect(db.state().migrated).toBe(false);
+    expect(db.state().wallets).toEqual({});
+    db.failOn(() => false);
+    expect(await initializePoints()).toBe(true);
+    expect(await walletBalance("g1", "u1")).toBe(5);
+  });
+});
+
+describe("staff points adjustments and account transfers", () => {
+  it("credits and debits only the wallet with an actor and reason audit", async () => {
+    const db = database();
+    db.setScore("loot_scores", "g1", "u1", 30);
+    expect(await adjustPoints(credit())).toEqual({ balance: 5 });
+    expect(await adjustPoints(credit({ action: "debit", amount: 2, reason: "Rule violation" }))).toEqual({ balance: 3 });
+    expect(db.state().scores).toEqual({ "loot_scores:g1:u1": 30 });
+    expect(await listPointAdjustments("g1", "u1")).toEqual([
+      expect.objectContaining({ action: "debit", actor_id: "staff", amount: 2, reason: "Rule violation" }),
+      expect.objectContaining({ action: "credit", actor_id: "staff", amount: 5, reason: "Contest prize" }),
+    ]);
+    expect(await listPointAdjustments("g2", "u1")).toEqual([]);
+  });
+
+  it("rejects invalid amounts and missing reasons before opening a transaction", async () => {
+    const db = database();
+    for (const amount of [0, -1, 0.5, 1_000_001, "5", NaN]) await expect(adjustPoints(credit({ amount }))).rejects.toBeInstanceOf(PointsError);
+    for (const reason of ["", "  ", null, "x".repeat(501)]) await expect(adjustPoints(credit({ reason }))).rejects.toBeInstanceOf(PointsError);
+    await expect(adjustPoints(credit({ action: "reset" }))).rejects.toBeInstanceOf(PointsError);
+    await expect(adjustPoints(credit({ actorId: "" }))).rejects.toBeInstanceOf(PointsError);
+    expect(db.pool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not create a negative balance or an audit for insufficient funds", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 2);
+    await expect(adjustPoints(credit({ action: "debit" }))).rejects.toThrow("enough points");
+    expect(await walletBalance("g1", "u1")).toBe(2);
+    expect(db.state().adjustments).toEqual([]);
+  });
+
+  it("rolls back a staff balance change when its audit cannot be saved", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 10);
+    db.failOn(query => query.startsWith("INSERT INTO points_adjustments"));
+    await expect(adjustPoints(credit())).rejects.toThrow("injected");
+    expect(await walletBalance("g1", "u1")).toBe(10);
+    expect(db.state().adjustments).toEqual([]);
+  });
+
+  it("locks accounts in the same order, conserves points, and records both sides", async () => {
+    const db = database();
+    db.setWallet("g1", "u2", 20);
+    db.setWallet("g1", "u1", 2);
+    expect(await transferPoints(transfer({ fromUserId: "u2", toUserId: "u1" }))).toEqual({ amount: 5, fromBalance: 15, toBalance: 7 });
+    expect(db.connection.execute.mock.calls.filter(([sql]) => sql.includes("FOR UPDATE")).map(([, params]) => params[1])).toEqual(["u1", "u2"]);
+    expect(db.state().adjustments).toEqual([
+      expect.objectContaining({ user_id: "u2", action: "transfer_out", counterparty_id: "u1", amount: 5 }),
+      expect.objectContaining({ user_id: "u1", action: "transfer_in", counterparty_id: "u2", amount: 5 }),
+    ]);
+  });
+
+  it("transfers all points even when a wallet exceeds the fixed adjustment limit", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 1_000_005);
+    expect(await transferPoints(transfer({ amount: "all" }))).toEqual({ amount: 1_000_005, fromBalance: 0, toBalance: 1_000_005 });
+    expect(await walletBalance("g1", "u1")).toBe(0);
+    await expect(transferPoints(transfer({ amount: "all" }))).rejects.toThrow("enough points");
+    expect(await walletBalance("g1", "u2")).toBe(1_000_005);
+  });
+
+  it("rolls back both transfer legs if the destination or audit fails", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 10);
+    db.setWallet("g1", "u2", 2);
+    db.failOn((query, params) => query.startsWith("UPDATE points_wallets") && params[2] === "u2");
+    await expect(transferPoints(transfer())).rejects.toThrow("injected");
+    expect(await walletBalance("g1", "u1")).toBe(10);
+    expect(await walletBalance("g1", "u2")).toBe(2);
+    db.failOn((query, params) => query.startsWith("INSERT INTO points_adjustments") && params[3] === "transfer_in");
+    await expect(transferPoints(transfer())).rejects.toThrow("injected");
+    expect(await walletBalance("g1", "u1")).toBe(10);
+    expect(await walletBalance("g1", "u2")).toBe(2);
+    expect(db.state().adjustments).toEqual([]);
+  });
+
+  it("rejects self-transfer and overflow without altering either wallet", async () => {
+    const db = database();
+    db.setWallet("g1", "u1", 10);
+    db.setWallet("g1", "u2", Number.MAX_SAFE_INTEGER);
+    await expect(transferPoints(transfer({ toUserId: "u1" }))).rejects.toThrow("different members");
+    await expect(transferPoints(transfer())).rejects.toThrow("supported points limit");
+    await expect(adjustPoints(credit({ userId: "u2" }))).rejects.toThrow("supported points limit");
+    expect(await walletBalance("g1", "u1")).toBe(10);
+    expect(await walletBalance("g1", "u2")).toBe(Number.MAX_SAFE_INTEGER);
+    expect(db.state().adjustments).toEqual([]);
+  });
+
+  it("releases a connection even when beginning a transaction fails", async () => {
+    const db = database();
+    db.connection.beginTransaction.mockRejectedValueOnce(new Error("cannot begin"));
+    await expect(withPointsTransaction(async () => {})).rejects.toThrow("cannot begin");
+    expect(db.connection.release).toHaveBeenCalledOnce();
+  });
+});

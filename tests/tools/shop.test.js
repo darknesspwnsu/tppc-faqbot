@@ -23,7 +23,7 @@ function setup() {
   };
   return { handlers, message, role, member, run: rest => handlers.shop({ message, rest, cmd: "?shop" }) };
 }
-const item = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "loot", refund_percent: 50, name: "Blue badge" };
+const item = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "points", refund_percent: 50, name: "Blue badge" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -32,12 +32,14 @@ beforeEach(() => {
   store.listItems.mockResolvedValue([item]);
   store.listPurchases.mockResolvedValue([]);
   store.reservePurchase.mockResolvedValue(item);
+  store.balances.mockResolvedValue({ points: 15 });
 });
 
 describe("shop configuration and permissions", () => {
   it("parses a staff listing and rejects unsafe prices and refund rates", () => {
-    expect(parseListing("blue <@&123> 10 trivia 75 Blue badge")).toEqual({ id: "blue", roleId: "123", price: 10, currency: "trivia", refundPercent: 75, name: "Blue badge" });
-    for (const raw of ["blue 123 0 loot 100 Blue", "blue 123 5 loot 101 Blue", "blue 123 999999999999999999 loot 10 Blue", "blue 123 5 unknown 50 Blue"]) expect(() => parseListing(raw)).toThrow();
+    expect(parseListing("blue <@&123> 10 75 Blue badge")).toEqual({ id: "blue", roleId: "123", price: 10, refundPercent: 75, name: "Blue badge" });
+    expect(parseListing("blue <@&123> 10 trivia 75 Blue badge")).toEqual({ id: "blue", roleId: "123", price: 10, legacyCurrency: "trivia", refundPercent: 75, name: "Blue badge" });
+    for (const raw of ["blue 123 0 100 Blue", "blue 123 5 101 Blue", "blue 123 999999999999999999 10 Blue", "blue 123 5 unknown 50 Blue"]) expect(() => parseListing(raw)).toThrow();
   });
   it("rejects privileged, managed, everyone, inaccessible, and channel-granting roles", () => {
     const { role, message } = setup();
@@ -61,7 +63,7 @@ describe("shop configuration and permissions", () => {
   });
   it("gates staff writes and applies listing edits immediately", async () => {
     const { handlers, message } = setup();
-    const ctx = { message, rest: "set blue 123 10 loot 100 Blue", cmd: "!shopadmin" };
+    const ctx = { message, rest: "set blue 123 10 100 Blue", cmd: "!shopadmin" };
     await handlers.shopadmin(ctx);
     expect(store.saveItem).not.toHaveBeenCalled();
     isAdminOrPrivileged.mockReturnValue(true);
@@ -71,28 +73,41 @@ describe("shop configuration and permissions", () => {
   it("renders fresh prices and avoids role pings", async () => {
     const { message, run } = setup();
     await run("");
-    expect(message.reply.mock.lastCall[0]).toEqual(expect.objectContaining({ content: expect.stringContaining("10 loot"), allowedMentions: { parse: [], repliedUser: false } }));
+    expect(message.reply.mock.lastCall[0]).toEqual(expect.objectContaining({ content: expect.stringContaining("10 points"), allowedMentions: { parse: [], repliedUser: false } }));
     store.listItems.mockResolvedValue([{ ...item, price: 20 }]);
     await run("");
-    expect(message.reply.mock.lastCall[0].content).toContain("20 loot");
+    expect(message.reply.mock.lastCall[0].content).toContain("20 points");
   });
-  it("binds approved permanent presets and supports an explicit currency", async () => {
+  it("shows one shared wallet balance", async () => {
+    const { message, run } = setup();
+    await run("balance");
+    expect(store.balances).toHaveBeenCalledWith("g1", "u1");
+    expect(message.reply.mock.lastCall[0].content).toContain("Balance: 15 points");
+  });
+  it("accepts old listing syntax while explaining that the currency is ignored", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest: "set blue 123 10 loot 100 Blue", cmd: "!shopadmin" });
+    expect(store.saveItem).toHaveBeenCalledWith("g1", "u1", expect.objectContaining({ price: 10, legacyCurrency: "loot" }));
+    expect(message.reply.mock.lastCall[0].content).toContain("legacy currency argument was ignored");
+  });
+  it("binds approved permanent presets with no currency selection", async () => {
     const { handlers, message, role } = setup();
     isAdminOrPrivileged.mockReturnValue(true);
     role.unicodeEmoji = "⚡";
     const runAdmin = rest => handlers.shopadmin({ message, rest, cmd: "?shopadmin" });
     await runAdmin("preset lightning <@&123>");
-    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", { id: "lightning", roleId: "123", price: 10, currency: "loot", refundPercent: 0, name: "Lightning icon" });
+    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", { id: "lightning", roleId: "123", price: 10, refundPercent: 0, name: "Lightning icon" });
     role.colors = { primaryColor: 0xff0000, secondaryColor: 0x9900ff };
-    await runAdmin("preset sunset 123 trivia");
-    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", expect.objectContaining({ id: "sunset", price: 50, currency: "trivia", refundPercent: 0 }));
+    await runAdmin("preset sunset 123");
+    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", expect.objectContaining({ id: "sunset", price: 50, refundPercent: 0 }));
   });
   it.each([
     ["preset lightning 123", [], { unicodeEmoji: "⚡" }, "does not currently support role icons"],
     ["preset sunset 123", ["ROLE_ICONS"], { colors: { primaryColor: 1, secondaryColor: 2 } }, "does not currently support gradient"],
     ["preset crown 123", ["ROLE_ICONS"], {}, "Configure this preset"],
     ["preset aurora 123", ["ENHANCED_ROLE_COLORS"], { colors: { primaryColor: 1, secondaryColor: null } }, "Configure this preset"],
-    ["set lightning 123 10 loot 0 Lightning icon", ["ROLE_ICONS"], {}, "Configure this preset"],
+    ["set lightning 123 10 0 Lightning icon", ["ROLE_ICONS"], {}, "Configure this preset"],
   ])("does not list a preset with unavailable or unconfigured visuals: %s", async (rest, features, appearance, error) => {
     const { handlers, message, role } = setup();
     isAdminOrPrivileged.mockReturnValue(true);
@@ -139,7 +154,7 @@ describe("shop configuration and permissions", () => {
     expect(member.roles.add).not.toHaveBeenCalled();
     expect(member.roles.remove).not.toHaveBeenCalled();
   });
-  it.each(["preset", "preset lightning 123 loot extra", "check blue extra", "check", "preset unknown 123", "preset lightning 123 invalid"])("rejects malformed admin commands: %s", async rest => {
+  it.each(["preset", "preset lightning 123 loot", "preset lightning 123 loot extra", "check blue extra", "check", "preset unknown 123", "preset lightning 123 invalid"])("rejects malformed admin commands: %s", async rest => {
     const { handlers, message } = setup();
     isAdminOrPrivileged.mockReturnValue(true);
     await handlers.shopadmin({ message, rest, cmd: "!shopadmin" });
@@ -200,7 +215,7 @@ describe("shop role delivery and recovery", () => {
     expect(store.finishRefund).not.toHaveBeenCalled();
     store.finishRefund.mockResolvedValue({ amount: 5, currency: "loot" });
     await run("refund blue");
-    expect(store.finishRefund).toHaveBeenCalledWith("g1", "u1", "blue", "User");
+    expect(store.finishRefund).toHaveBeenCalledWith("g1", "u1", "blue");
   });
   it("refunds receipts for deleted roles", async () => {
     const { run, message } = setup();

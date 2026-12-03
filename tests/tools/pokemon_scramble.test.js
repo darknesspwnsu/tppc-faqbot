@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { __testables } from "../../tools/pokemon_scramble.js";
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), awardPoints: vi.fn() }));
+vi.mock("../../db.js", () => ({ getDb: () => ({ execute: mocks.execute }) }));
+vi.mock("../../tools/points_store.js", () => ({ awardPoints: mocks.awardPoints }));
+vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: () => true }));
+
+import { __testables, registerPokemonScramble } from "../../tools/pokemon_scramble.js";
 
 const {
   normalizeGuess,
@@ -81,5 +86,71 @@ describe("pokemon scramble helpers", () => {
     expect(renderChallenge({ scramble: "KIPACHU", durationSeconds: 30, endsAtMs: 30_000 })).toContain("<t:30:R>");
     expect(renderSuccess({ word: "Pikachu", userId: "123" })).toContain("<@123>");
     expect(renderFailure({ word: "Pikachu" })).toContain("Nobody managed to unscramble");
+  });
+});
+
+describe("pokemon scramble wallet rewards", () => {
+  let command;
+  let guess;
+  let channel;
+  let resultMessage;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    mocks.awardPoints.mockReset().mockResolvedValue(undefined);
+    mocks.execute.mockReset().mockImplementation(async (sql, params) => {
+      if (sql.includes("SELECT guild_id")) {
+        return [[{ guild_id: params[0], channel_id: "channel", duration_seconds: 30 }]];
+      }
+      return [{ affectedRows: 1 }];
+    });
+    resultMessage = { id: "challenge", edit: vi.fn(async () => {}), delete: vi.fn(async () => {}) };
+    channel = { isTextBased: () => true, send: vi.fn(async () => resultMessage) };
+    registerPokemonScramble({
+      listener: () => {},
+      onMessage: handler => { guess = handler; },
+      expose: ({ handler }) => { command = handler; },
+    });
+  });
+
+  afterEach(async () => {
+    await vi.runOnlyPendingTimersAsync();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function startChallenge() {
+    const word = choosePokemonName();
+    await command({ message: { guildId: "scramble-wallet", channelId: "channel", author: { id: "host" }, reply: vi.fn(),
+      client: { channels: { fetch: vi.fn(async () => channel) } } }, rest: "run now", cmd: "!pokeword" });
+    return { message: { guildId: "scramble-wallet", channelId: "channel", content: word,
+      author: { id: "winner", username: "Winner" }, member: { displayName: "Winner Name" } } };
+  }
+
+  it("credits the first correct guess to the shared wallet once", async () => {
+    const winningGuess = await startChallenge();
+    await Promise.all([guess(winningGuess), guess(winningGuess)]);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "scramble-wallet", source: "scramble",
+      winners: [{ userId: "winner", displayName: "Winner Name" }], points: 1 });
+    expect(resultMessage.edit.mock.lastCall[0]).toContain("earned **1 point**");
+  });
+
+  it("reports an award failure and still permits the next challenge", async () => {
+    mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
+    await guess(await startChallenge());
+    expect(resultMessage.edit.mock.lastCall[0]).toContain("points could not be saved");
+    expect(resultMessage.edit.mock.lastCall[0]).not.toContain("earned");
+    await startChallenge();
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets only the scramble leaderboard and keeps wallet points unchanged", async () => {
+    const reply = vi.fn();
+    await command({ message: { guildId: "scramble-wallet", reply }, rest: "reset scores", cmd: "!pokeword" });
+    expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("DELETE FROM pokemon_scramble_scores WHERE guild_id = ?", ["scramble-wallet"]);
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    expect(reply.mock.lastCall[0]).toContain("Wallet points are unchanged");
   });
 });

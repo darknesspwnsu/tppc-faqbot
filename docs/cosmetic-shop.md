@@ -2,8 +2,9 @@
 
 These commands use the normal per-guild exposure and channel policies. Examples
 use `!`; the configured prefix may be `?`. Logical IDs: `rng.shuffle`,
-`shop.main`, and `shop.admin`. All register through the existing tool registry
-and appear in the guild-aware help. Shop management is admin/privileged only.
+`shop.main`, `shop.admin`, `points.main`, and `points.admin`. All register through
+the existing tool registry and appear in the guild-aware help. Shop and wallet
+management are admin/privileged only.
 
 ## Shuffle a list publicly
 
@@ -20,7 +21,10 @@ whitespace (`!shuffle 1 2 3 4 5 6`). Every occurrence is retained, including
 duplicates. Supports 2–200 entries. Results do not ping mentions; long results
 are attached as a text file. Uses a cryptographic Fisher–Yates shuffle.
 
-## Staff setup (live, no restart)
+## Staff setup
+
+Deploy and restart the updated bot once to initialize the shared wallet. After
+that, catalogue changes take effect immediately without another restart.
 
 1. Have a Discord admin approve the selection and create **new roles dedicated
    to this rewards programme**. Existing staff, booster, notification, event,
@@ -38,10 +42,9 @@ are attached as a text file. Uses a cryptographic Fisher–Yates shuffle.
    !shopadmin preset sunset @SunsetRole
    ```
 
-   Mention the actual role or use its numeric role ID. Presets default to
-   **loot points**; an optional final `trivia` or `scramble` selects another
-   existing points balance. Preset purchases are permanent with no refund for
-   completed purchases. Nothing is listed until staff bind a role.
+   Mention the actual role or use its numeric role ID. All listings use the
+   member's **shared points wallet**. Preset purchases are permanent with no
+   refund for completed purchases. Nothing is listed until staff bind a role.
 
 4. Run `!shopadmin check lightning` for each configured listing, then complete
    the display checks below before announcing the shop. Check gradients and
@@ -69,22 +72,22 @@ those operations. Use a separate custom ID for a plain name-colour listing.
 Feature checks use Discord's `ROLE_ICONS` and `ENHANCED_ROLE_COLORS` guild
 features ([Discord API reference](https://github.com/discord/discord-api-docs/blob/main/developers/resources/guild.mdx)).
 
-For custom listings or later catalogue edits, the existing command remains:
+For custom listings or later catalogue edits, use:
 
 ```text
-!shopadmin set blue @BlueRole 10 loot 0 Blue name colour
+!shopadmin set blue @BlueRole 10 0 Blue name colour
 ```
 
-Arguments are item ID, role, price, currency, refund percentage, and display
+Arguments are item ID, role, price, refund percentage, and display
 name. IDs use lowercase letters, numbers, underscores or hyphens (up to 32
 characters). Prices are whole numbers from 1 to 1,000,000; names are up to 80
 characters. Repeat `set` with the same ID and role to update the price, name,
-currency, or refund percentage immediately. A listing's role cannot change and
+or refund percentage immediately. A listing's role cannot change and
 a role cannot have two listings. Use a new role and ID for another cosmetic.
 
 Refund 100 returns the full purchase price, 50 returns half (rounded down),
 and 0 disables refunds for a completed purchase. Each receipt keeps the price,
-currency, role, and refund policy from the purchase, even after staff edits or
+role, and refund policy from the purchase, even after staff edits or
 pauses the listing. Existing purchases remain visible and selectable; any
 refund follows the saved policy. Purchases have no expiry or renewal charge.
 
@@ -92,8 +95,9 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 
 | Command | Result |
 | --- | --- |
+| `!points` or `!points balance` | Available points in your shared wallet |
 | `!shop [page]` | Current enabled listings, prices, and refund policies |
-| `!shop balance` | Separate available loot, trivia, and scramble scores |
+| `!shop balance` | Available points in your shared wallet |
 | `!shop buy lightning` | Pay once and equip the purchased style |
 | `!shop owned [page]` | Receipts, pending actions, and refundable amounts |
 | `!shop equip lightning` | Switch to an owned style without spending points |
@@ -101,13 +105,14 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | `!shop refund lightning` | Cancel a pending purchase, or refund an eligible completed purchase |
 | `!shop help` | Usage and spending policy |
 
-Currencies remain separate; staff choose one per listing. Spending deducts from
-the existing score table, so **leaderboards show the remaining score**. There is
-no new shared currency or retroactive score conversion. Existing score-reset
-commands still reset available points; existing receipts survive resets and
-remain refundable according to their terms. Points cannot be transferred between
-guilds or currencies. Shop purchases apply only to the invoking member. Roles
-the member already has outside the shop cannot be bought or refunded here.
+Loot, trivia, and scramble all earn the **same points currency**. Each member
+has one wallet per server, and rewards from all three activities add to it.
+Purchases deduct from that wallet and refunds return points to it. Activity
+leaderboards keep their own scores: **shopping and refunds do not change those
+scores**, and resetting a leaderboard does not reset or refill the wallet.
+Points cannot be transferred between servers. Shop purchases apply only to the
+invoking member. Roles the member already has outside the shop cannot be bought
+or refunded here.
 Members can collect several cosmetics and wear **one shop style at a time**.
 Buying or equipping a style removes their other purchased styles from their
 Discord member roles, while retaining the receipts so they can switch back for
@@ -117,12 +122,96 @@ purchased shop roles; unrelated roles stay in place. Purchases do not reorder
 server roles. Higher existing roles may determine the visible name colour or
 icon, so staff and booster displays need testing alongside shop styles.
 
+## Staff points management
+
+Admin/privileged members can award contest prizes, apply penalties, and move
+wallet funds when an account is replaced. Use actual member mentions or replace
+the uppercase user ID placeholders below with numeric Discord user IDs:
+
+```text
+!pointsadmin credit WINNER_USER_ID 25 Contest prize
+!pointsadmin debit MEMBER_USER_ID 10 Contest penalty
+!pointsadmin transfer OLD_USER_ID NEW_USER_ID all Hacked account recovery
+!pointsadmin transfer FROM_USER_ID TO_USER_ID 15 Contest correction
+!pointsadmin history MEMBER_USER_ID
+```
+
+Credit and debit require a current human server member. A transfer's destination
+must also be a current human member, but its source may be a former member's
+numeric ID. Transfers stay within the invoking server. They move points between
+wallets without creating extra points; use `all` to move the source wallet's
+entire balance. Transferring to the same account is rejected.
+
+Numeric amounts must be whole numbers from 1 to 1,000,000. Debits and transfers
+cannot make a balance negative. Every adjustment needs a reason of up to 500
+characters and saves the staff actor, affected member, amount, reason, and
+transfer counterpart for auditing. `history` shows the latest ten staff
+adjustments for the given account, including accounts that have left the server.
+These adjustments do not change any activity leaderboard score.
+
+## Dev smoke test
+
+Use your dev server with the updated dev bot. Create two new permissionless
+roles, `Shop Test Blue` and `Shop Test Red`, with different plain colours. Place
+both below the dev bot's role and give the bot Manage Roles. These custom item
+IDs work without role icons or gradient features. Replace the uppercase role
+ID placeholders below with the actual numeric role IDs:
+
+```text
+!shopadmin set test-blue BLUE_ROLE_ID 1 100 Test Blue
+!shopadmin set test-red RED_ROLE_ID 1 100 Test Red
+!shopadmin check test-blue
+!shopadmin check test-red
+!shop balance
+```
+
+Each item costs one shared point and has a full refund. If you need two points,
+run `!loot run now first`, click **Claim Loot**, wait for that drop to finish,
+and repeat once. If loot is configured for another channel, first use
+`!loot config channel #bot-testing` with your actual dev test channel.
+
+Then run these commands one at a time:
+
+```text
+!shop buy test-blue
+!shop buy test-red
+!shop owned
+!shop equip test-blue
+!shop clear
+!shop refund test-blue
+!shop refund test-red
+!shop balance
+```
+
+Red should replace blue after the second purchase, while both remain owned.
+Equipping and clearing spend no points. Refunding both returns the two purchase
+points to the shared wallet. The loot leaderboard score stays unchanged by all
+shop actions. Higher server roles may mask the test colour, so also inspect the
+roles on the member's profile.
+
 ## Persistence and failure recovery
 
-`initDb()` creates three new InnoDB tables without modifying existing scores:
-`shop_items`, `shop_purchases`, and `shop_events`. All queries are guild-scoped.
-Prices and receipts are read live, without a stale catalog cache. Back up these
-tables together with the score tables.
+`initDb()` creates `points_wallets`, `points_migrations`, and `points_adjustments`
+alongside `shop_items`, `shop_purchases`, and `shop_events`. Wallets, activity scores, and
+shop records are scoped by server. Prices and receipts are read live, without a
+stale catalogue cache. Back up these tables and the activity score tables
+together.
+
+Staff credits, debits, transfers, and their audit entries commit together.
+A transfer debits its source and credits its destination in the same transaction,
+so a failed transfer does not leave only one side applied.
+
+On the first upgraded startup, each member's existing remaining loot, trivia,
+and scramble scores are summed into their wallet once. This preserves the
+remaining points available under the previous implementation. Existing scores,
+shop listings, purchases, prices, and refund terms are retained; old listings
+and receipts now use the shared wallet. Restarting again or resetting an
+activity leaderboard does not repeat the initial credit. Stop the previous bot
+worker before starting the upgraded version so both versions cannot award or
+spend points under different rules.
+
+New activity rewards update their leaderboard score and the shared wallet in
+one transaction. If either write fails, neither increment is committed.
 
 Payment is reserved and a pending receipt committed in one transaction before
 changing Discord roles. Insufficient funds and duplicate completed purchases do not
@@ -160,6 +249,10 @@ Before launch, use a test member to confirm:
   including alongside existing staff, booster, and other higher roles.
 - A 10-point purchase deducts exactly 10 points and assigns the selected role.
   Insufficient funds leave the member's points and roles unchanged.
+- Rewards from loot, trivia, and scramble all increase the same wallet.
+  Purchases and refunds leave each activity's leaderboard scores unchanged.
+- Restarting the upgraded bot does not credit existing scores again. Resetting
+  an activity leaderboard leaves the wallet balance unchanged.
 - Buying another style or using `equip` replaces the worn shop style. Both
   purchases remain in `owned`, and switching back costs no points.
 - `clear` hides purchased styles; `equip` restores one. Existing unrelated

@@ -9,13 +9,15 @@ const activeUsers = new Set();
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export function parseListing(raw) {
-  const match = /^(\S+)\s+(?:<@&(\d+)>|(\d+))\s+(\d+)\s+(loot|trivia|scramble)\s+(\d+)\s+(.+)$/s.exec(String(raw || "").trim());
-  if (!match) throw new store.ShopError("Expected: <id> <@role|role_id> <price> <loot|trivia|scramble> <refund_percent> <name>.");
-  const [, id, mention, roleId, price, currency, refundPercent, name] = match;
+  const match = /^(\S+)\s+(?:<@&(\d+)>|(\d+))\s+(\d+)\s+(?:(loot|trivia|scramble)\s+)?(\d+)\s+(.+)$/s.exec(String(raw || "").trim());
+  if (!match) throw new store.ShopError("Expected: <id> <@role|role_id> <price> <refund_percent> <name>. All items use the shared points wallet.");
+  const [, id, mention, roleId, price, legacyCurrency, refundPercent, name] = match;
   if (!ID.test(id) || !Number.isSafeInteger(Number(price)) || Number(price) < 1 || Number(price) > 1_000_000 || Number(refundPercent) > 100 || name.length > 80) {
     throw new store.ShopError("Use a lowercase item ID (1–32 letters/digits/_/-), a price of 1–1,000,000, a refund percentage of 0–100, and a name up to 80 characters.");
   }
-  return { id, roleId: mention || roleId, price: Number(price), currency, refundPercent: Number(refundPercent), name };
+  const item = { id, roleId: mention || roleId, price: Number(price), refundPercent: Number(refundPercent), name };
+  if (legacyCurrency) item.legacyCurrency = legacyCurrency;
+  return item;
 }
 
 export function validateCosmeticRole(role, guild) {
@@ -81,14 +83,15 @@ async function applyStyle(member, roleId, removeIds) {
 function help(cmd) {
   return [
     `\`${cmd} [page]\` — browse current listings`,
-    `\`${cmd} balance\` — available loot, trivia, and scramble points`,
+    `\`${cmd} balance\` — your shared spendable points balance`,
     `\`${cmd} owned [page]\` — purchases, refund amounts, and pending actions`,
     `\`${cmd} buy <id>\` — buy a role (retry to finish a pending purchase)`,
     `\`${cmd} equip <id>\` — switch to a purchased style for free`,
     `\`${cmd} clear\` — hide shop styles and keep your purchases`,
     `\`${cmd} refund <id>\` — remove a purchased role and return the listed refund`,
     "Purchases are permanent. One shop style is active at a time; switching keeps your collection. Higher server roles may control the visible colour or icon.",
-    "Prices and refund percentages are saved at purchase. Pending purchases can be cancelled for a full refund. Spending reduces the matching leaderboard score.",
+    "Loot, trivia, and scramble all earn points in the same wallet. Shopping does not reduce activity leaderboard scores.",
+    "Prices and refund percentages are saved at purchase. Pending purchases can be cancelled for a full refund.",
   ].join("\n");
 }
 
@@ -102,7 +105,7 @@ function pageOf(lines, pageRaw, title) {
 function purchaseLine(row, member) {
   const worn = row.state === "owned" ? (member.roles.cache.has(row.role_id) ? "; equipped" : "; unequipped") : "";
   const refundPercent = row.state === "pending" ? 100 : row.refund_percent;
-  return `\`${row.item_id}\` — <@&${row.role_id}> — ${row.state}${worn}; refund **${Math.floor(row.price * refundPercent / 100)} ${row.currency}**`;
+  return `\`${row.item_id}\` — <@&${row.role_id}> — ${row.state}${worn}; refund **${Math.floor(row.price * refundPercent / 100)} points**`;
 }
 
 async function purchase(message, itemId, cmd) {
@@ -128,7 +131,7 @@ async function purchase(message, itemId, cmd) {
     logger.error("shop.purchase.pending", { guildId, userId, itemId, error: logger.serializeError(err) });
     throw new store.ShopError(`Your payment is saved, but the role update is pending. Retry \`${cmd} buy ${itemId}\` without paying again, or use \`${cmd} refund ${itemId}\` to cancel for a full refund.`);
   }
-  return `Purchased and equipped **${itemId}** permanently for **${row.price} ${row.currency} points**. Your other styles remain owned. Refund: **${Math.floor(row.price * row.refund_percent / 100)}**.`;
+  return `Purchased and equipped **${itemId}** permanently for **${row.price} points**. Your other styles remain owned. Refund: **${Math.floor(row.price * row.refund_percent / 100)} points**.`;
 }
 
 async function selectStyle(message, itemId, cmd) {
@@ -165,8 +168,8 @@ async function refund(message, itemId, cmd) {
       const member = await message.guild.members.fetch({ user: userId, force: true });
       await member.roles.remove(row.role_id, "Points shop refund");
     }
-    const result = await store.finishRefund(guildId, userId, itemId, message.member?.displayName || message.author.username);
-    return `Refunded **${itemId}** for **${result.amount} ${result.currency} points**. The cosmetic role has been removed.`;
+    const result = await store.finishRefund(guildId, userId, itemId);
+    return `Refunded **${itemId}** for **${result.amount} points**. The cosmetic role has been removed.`;
   } catch (err) {
     logger.error("shop.refund.pending", { guildId, userId, itemId, error: logger.serializeError(err) });
     throw new store.ShopError(`Your refund is pending. Ask staff to check the bot's role permissions, then retry \`${cmd} refund ${itemId}\`. Points are credited only once the role is removed.`);
@@ -192,8 +195,8 @@ export function registerShop(register) {
       const [sub = "", arg, ...extra] = String(rest || "").trim().split(/\s+/);
       if (sub === "help") return reply(message, help(cmd));
       if (sub === "balance") {
-        const values = await store.balances(message.guildId, message.author.id);
-        return reply(message, Object.entries(values).map(([name, amount]) => `**${name}: ${amount}**`).join(" | "));
+        const { points } = await store.balances(message.guildId, message.author.id);
+        return reply(message, `**Balance: ${points} points**\nLoot, trivia, and scramble all add to this wallet.`);
       }
       if (sub === "owned") {
         const rows = await store.listPurchases(message.guildId, message.author.id);
@@ -216,7 +219,7 @@ export function registerShop(register) {
       }
       if (sub && !/^\d+$/.test(sub)) return reply(message, help(cmd));
       const rows = (await store.listItems(message.guildId)).filter(row => row.enabled);
-      const lines = rows.map(row => `\`${row.item_id}\` — ${row.name} <@&${row.role_id}> — **${row.price} ${row.currency}**; refund **${row.refund_percent}%**`);
+      const lines = rows.map(row => `\`${row.item_id}\` — ${row.name} <@&${row.role_id}> — **${row.price} points**; refund **${row.refund_percent}%**`);
       return reply(message, `${pageOf(lines, sub, "Cosmetic shop")}\nPermanent purchases. Use \`${cmd} buy <id>\`, \`${cmd} equip <id>\`, \`${cmd} owned\`, or \`${cmd} help\`. Listings update live.`);
     }),
   });
@@ -228,17 +231,17 @@ export function registerShop(register) {
       if (!isAdminOrPrivileged(message)) return reply(message, "You do not have permission to manage the shop.");
       const [sub, ...args] = String(rest || "").trim().split(/\s+/);
       if (sub === "presets") {
-        return reply(message, `${pageOf(SHOP_PRESETS.map(item => `\`${item.id}\` — ${item.name} — **${item.price} points**, permanent, 0% refund`), args[0], "Approved starter catalogue")}\nBind an admin-created role with \`${cmd} preset <id> <@role|role_id> [loot|trivia|scramble]\`. Default: loot points.`);
+        return reply(message, `${pageOf(SHOP_PRESETS.map(item => `\`${item.id}\` — ${item.name} — **${item.price} points**, permanent, 0% refund`), args[0], "Approved starter catalogue")}\nBind an admin-created role with \`${cmd} preset <id> <@role|role_id>\`. All items use the shared wallet.`);
       }
       if (sub === "set" || sub === "preset") {
-        if (sub === "preset" && (args.length < 2 || args.length > 3)) throw new store.ShopError(`Usage: ${cmd} preset <id> <@role|role_id> [loot|trivia|scramble]`);
+        if (sub === "preset" && args.length !== 2) throw new store.ShopError(`Usage: ${cmd} preset <id> <@role|role_id>. Currency selection is no longer needed; all items use the shared wallet.`);
         const item = sub === "set" ? parseListing(args.join(" ")) : listingFromPreset(...args);
         await refreshGuild(message.guild);
         const role = await message.guild.roles.fetch(item.roleId, { force: true });
         validateCosmeticRole(role, message.guild);
         validateAppearance(role, message.guild, item.id);
         await store.saveItem(message.guildId, message.author.id, item);
-        return reply(message, `Saved **${item.id}**. Changes are live for new purchases; existing receipts keep their original price and refund policy.`);
+        return reply(message, `Saved **${item.id}** for **${item.price} points** from the shared wallet. Changes are live for new purchases; existing receipts keep their original price and refund policy.${item.legacyCurrency ? " The legacy currency argument was ignored." : ""}`);
       }
       if (sub === "check") {
         if (!ID.test(args[0] || "") || args.length !== 1) throw new store.ShopError(`Usage: ${cmd} check <id>`);
@@ -262,11 +265,11 @@ export function registerShop(register) {
       }
       if (sub === "list") {
         const rows = await store.listItems(message.guildId);
-        return reply(message, pageOf(rows.map(row => `\`${row.item_id}\` — ${row.name} — ${row.price} ${row.currency}, ${row.refund_percent}% refund — ${row.enabled ? "enabled" : "paused"}`), args[0], "Shop configuration"));
+        return reply(message, pageOf(rows.map(row => `\`${row.item_id}\` — ${row.name} — ${row.price} points, ${row.refund_percent}% refund — ${row.enabled ? "enabled" : "paused"}`), args[0], "Shop configuration"));
       }
       return reply(message, [
-        `\`${cmd} presets [page]\` / \`${cmd} preset <id> <@role|role_id> [loot|trivia|scramble]\``,
-        `\`${cmd} set <id> <@role|role_id> <price> <loot|trivia|scramble> <refund_percent> <name>\``,
+        `\`${cmd} presets [page]\` / \`${cmd} preset <id> <@role|role_id>\``,
+        `\`${cmd} set <id> <@role|role_id> <price> <refund_percent> <name>\``,
         `\`${cmd} pause <id>\` / \`${cmd} resume <id>\` / \`${cmd} list [page]\` / \`${cmd} check <id>\``,
         "Create dedicated cosmetic roles with no permissions in Discord first. Keep staff, booster, and other special roles outside the catalogue. Set role icons or gradients there if the server supports them. Keep the bot's role above the shop roles. Starter presets use permanent purchases and 0% refunds; custom listings may set refunds from 0 to 100%.",
       ].join("\n"));

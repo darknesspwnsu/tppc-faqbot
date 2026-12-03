@@ -1,17 +1,26 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getDb, initDb } from "../../db.js";
 import * as shop from "../../tools/shop_store.js";
+import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, SCORE_TABLES, transferPoints, WALLET_MIGRATION } from "../../tools/points_store.js";
 
 // Explicit opt-in; never point this at the bot's live database.
 const enabled = process.env.SHOP_TEST_MYSQL === "1";
 const guild = "shop_test_guild";
 const otherGuild = "shop_test_other";
-const tables = ["shop_items", "shop_purchases", "shop_events", ...Object.values(shop.POINT_TABLES)];
-const listing = { id: "blue", roleId: "123", price: 10, currency: "loot", refundPercent: 50, name: "Blue" };
+const tables = ["shop_items", "shop_purchases", "shop_events", "points_wallets", "points_adjustments", ...Object.values(SCORE_TABLES)];
+const listing = { id: "blue", roleId: "123", price: 10, refundPercent: 50, name: "Blue" };
 
-describe.skipIf(!enabled)("shop transactions with MySQL", () => {
+describe.skipIf(!enabled)("shared wallet and shop transactions with MySQL", () => {
   async function cleanup() {
     for (const table of tables) await getDb().execute(`DELETE FROM ${table} WHERE guild_id IN (?, ?)`, [guild, otherGuild]);
+  }
+  async function scores(userId = "u1", guildId = guild) {
+    const result = {};
+    for (const [source, table] of Object.entries(SCORE_TABLES)) {
+      const [rows] = await getDb().execute(`SELECT score FROM ${table} WHERE guild_id = ? AND user_id = ?`, [guildId, userId]);
+      result[source] = Number(rows[0]?.score || 0);
+    }
+    return result;
   }
   beforeAll(async () => {
     if (!process.env.DB_NAME?.endsWith("_test")) throw new Error("Use a dedicated DB_NAME ending in _test.");
@@ -20,7 +29,7 @@ describe.skipIf(!enabled)("shop transactions with MySQL", () => {
   beforeEach(async () => {
     await cleanup();
     await shop.saveItem(guild, "staff", listing);
-    await getDb().execute("INSERT INTO loot_scores (guild_id, user_id, display_name, score) VALUES (?, 'u1', 'User', 30)", [guild]);
+    await awardPoints({ guildId: guild, source: "loot", winners: [{ userId: "u1", displayName: "User" }], points: 30 });
   });
   afterAll(async () => {
     if (process.env.DB_NAME?.endsWith("_test")) {
@@ -32,11 +41,12 @@ describe.skipIf(!enabled)("shop transactions with MySQL", () => {
   it("reserves once for concurrent duplicate buys and keeps the original receipt", async () => {
     const receipts = await Promise.all([shop.reservePurchase(guild, "u1", "blue"), shop.reservePurchase(guild, "u1", "blue")]);
     expect(receipts.map(row => Number(row.price))).toEqual([10, 10]);
-    expect((await shop.balances(guild, "u1")).loot).toBe(20);
-    await shop.saveItem(guild, "staff", { ...listing, price: 99, currency: "trivia", refundPercent: 0 });
+    expect((await shop.balances(guild, "u1")).points).toBe(20);
+    expect((await scores()).loot).toBe(30);
+    await shop.saveItem(guild, "staff", { ...listing, price: 99, refundPercent: 0 });
     await shop.setItemEnabled(guild, "blue", false, "staff");
     const retry = await shop.reservePurchase(guild, "u1", "blue");
-    expect(retry).toMatchObject({ currency: "loot", refund_percent: 50, state: "pending" });
+    expect(retry).toMatchObject({ currency: "points", refund_percent: 50, state: "pending" });
     await shop.finishPurchase(guild, "u1", "blue");
     await expect(shop.reservePurchase(guild, "u1", "blue")).rejects.toThrow("already own");
     const [events] = await getDb().execute("SELECT * FROM shop_events WHERE guild_id = ?", [guild]);
@@ -46,18 +56,19 @@ describe.skipIf(!enabled)("shop transactions with MySQL", () => {
   it("credits the original refund once under concurrent refund attempts", async () => {
     await shop.reservePurchase(guild, "u1", "blue");
     await shop.finishPurchase(guild, "u1", "blue");
-    await shop.saveItem(guild, "staff", { ...listing, price: 100, currency: "trivia", refundPercent: 100 });
+    await shop.saveItem(guild, "staff", { ...listing, price: 100, refundPercent: 100 });
     await shop.beginRefund(guild, "u1", "blue");
     const results = await Promise.allSettled([shop.finishRefund(guild, "u1", "blue", "User"), shop.finishRefund(guild, "u1", "blue", "User")]);
     expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect((await shop.balances(guild, "u1")).loot).toBe(25);
+    expect((await shop.balances(guild, "u1")).points).toBe(25);
+    expect((await scores()).loot).toBe(30);
     expect(await shop.listPurchases(guild, "u1")).toEqual([]);
   });
 
   it("rolls back insufficient funds without creating receipts or audit entries", async () => {
     await shop.saveItem(guild, "staff", { ...listing, price: 31 });
     await expect(shop.reservePurchase(guild, "u1", "blue")).rejects.toThrow("need 31");
-    expect((await shop.balances(guild, "u1")).loot).toBe(30);
+    expect((await shop.balances(guild, "u1")).points).toBe(30);
     expect(await shop.listPurchases(guild, "u1")).toEqual([]);
     const [events] = await getDb().execute("SELECT * FROM shop_events WHERE guild_id = ?", [guild]);
     expect(events).toEqual([]);
@@ -68,15 +79,15 @@ describe.skipIf(!enabled)("shop transactions with MySQL", () => {
     await shop.saveItem(guild, "staff", { ...listing, id: "red", roleId: "456", price: 20 });
     const results = await Promise.allSettled([shop.reservePurchase(guild, "u1", "blue"), shop.reservePurchase(guild, "u1", "red")]);
     expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect((await shop.balances(guild, "u1")).loot).toBe(10);
+    expect((await shop.balances(guild, "u1")).points).toBe(10);
   });
 
   it("allows full cancellation of a non-refundable pending purchase", async () => {
     await shop.saveItem(guild, "staff", { ...listing, refundPercent: 0 });
     await shop.reservePurchase(guild, "u1", "blue");
     await shop.beginRefund(guild, "u1", "blue");
-    expect(await shop.finishRefund(guild, "u1", "blue", "User")).toEqual({ amount: 10, currency: "loot" });
-    expect((await shop.balances(guild, "u1")).loot).toBe(30);
+    expect(await shop.finishRefund(guild, "u1", "blue", "User")).toEqual({ amount: 10, currency: "points" });
+    expect((await shop.balances(guild, "u1")).points).toBe(30);
   });
 
   it("blocks refunds on a completed non-refundable purchase", async () => {
@@ -91,18 +102,81 @@ describe.skipIf(!enabled)("shop transactions with MySQL", () => {
     await expect(shop.reservePurchase(otherGuild, "u1", "blue")).rejects.toThrow("unavailable");
     await expect(shop.saveItem(guild, "staff", { ...listing, roleId: "456" })).rejects.toThrow("cannot change");
     await expect(shop.saveItem(guild, "staff", { ...listing, id: "other" })).rejects.toThrow();
-    expect((await shop.balances(otherGuild, "u1")).loot).toBe(0);
+    expect((await shop.balances(otherGuild, "u1")).points).toBe(0);
   });
 
-  it.each(["trivia", "scramble"])("spends and refunds %s without touching other currencies", async currency => {
-    await shop.saveItem(guild, "staff", { ...listing, currency, price: 7 });
-    await getDb().execute(`INSERT INTO ${shop.POINT_TABLES[currency]} (guild_id, user_id, display_name, score) VALUES (?, 'u1', 'User', 10)`, [guild]);
+  it("pools mixed-source awards and keeps source scores through spending and resets", async () => {
+    const winners = [{ userId: "u1", displayName: "User" }];
+    await awardPoints({ guildId: guild, source: "trivia", winners, points: 10 });
+    await awardPoints({ guildId: guild, source: "scramble", winners });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 41 });
+    await shop.saveItem(guild, "staff", { ...listing, price: 35 });
     await shop.reservePurchase(guild, "u1", "blue");
-    await shop.finishPurchase(guild, "u1", "blue");
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 6 });
+    expect(await scores()).toEqual({ loot: 30, trivia: 10, scramble: 1 });
+    await getDb().execute("DELETE FROM loot_scores WHERE guild_id = ?", [guild]);
+    await initializePoints();
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 6 });
+    await awardPoints({ guildId: guild, source: "loot", winners });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 7 });
+    expect((await scores()).loot).toBe(1);
+  });
+
+  it("seeds remaining legacy scores once and preserves pending purchases and refunds", async () => {
+    await cleanup();
+    await shop.saveItem(guild, "staff", listing);
+    for (const [source, amount] of [["loot", 5], ["trivia", 10], ["scramble", 2]]) {
+      await getDb().execute(`INSERT INTO ${SCORE_TABLES[source]} (guild_id, user_id, display_name, score) VALUES (?, 'u1', 'User', ?)`, [guild, amount]);
+    }
+    await getDb().execute("INSERT INTO shop_purchases (guild_id,user_id,item_id,role_id,price,currency,refund_percent,state) VALUES (?, 'u1', 'blue', '123', 1, 'loot', 0, 'pending')", [guild]);
+    await getDb().execute("UPDATE shop_items SET currency = 'loot' WHERE guild_id = ?", [guild]);
+    await getDb().execute("DELETE FROM points_migrations WHERE migration_id = ?", [WALLET_MIGRATION]);
+    expect(await initializePoints()).toBe(true);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 17 });
+    expect((await shop.listItems(guild))[0].currency).toBe("points");
+    expect(await shop.reservePurchase(guild, "u1", "blue")).toMatchObject({ currency: "loot", state: "pending" });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 17 });
     await shop.beginRefund(guild, "u1", "blue");
-    expect(await shop.finishRefund(guild, "u1", "blue", "User")).toEqual({ amount: 3, currency });
-    const balances = await shop.balances(guild, "u1");
-    expect(balances[currency]).toBe(6);
-    expect(balances.loot).toBe(30);
+    await shop.finishRefund(guild, "u1", "blue");
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 18 });
+    expect(await scores()).toEqual({ loot: 5, trivia: 10, scramble: 2 });
+    expect(await initializePoints()).toBe(false);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 18 });
+  });
+
+  it("records staff credits and debits without changing leaderboard scores", async () => {
+    expect(await adjustPoints({ guildId: guild, actorId: "staff", userId: "u1", amount: 20, action: "credit", reason: "Contest prize" })).toEqual({ balance: 50 });
+    expect(await adjustPoints({ guildId: guild, actorId: "staff", userId: "u1", amount: 5, action: "debit", reason: "Rule violation" })).toEqual({ balance: 45 });
+    const history = await listPointAdjustments(guild, "u1");
+    expect(history.map(row => [row.actor_id, row.action, Number(row.amount), row.reason])).toEqual([
+      ["staff", "debit", 5, "Rule violation"], ["staff", "credit", 20, "Contest prize"],
+    ]);
+    expect(await scores()).toEqual({ loot: 30, trivia: 0, scramble: 0 });
+    expect(await listPointAdjustments(otherGuild, "u1")).toEqual([]);
+  });
+
+  it("moves a full wallet to a replacement account once without minting points", async () => {
+    await adjustPoints({ guildId: guild, actorId: "staff", userId: "u2", amount: 2, action: "credit", reason: "Existing balance" });
+    const results = await Promise.allSettled([
+      transferPoints({ guildId: guild, actorId: "staff", fromUserId: "u1", toUserId: "u2", amount: "all", reason: "Hacked account recovery" }),
+      transferPoints({ guildId: guild, actorId: "staff", fromUserId: "u1", toUserId: "u2", amount: "all", reason: "Hacked account recovery" }),
+    ]);
+    expect(results.filter(row => row.status === "fulfilled")).toHaveLength(1);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 0 });
+    expect(await shop.balances(guild, "u2")).toEqual({ points: 32 });
+    const history = await listPointAdjustments(guild, "u2");
+    expect(history[0]).toMatchObject({ action: "transfer_in", counterparty_id: "u1", reason: "Hacked account recovery" });
+    expect(Number(history[0].amount)).toBe(30);
+    expect(await scores()).toEqual({ loot: 30, trivia: 0, scramble: 0 });
+  });
+
+  it("rejects concurrent overspending between staff debits and shop purchases", async () => {
+    await shop.saveItem(guild, "staff", { ...listing, price: 20 });
+    const results = await Promise.allSettled([
+      adjustPoints({ guildId: guild, actorId: "staff", userId: "u1", amount: 20, action: "debit", reason: "Penalty" }),
+      shop.reservePurchase(guild, "u1", "blue"),
+    ]);
+    expect(results.filter(row => row.status === "fulfilled")).toHaveLength(1);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 10 });
   });
 });

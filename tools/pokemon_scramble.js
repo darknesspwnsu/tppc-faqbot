@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
+import { awardPoints } from "./points_store.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
@@ -237,19 +238,12 @@ async function listDueSettings(nowMs) {
 }
 
 async function addScore({ guildId, userId, displayName }) {
-  const db = getDb();
-  await db.execute(
-    `
-    INSERT INTO pokemon_scramble_scores (
-      guild_id, user_id, display_name, score, last_win_at_ms
-    ) VALUES (?, ?, ?, 1, ?)
-    ON DUPLICATE KEY UPDATE
-      display_name = VALUES(display_name),
-      score = score + 1,
-      last_win_at_ms = VALUES(last_win_at_ms)
-    `,
-    [String(guildId), String(userId), String(displayName || userId), Date.now()]
-  );
+  await awardPoints({
+    guildId,
+    source: "scramble",
+    winners: [{ userId, displayName: displayName || userId }],
+    points: 1,
+  });
 }
 
 async function listScores({ guildId, limit = 10 }) {
@@ -283,15 +277,18 @@ function renderChallenge({ scramble, durationSeconds, endsAtMs = null }) {
     : `⏱️ Time left: **${durationSeconds}s**`;
   return [
     `🧩 Unscramble this Pokemon: **${scramble}**`,
+    "The first correct answer adds **1 point** to your wallet.",
     endLine,
   ].join("\n");
 }
 
-function renderSuccess({ word, userId }) {
+function renderSuccess({ word, userId, awardFailed = false }) {
   return [
     "🧩 **Pokemon Unscramble Ended!**",
     `✅ The Pokemon was: **${word}**`,
-    `🎉 <@${userId}> solved it and earned **1 point**!`,
+    awardFailed
+      ? `🎉 <@${userId}> solved it, but points could not be saved. Please ask staff for help.`
+      : `🎉 <@${userId}> solved it and earned **1 point**!`,
   ].join("\n");
 }
 
@@ -318,13 +315,19 @@ async function finishChallenge(st, winnerMessage = null) {
 
   if (winnerMessage) {
     const memberName = winnerMessage.member?.displayName || winnerMessage.author?.username || winnerMessage.author?.id;
-    await addScore({
-      guildId: st.guildId,
-      userId: winnerMessage.author.id,
-      displayName: memberName,
-    });
+    let awardFailed = false;
     try {
-      await st.message.edit(renderSuccess({ word: st.word, userId: winnerMessage.author.id }));
+      await addScore({
+        guildId: st.guildId,
+        userId: winnerMessage.author.id,
+        displayName: memberName,
+      });
+    } catch (err) {
+      awardFailed = true;
+      logger.error("pokemon_scramble.score.failed", { guildId: st.guildId, error: logger.serializeError(err) });
+    }
+    try {
+      await st.message.edit(renderSuccess({ word: st.word, userId: winnerMessage.author.id, awardFailed }));
     } catch (err) {
       logger.warn("pokemon_scramble.success_edit_failed", { error: logger.serializeError(err) });
     }
@@ -474,6 +477,8 @@ function buildHelpText(prefix = "!") {
     `• \`${prefix}pokeword config duration <30s>\``,
     `• \`${prefix}pokeword run now\``,
     `• \`${prefix}pokeword reset scores\``,
+    "Each solved word adds 1 point to your wallet.",
+    "Resetting scramble scores affects only the leaderboard; wallet points stay unchanged.",
   ].join("\n");
 }
 
@@ -713,7 +718,7 @@ export function registerPokemonScramble(register) {
           return;
         }
         const count = await resetScores({ guildId: message.guildId });
-        await message.reply(`Reset Pokemon Scramble scores for **${count}** player(s).`);
+        await message.reply(`Reset Pokemon Scramble scores for **${count}** player(s). Wallet points are unchanged.`);
         return;
       }
 

@@ -1,4 +1,4 @@
-import { POINT_TABLES, ShopError } from "./shop_store.js";
+import { ShopError } from "./shop_store.js";
 
 // Presets describe the approved starting selection. Staff bind each one to a
 // dedicated Discord cosmetic role; no role is created or listed automatically.
@@ -18,17 +18,15 @@ export const SHOP_PRESETS = Object.freeze([
   { id: "royal-purple", name: "Royal Purple gradient", category: "gradient", price: 50 },
 ].map(Object.freeze));
 
-export function listingFromPreset(presetId, roleId, currency = "loot") {
+export function listingFromPreset(presetId, roleId) {
   const preset = SHOP_PRESETS.find(item => item.id === presetId);
   if (!preset) throw new ShopError("Unknown cosmetic preset. Use shopadmin presets to see the starter catalogue.");
-  if (!Object.hasOwn(POINT_TABLES, currency)) throw new ShopError("Choose loot, trivia, or scramble points.");
   const role = /^(?:<@&(\d+)>|(\d+))$/.exec(String(roleId || ""));
   if (!role) throw new ShopError("Choose an existing cosmetic role using its mention or numeric role ID.");
   return {
     id: preset.id,
     roleId: role[1] || role[2],
     price: preset.price,
-    currency,
     refundPercent: 0,
     name: preset.name,
   };

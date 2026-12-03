@@ -1,0 +1,25 @@
+export const POINTS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS points_wallets (
+    guild_id VARCHAR(32) NOT NULL,
+    user_id VARCHAR(32) NOT NULL,
+    balance BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (guild_id, user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS points_migrations (
+    migration_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    completed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS points_adjustments (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    guild_id VARCHAR(32) NOT NULL,
+    actor_id VARCHAR(32) NOT NULL,
+    user_id VARCHAR(32) NOT NULL,
+    action VARCHAR(20) NOT NULL,
+    counterparty_id VARCHAR(32) NULL,
+    amount BIGINT UNSIGNED NOT NULL,
+    reason VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY points_adjustments_member (guild_id, user_id, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+];

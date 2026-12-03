@@ -5,7 +5,13 @@ const originalEnv = { ...process.env };
 async function loadDbModule({ env = {}, pool = null } = {}) {
   vi.resetModules();
 
-  const createPool = vi.fn(() => pool ?? { execute: vi.fn(async () => []) });
+  const dbPool = pool ?? { execute: vi.fn(async () => []) };
+  dbPool.getConnection ??= vi.fn(async () => ({
+    execute: vi.fn(async (sql, params) => sql.includes("INSERT IGNORE INTO points_migrations")
+      ? [{ affectedRows: 0 }] : dbPool.execute(sql, params)),
+    beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn(),
+  }));
+  const createPool = vi.fn(() => dbPool);
   vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
 
   process.env = { ...originalEnv, ...env };
@@ -91,6 +97,9 @@ describe("db.js", () => {
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS trivia_scores/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS loot_settings/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS loot_scores/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_wallets/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_migrations/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_adjustments/),
         expect.stringMatching(/ALTER TABLE goldmarket_poll_runs[\s\S]*score_mode/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS notify_me/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS forum_thread_subscriptions/),
@@ -98,6 +107,10 @@ describe("db.js", () => {
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS scheduled_contest_commands/),
       ])
     );
+    const walletIndex = createStatements.findIndex(sql => sql.includes("CREATE TABLE IF NOT EXISTS points_wallets"));
+    for (const table of ["loot_scores", "trivia_scores", "pokemon_scramble_scores"]) {
+      expect(createStatements.findIndex(sql => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`))).toBeLessThan(walletIndex);
+    }
   });
 
   it.each([0, 1])("migrates missing reminder recurrence columns only (existing=%s)", async (existing) => {

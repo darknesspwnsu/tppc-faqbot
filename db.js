@@ -3,6 +3,7 @@ import mysql from "mysql2/promise";
 import "dotenv/config";
 import { logger } from "./shared/logger.js";
 import { SHOP_SCHEMA } from "./tools/shop_schema.js";
+import { initializePoints } from "./tools/points_store.js";
 
 let pool;
 
@@ -1004,6 +1005,8 @@ export async function initDb() {
     [],
     "init.welcome_dms"
   );
+
+  await initializePoints(db);
 }
 
 /**

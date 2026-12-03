@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ execute: vi.fn() }));
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), awardPoints: vi.fn() }));
 vi.mock("../../db.js", () => ({ getDb: () => ({ execute: mocks.execute }) }));
+vi.mock("../../tools/points_store.js", () => ({ awardPoints: mocks.awardPoints }));
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: () => true }));
 
 import { registerTrivia } from "../../tools/trivia.js";
@@ -15,6 +16,7 @@ describe("trivia answer locking", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-17T12:00:00Z"));
+    mocks.awardPoints.mockReset().mockResolvedValue(undefined);
     mocks.execute.mockReset().mockImplementation(async (sql, params) => {
       if (sql.includes("SELECT guild_id")) {
         return [[{ guild_id: params[0], channel_id: "channel", duration_seconds: 30,
@@ -103,6 +105,35 @@ describe("trivia answer locking", () => {
     expect(insert[1][3]).toBe(30);
     await command({ message: { guildId: "guild", reply }, rest: "help", cmd: "!trivia" });
     expect(reply.mock.lastCall[0]).toContain("Your first answer is final. The default answer window is 30 seconds.");
+  });
+
+  it.each([["easy", 1], ["medium", 2], ["hard", 2]])("credits correct %s answers to the shared wallet using the configured reward", async (difficulty, points) => {
+    const buttons = await startRound("guild", difficulty);
+    for (const [index, customId] of buttons.entries()) await answer(click(customId, `user-${index}`));
+    await vi.advanceTimersByTimeAsync(30_000);
+    const result = resultMessage.edit.mock.lastCall[0];
+    const correctIndex = result.components[0].components.findIndex(button => button.data.style === 3);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "guild", source: "trivia",
+      winners: [{ userId: `user-${correctIndex}`, displayName: `user-${correctIndex}` }], points });
+  });
+
+  it("reports a wallet award failure while still finishing the round", async () => {
+    mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
+    const buttons = await startRound();
+    for (const [index, customId] of buttons.entries()) await answer(click(customId, `user-${index}`));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(resultMessage.edit.mock.lastCall[0].content).toContain("points could not be saved");
+    expect(resultMessage.edit.mock.lastCall[0].content).not.toContain("earned");
+    await startRound();
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets only trivia leaderboard scores and keeps wallet points unchanged", async () => {
+    const reply = vi.fn();
+    await command({ message: { guildId: "guild", reply }, rest: "reset scores", cmd: "!trivia" });
+    expect(mocks.execute).toHaveBeenCalledExactlyOnceWith("DELETE FROM trivia_scores WHERE guild_id = ?", ["guild"]);
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    expect(reply.mock.lastCall[0]).toContain("Wallet points are unchanged");
   });
 
   it("remembers twenty posted questions per guild independently", async () => {

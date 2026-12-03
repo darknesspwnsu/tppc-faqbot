@@ -23,6 +23,7 @@ const registerLoot = vi.fn();
 const registerLootScheduler = vi.fn();
 const registerShuffle = vi.fn();
 const registerShop = vi.fn();
+const registerPoints = vi.fn();
 const registerVote = vi.fn();
 
 vi.mock("../../tools/links.js", () => ({ registerLinks }));
@@ -55,6 +56,7 @@ vi.mock("../../tools/trivia.js", () => ({ registerTrivia, registerTriviaSchedule
 vi.mock("../../tools/loot.js", () => ({ registerLoot, registerLootScheduler }));
 vi.mock("../../tools/shuffle.js", () => ({ registerShuffle }));
 vi.mock("../../tools/shop.js", () => ({ registerShop }));
+vi.mock("../../tools/points.js", () => ({ registerPoints }));
 vi.mock("../../tools/vote.js", () => ({ registerVote }));
 
 function makeRegistry() {
@@ -88,6 +90,7 @@ describe("tools/tools.js", () => {
     expect(registerLoot).toHaveBeenCalledWith(reg.register);
     expect(registerShuffle).toHaveBeenCalledWith(reg.register);
     expect(registerShop).toHaveBeenCalledWith(reg.register);
+    expect(registerPoints).toHaveBeenCalledWith(reg.register);
     expect(registerVote).toHaveBeenCalledWith(reg.register);
     expect(registerLevel4Rarity).toHaveBeenCalledWith(reg.register, "Tools");
   }, 15_000);

@@ -11,6 +11,7 @@ import {
 
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
+import { awardPoints } from "./points_store.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
@@ -173,24 +174,7 @@ async function listDueSettings(nowMs) {
 }
 
 async function addScores({ guildId, winners }) {
-  if (!winners.length) return;
-  const placeholders = winners.map(() => "(?, ?, ?, 1, ?)").join(", ");
-  const params = [];
-  const nowMs = Date.now();
-  for (const winner of winners) {
-    params.push(String(guildId), String(winner.userId), winner.displayName, nowMs);
-  }
-  await getDb().execute(
-    `
-    INSERT INTO loot_scores (guild_id, user_id, display_name, score, last_win_at_ms)
-    VALUES ${placeholders}
-    ON DUPLICATE KEY UPDATE
-      display_name = VALUES(display_name),
-      score = score + 1,
-      last_win_at_ms = VALUES(last_win_at_ms)
-    `,
-    params
-  );
+  await awardPoints({ guildId, source: "loot", winners, points: 1 });
 }
 
 async function listScores({ guildId, limit = 10 }) {
@@ -233,15 +217,17 @@ function renderDrop({ mode, endsAtMs }) {
   return [
     "🎁 **Loot Drop!**",
     modeDescription(mode),
-    "Claiming successfully awards **1 loot point**.",
+    "Claiming successfully adds **1 point** to your wallet.",
     `⏱️ Claim period ends: <t:${Math.floor(endsAtMs / 1000)}:R>`,
   ].join("\n");
 }
 
-function renderResult({ mode, winners, claimCount }) {
+function renderResult({ mode, winners, claimCount, awardFailed = false }) {
   const lines = ["🎁 **Loot Drop Ended!**"];
   if (winners.length) {
-    lines.push(`🏆 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **1 loot point**!`);
+    lines.push(awardFailed
+      ? `🏆 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} won, but points could not be saved. Please ask staff for help.`
+      : `🏆 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **1 point**!`);
   } else {
     lines.push("❌ Nobody claimed the loot in time.");
   }
@@ -259,15 +245,17 @@ async function finishLoot(state, firstWinner = null) {
     ? [firstWinner]
     : chooseLootWinners({ mode: state.mode, claimants });
 
+  let awardFailed = false;
   try {
     await addScores({ guildId: state.guildId, winners });
   } catch (err) {
+    awardFailed = true;
     logger.error("loot.score.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   }
 
   try {
     await state.message.edit({
-      content: renderResult({ mode: state.mode, winners, claimCount: claimants.length }),
+      content: renderResult({ mode: state.mode, winners, claimCount: claimants.length, awardFailed }),
       components: [buildClaimButton({ token: state.token, disabled: true })],
     });
   } catch (err) {
@@ -398,7 +386,8 @@ function helpText(prefix) {
     `• \`${prefix}loot run now [random|first|all]\``,
     `• \`${prefix}loot reset scores\``,
     "",
-    "Each successful loot claim awards 1 loot point.",
+    "Each successful loot claim adds 1 point to your wallet.",
+    "Resetting loot scores affects only the leaderboard; wallet points stay unchanged.",
   ].join("\n");
 }
 
@@ -577,7 +566,7 @@ export function registerLoot(register) {
           return message.reply(`Usage: \`${prefix}loot reset scores\``);
         }
         const count = await resetScores(message.guildId);
-        await message.reply(`Reset loot scores for **${count}** player(s).`);
+        await message.reply(`Reset loot scores for **${count}** player(s). Wallet points are unchanged.`);
         return;
       }
       await message.reply(helpText(prefix));

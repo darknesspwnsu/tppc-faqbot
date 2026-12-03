@@ -1,33 +1,17 @@
 import { getDb } from "../db.js";
+import { SCORE_TABLES, walletBalance, withPointsTransaction } from "./points_store.js";
 
-// Only these identifiers may be interpolated in SQL.
-export const POINT_TABLES = Object.freeze({
-  loot: "loot_scores",
-  trivia: "trivia_scores",
-  scramble: "pokemon_scramble_scores",
-});
+// Retained as a source-table alias for integrations; these are leaderboard scores.
+export const POINT_TABLES = SCORE_TABLES;
 
 export class ShopError extends Error {}
 
 
-async function transaction(fn) {
-  const db = await getDb().getConnection();
-  try {
-    await db.beginTransaction();
-    const result = await fn(db);
-    await db.commit();
-    return result;
-  } catch (err) {
-    await db.rollback().catch(() => {});
-    throw err;
-  } finally {
-    db.release();
-  }
-}
+const transaction = withPointsTransaction;
 
 export async function listItems(guildId) {
   const [rows] = await getDb().execute("SELECT * FROM shop_items WHERE guild_id = ? ORDER BY item_id", [guildId]);
-  return rows;
+  return rows.map(row => ({ ...row, currency: "points" }));
 }
 
 export async function listPurchases(guildId, userId) {
@@ -36,12 +20,7 @@ export async function listPurchases(guildId, userId) {
 }
 
 export async function balances(guildId, userId) {
-  const result = {};
-  for (const [currency, table] of Object.entries(POINT_TABLES)) {
-    const [rows] = await getDb().execute(`SELECT score FROM ${table} WHERE guild_id = ? AND user_id = ?`, [guildId, userId]);
-    result[currency] = Number(rows[0]?.score || 0);
-  }
-  return result;
+  return { points: await walletBalance(guildId, userId) };
 }
 
 export async function saveItem(guildId, userId, item) {
@@ -51,13 +30,13 @@ export async function saveItem(guildId, userId, item) {
     if (rows.length && rows[0].role_id !== item.roleId) throw new ShopError("An item's role cannot change. Pause it and create a new item ID.");
     if (rows.length) {
       await db.execute(`UPDATE shop_items SET name = ?, price = ?, currency = ?, refund_percent = ?, updated_by = ?
-        WHERE guild_id = ? AND item_id = ?`, [item.name, item.price, item.currency, item.refundPercent, userId, guildId, item.id]);
+        WHERE guild_id = ? AND item_id = ?`, [item.name, item.price, "points", item.refundPercent, userId, guildId, item.id]);
     } else {
       try {
         await db.execute(`INSERT INTO shop_items
           (guild_id, item_id, role_id, name, price, currency, refund_percent, updated_by)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [guildId, item.id, item.roleId, item.name, item.price, item.currency, item.refundPercent, userId]);
+        [guildId, item.id, item.roleId, item.name, item.price, "points", item.refundPercent, userId]);
       } catch (err) {
         if (err.code === "ER_DUP_ENTRY") throw new ShopError("That role already has a shop listing. Edit the existing item instead.");
         throw err;
@@ -73,12 +52,12 @@ export async function setItemEnabled(guildId, itemId, enabled, userId) {
 
 async function event(db, row, action, amount) {
   await db.execute("INSERT INTO shop_events (guild_id, user_id, item_id, action, currency, amount) VALUES (?, ?, ?, ?, ?, ?)",
-    [row.guild_id, row.user_id, row.item_id, action, row.currency, amount]);
+    [row.guild_id, row.user_id, row.item_id, action, "points", amount]);
 }
 
 export async function reservePurchase(guildId, userId, itemId) {
   return transaction(async db => {
-    // Listing first, then receipt, then score: consistent lock order for all shop writes.
+    // Listing first, then receipt, then wallet: consistent lock order for shop writes.
     const [items] = await db.execute("SELECT * FROM shop_items WHERE guild_id = ? AND item_id = ? FOR UPDATE", [guildId, itemId]);
     const [receipts] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     if (receipts.length) {
@@ -87,13 +66,11 @@ export async function reservePurchase(guildId, userId, itemId) {
     }
     const item = items[0];
     if (!item || !item.enabled) throw new ShopError("This item is unavailable.");
-    const table = POINT_TABLES[item.currency];
-    if (!table) throw new ShopError("Invalid item currency; ask staff to fix this listing.");
-    const [result] = await db.execute(`UPDATE ${table} SET score = score - ? WHERE guild_id = ? AND user_id = ? AND score >= ?`, [item.price, guildId, userId, item.price]);
-    if (!result.affectedRows) throw new ShopError(`You need ${item.price} ${item.currency} points.`);
-    const row = { ...item, user_id: userId, state: "pending" };
+    const [result] = await db.execute("UPDATE points_wallets SET balance = balance - ? WHERE guild_id = ? AND user_id = ? AND balance >= ?", [item.price, guildId, userId, item.price]);
+    if (!result.affectedRows) throw new ShopError(`You need ${item.price} points.`);
+    const row = { ...item, currency: "points", user_id: userId, state: "pending" };
     await db.execute(`INSERT INTO shop_purchases (guild_id, user_id, item_id, role_id, price, currency, refund_percent, state)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`, [guildId, userId, itemId, item.role_id, item.price, item.currency, item.refund_percent]);
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`, [guildId, userId, itemId, item.role_id, item.price, "points", item.refund_percent]);
     await event(db, row, "reserve", item.price);
     return row;
   });
@@ -115,18 +92,16 @@ export async function beginRefund(guildId, userId, itemId) {
   });
 }
 
-export async function finishRefund(guildId, userId, itemId, displayName) {
+export async function finishRefund(guildId, userId, itemId) {
   return transaction(async db => {
     const [rows] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     const row = rows[0];
     if (!row || row.state !== "refunding") throw new ShopError("No refund is in progress.");
     const amount = Math.floor(Number(row.price) * Number(row.refund_percent) / 100);
-    const table = POINT_TABLES[row.currency];
-    if (!table) throw new ShopError("Invalid purchase currency; ask staff for help.");
-    await db.execute(`INSERT INTO ${table} (guild_id, user_id, display_name, score, last_win_at_ms)
-      VALUES (?, ?, ?, ?, 0) ON DUPLICATE KEY UPDATE score = score + VALUES(score)`, [guildId, userId, String(displayName).slice(0, 128), amount]);
+    await db.execute(`INSERT INTO points_wallets (guild_id, user_id, balance)
+      VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)`, [guildId, userId, amount]);
     await event(db, row, "refund", amount);
     await db.execute("DELETE FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ?", [guildId, userId, itemId]);
-    return { amount, currency: row.currency };
+    return { amount, currency: "points" };
   });
 }

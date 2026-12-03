@@ -14,6 +14,7 @@ import {
 
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
+import { awardPoints } from "./points_store.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
@@ -300,24 +301,7 @@ async function listDueSettings(nowMs) {
 }
 
 async function addScores({ guildId, winners, points }) {
-  if (!winners.length) return;
-  const placeholders = winners.map(() => "(?, ?, ?, ?, ?)").join(", ");
-  const params = [];
-  const nowMs = Date.now();
-  for (const winner of winners) {
-    params.push(String(guildId), String(winner.userId), winner.displayName, Number(points), nowMs);
-  }
-  await getDb().execute(
-    `
-    INSERT INTO trivia_scores (guild_id, user_id, display_name, score, last_win_at_ms)
-    VALUES ${placeholders}
-    ON DUPLICATE KEY UPDATE
-      display_name = VALUES(display_name),
-      score = score + VALUES(score),
-      last_win_at_ms = VALUES(last_win_at_ms)
-    `,
-    params
-  );
+  await awardPoints({ guildId, source: "trivia", winners, points });
 }
 
 async function listScores({ guildId, limit = 10 }) {
@@ -360,14 +344,14 @@ function renderQuestion(question, endsAtMs) {
     "",
     ...question.choices.map((choice, index) => `**${LETTERS[index]}.** ${choice}`),
     "",
-    `Difficulty: **${question.difficulty}** | Reward: **${points} point${points === 1 ? "" : "s"}**`,
+    `Difficulty: **${question.difficulty}** | Reward: **${points} point${points === 1 ? "" : "s"}** for your wallet`,
     "Your first answer is final.",
     `⏱️ Ends: <t:${Math.floor(endsAtMs / 1000)}:R>`,
   ];
   return lines.join("\n");
 }
 
-function renderResult({ question, winners, responseCount }) {
+function renderResult({ question, winners, responseCount, awardFailed = false }) {
   const answer = `${LETTERS[question.answerIndex]}. ${question.choices[question.answerIndex]}`;
   const points = pointsForDifficulty(question.difficulty);
   const lines = [
@@ -376,7 +360,9 @@ function renderResult({ question, winners, responseCount }) {
   ];
   if (winners.length) {
     lines.push(
-      `🎉 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **${points} point${points === 1 ? "" : "s"}**!`
+      awardFailed
+        ? `🎉 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} answered correctly, but points could not be saved. Please ask staff for help.`
+        : `🎉 ${winners.map((winner) => `<@${winner.userId}>`).join(", ")} earned **${points} point${points === 1 ? "" : "s"}**!`
     );
   } else {
     lines.push("❌ Nobody answered correctly in time.");
@@ -398,6 +384,7 @@ async function finishTrivia(state) {
     .filter(([, answer]) => answer.choiceIndex === state.question.answerIndex)
     .map(([userId, answer]) => ({ userId, displayName: answer.displayName }));
 
+  let awardFailed = false;
   try {
     await addScores({
       guildId: state.guildId,
@@ -405,6 +392,7 @@ async function finishTrivia(state) {
       points: pointsForDifficulty(state.question.difficulty),
     });
   } catch (err) {
+    awardFailed = true;
     logger.error("trivia.score.failed", { guildId: state.guildId, error: logger.serializeError(err) });
   }
 
@@ -414,6 +402,7 @@ async function finishTrivia(state) {
         question: state.question,
         winners,
         responseCount: state.answers.size,
+        awardFailed,
       }),
       components: [buildButtons({
         token: state.token,
@@ -559,7 +548,8 @@ function helpText(prefix) {
     `• \`${prefix}trivia reset scores\``,
     "",
     "Easy questions award 1 point. Medium and hard questions award 2 points.",
-    "Every correct participant within the answer window earns points.",
+    "Every correct participant within the answer window earns points in their wallet.",
+    "Resetting trivia scores affects only the leaderboard; wallet points stay unchanged.",
     "Your first answer is final. The default answer window is 30 seconds.",
   ].join("\n");
 }
@@ -771,7 +761,7 @@ export function registerTrivia(register) {
           return message.reply(`Usage: \`${prefix}trivia reset scores\``);
         }
         const count = await resetScores(message.guildId);
-        await message.reply(`Reset trivia scores for **${count}** player(s).`);
+        await message.reply(`Reset trivia scores for **${count}** player(s). Wallet points are unchanged.`);
         return;
       }
       await message.reply(helpText(prefix));
