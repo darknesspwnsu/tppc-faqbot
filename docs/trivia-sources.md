@@ -5,16 +5,16 @@ general questions (including 108 hard questions) and 72 National Pokédex landma
 Runtime selection gives dex questions a 15% chance, then selects other topics evenly. The bank is local;
 rounds do not scrape websites or depend on a trivia API being available.
 
-The TPPC bank contains 186 questions from the full wiki export: 47 on history
+The TPPC bank contains 185 questions from the full wiki export: 47 on history
 and retired features, 53 on staff profiles and prizes, 54 on Pokémon-page notes,
-25 on items, and 7 on promo history. Mixed rounds choose TPPC 40% of the time
+24 on items, and 7 on promo history. Mixed rounds choose TPPC 40% of the time
 and Pokémon 60%; an explicit category always uses that category. Questions are
 selected from the bundled bank within the configured difficulty.
 
 ## TPPC wiki sources
 
 The TPPC questions in [trivia_questions.json](../data/trivia_questions.json)
-use facts from 87 official wiki articles, reviewed on December 3, 2026. Their
+use facts from 86 official wiki articles, reviewed on December 3, 2026. Their
 source is the complete `TPPC+Wiki-20261203122317.xml` export: 1,648 pages,
 including 1,554 articles and 94 redirects, with text and one revision per page.
 The export's SHA-256 is
@@ -41,7 +41,7 @@ paragraph around a fact and comparing item, map, Pokémon, and staff pages.
 
 ### Difficulty for TPPC players
 
-The bank has 36 easy, 103 medium, and 47 hard questions. Ratings use an
+The bank has 37 easy, 101 medium, and 47 hard questions. Ratings use an
 established player's familiarity rather than the age of the fact:
 
 - **Easy:** recognizable community associations, familiar items and mechanics,
@@ -64,6 +64,14 @@ as factual references with `referenceOnly: true`.
 
 The existing `wiki_titles.json` contains 1,648 titles for link lookup. There is
 no live wiki fetch or automatic question generation when a round starts.
+
+### Manual review bookmark
+
+The December 3 review stopped at the original medium question 24:
+`tppc:history:early-transfers-one-way` — “How were TPPC’s original Pokémon
+transfers different from today’s trades?” After the approved edits and tier
+changes, this is medium question 22. Resume around that question; later entries
+remain for the next manual review. The 14 annotations from this pass are applied.
 
 ## Provenance and licenses
 
@@ -171,6 +179,9 @@ factual `evidence` paraphrase. Tag Golden Day material `golden-day` and rate
 it easy. Check the whole source paragraph and all four choices; search-result
 snippets alone can assign a profile fact to the wrong staff member. Recheck
 overlapping facts across the five topics.
+Check distractors for actual release or obtaining methods as well: a wiki page
+or sprite alone does not establish availability. Map questions should retain a
+single correct map/item match even when distractors come from other maps.
 
 Each Pokémon entry needs a stable unique `id`, `category: "pokemon"`, `difficulty`
 (`easy`, `medium`, or `hard`), a `topic`, a question, four distinct choices,

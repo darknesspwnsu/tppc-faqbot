@@ -406,10 +406,10 @@
     "difficulty": "medium",
     "question": "Which Golden Pokémon was actually awarded for the April Fools’ 2025 Swarming Arceus event?",
     "choices": [
-      "GoldenDunsparce",
+      "GoldenCherubi",
       "GoldenBidoof",
-      "GoldenMagikarp",
-      "GoldenWooper"
+      "GoldenMunna",
+      "GoldenSinistea"
     ],
     "answerIndex": 1,
     "source": {
@@ -856,10 +856,10 @@
     "difficulty": "easy",
     "question": "Which two Pokémon is Tim especially fond of?",
     "choices": [
-      "Goomy and Sliggoo",
-      "Dratini and Dragonair",
+      "Dunsparce and Goomy",
+      "Dunsparce and Dratini",
       "Dunsparce and Roggenrola",
-      "Yanma and Snover"
+      "Dunsparce and Snover"
     ],
     "answerIndex": 2,
     "source": {
@@ -1281,7 +1281,7 @@
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "easy",
-    "question": "What does Kirlia (?) evolve into in TPPC?",
+    "question": "What is the only evolution available to Kirlia (?) in TPPC?",
     "choices": [
       "Gallade (?)",
       "Gardevoir male",
@@ -1383,8 +1383,8 @@
     "difficulty": "easy",
     "question": "Why were ShinyCombee and DarkCombee released through TPPC's buy page in January 2008?",
     "choices": [
-      "To reward the first completed Pokédex",
-      "To celebrate the launch of breeding",
+      "To celebrate the launch of a new RPG version",
+      "As part of a sell-page contest",
       "To compensate for a Golden Day server outage",
       "To replace the Safari Contest prizes"
     ],
@@ -1411,9 +1411,9 @@
     "question": "Which two Arceus forms were released as promos for completing TPPC's Power Plant Community Challenge?",
     "choices": [
       "Electric and Fighting",
-      "Fire and Water",
-      "Ghost and Dark",
-      "Ground and Rock"
+      "Fairy and Ghost",
+      "Flying and Ground",
+      "Normal and Dragon"
     ],
     "answerIndex": 0,
     "source": {
@@ -1533,12 +1533,12 @@
     "category": "tppc",
     "topic": "pokemon-notes",
     "difficulty": "medium",
-    "question": "Which Pokémon was the first Generation VIII species added to TPPC?",
+    "question": "Which of these Generation VIII Pokémon or regional forms was added to TPPC first?",
     "choices": [
-      "Corviknight",
-      "Dragapult",
+      "Growlithe (Hisui)",
+      "Slowpoke (Galar)",
       "Sneasler",
-      "Zacian"
+      "Voltorb (Hisui)"
     ],
     "answerIndex": 2,
     "source": {
@@ -1557,7 +1557,7 @@
     "id": "tppc:history:original-news-site",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "Before the RPG, what kind of site was TPPC?",
     "choices": [
       "A Pokémon news site",
@@ -1582,7 +1582,7 @@
     "id": "tppc:history:oddish-adventure-original-name",
     "category": "tppc",
     "topic": "history",
-    "difficulty": "medium",
+    "difficulty": "easy",
     "question": "What was the TPPC RPG called early in its development?",
     "choices": [
       "Pikachu’s Journey",
@@ -2410,9 +2410,9 @@
     "difficulty": "easy",
     "question": "Which trio was the first to Mega Evolve in TPPC?",
     "choices": [
-      "Venusaur, Charizard and Blastoise",
-      "Groudon, Kyogre and Rayquaza",
-      "Garchomp, Lucario and Salamence",
+      "Kangaskhan, Pinsir and Scizor",
+      "Tyranitar, Camerupt and Aggron",
+      "Manectric, Alakazam and Beedrill",
       "Swampert, Blaziken and Sceptile"
     ],
     "answerIndex": 3,
@@ -2712,8 +2712,8 @@
     "choices": [
       "A Rare Egg that hatches into Manaphy",
       "A Rare Egg that hatches into Phione",
-      "A Manaphy added directly to the roster",
-      "A choice between Manaphy and Phione"
+      "A Manaphy added directly to your box",
+      "A Small Charm added to your item inventory"
     ],
     "answerIndex": 0,
     "source": {
@@ -4085,10 +4085,10 @@
     "difficulty": "easy",
     "question": "Which Pokémon in Dark Cave can be found holding a Spell Tag?",
     "choices": [
-      "Cubone",
-      "Skorupi",
+      "Gastly",
+      "Misdreavus",
       "Shuppet",
-      "Zubat"
+      "Drifloon"
     ],
     "answerIndex": 2,
     "source": {
@@ -4110,9 +4110,9 @@
     "difficulty": "easy",
     "question": "Which Pokémon in Dark Cave can be found holding Darkglasses?",
     "choices": [
-      "Golbat",
+      "Murkrow",
       "Phanpy",
-      "Zubat",
+      "Houndour",
       "Poochyena"
     ],
     "answerIndex": 3,
@@ -4501,31 +4501,6 @@
       "page": "Alph Glyph"
     },
     "evidence": "Alph Glyph reveals Shiny/Dark Unown in Caverns of Alph when attached to the starter; the map page agrees.",
-    "tags": []
-  },
-  {
-    "id": "tppc:items:exp-freeze-effect",
-    "category": "tppc",
-    "topic": "items",
-    "difficulty": "easy",
-    "question": "Which item stops its holder from earning battle experience?",
-    "choices": [
-      "Exp Share",
-      "Training Bonus",
-      "Power Boost",
-      "Exp Freeze"
-    ],
-    "answerIndex": 3,
-    "source": {
-      "name": "TPPC Wiki — Exp Freeze",
-      "url": "https://wiki.tppc.info/index.php?title=Exp_Freeze&oldid=17525",
-      "referenceOnly": true,
-      "reviewedOn": "2026-12-03",
-      "revisionId": 17525,
-      "revisionTimestamp": "2024-12-23T00:26:30Z",
-      "page": "Exp Freeze"
-    },
-    "evidence": "Exp Freeze prevents the holding Pokémon from earning battle experience.",
     "tags": []
   },
   {
