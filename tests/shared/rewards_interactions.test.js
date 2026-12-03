@@ -5,7 +5,7 @@ vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false) }));
 
 import { isAdminOrPrivileged } from "../../auth.js";
 import { COMMAND_CHANNEL_POLICY_BY_GUILD, SLASH_EXPOSURE_BY_GUILD } from "../../configs/command_exposure.js";
-import { assertRewardsAccess, privateReply, RewardsAccessError } from "../../shared/rewards_interactions.js";
+import { assertRewardsAccess, assertShopMemberAccess, privateReply, RewardsAccessError } from "../../shared/rewards_interactions.js";
 
 const guildId = "rewards_fixture_guild";
 const originalAllowedChannels = process.env.ALLOWED_CHANNEL_IDS;
@@ -82,6 +82,85 @@ describe("rewards interaction access", () => {
     process.env.ALLOWED_CHANNEL_IDS = " , ";
     COMMAND_CHANNEL_POLICY_BY_GUILD[guildId] = { "shop.main": { allow: [] } };
     expect(() => assertRewardsAccess(interaction(), "shop", "shop.main")).not.toThrow();
+  });
+});
+
+describe("shop member channel restrictions", () => {
+  const commands = ["shop", "inventory", "refund", "balance"];
+
+  function restrictShop({ allowAdminBypass = true } = {}) {
+    COMMAND_CHANNEL_POLICY_BY_GUILD[guildId] = {
+      "shop.main": { allow: ["shop-channel"], allowAdminBypass },
+      "points.main": { allow: ["shop-channel"], allowAdminBypass },
+    };
+  }
+
+  it.each(commands)("restricts ordinary /%s calls to their configured channel", command => {
+    restrictShop();
+    expect(() => assertShopMemberAccess(interaction({ channelId: "shop-channel" }), command)).not.toThrow();
+    expect(() => assertShopMemberAccess(interaction({ channelId: "other-channel" }), command)).toThrow("not available in this channel");
+  });
+
+  it.each(commands)("lets configured staff use /%s outside both channel allowlists", command => {
+    restrictShop();
+    process.env.ALLOWED_CHANNEL_IDS = "shop-channel";
+    const ctx = interaction({ channelId: "other-channel" });
+    expect(() => assertShopMemberAccess(ctx, command)).toThrow("bot-enabled channel");
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(() => assertShopMemberAccess(ctx, command)).not.toThrow();
+    expect(isAdminOrPrivileged).toHaveBeenCalledWith(ctx);
+  });
+
+  it.each(commands)("never bypasses server requirements or disabled /%s exposure", command => {
+    restrictShop();
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(() => assertShopMemberAccess(interaction({ guildId: null }), command)).toThrow("in a server");
+    SLASH_EXPOSURE_BY_GUILD[guildId] = { [command]: "off" };
+    expect(() => assertShopMemberAccess(interaction(), command)).toThrow("not available in this server");
+  });
+
+  it("requires the configured bypass flag even for staff", () => {
+    restrictShop({ allowAdminBypass: false });
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(() => assertShopMemberAccess(interaction(), "shop")).toThrow("not available in this channel");
+    process.env.ALLOWED_CHANNEL_IDS = "shop-channel";
+    expect(() => assertShopMemberAccess(interaction(), "shop")).toThrow("bot-enabled channel");
+  });
+
+  it("rechecks changed channel policies for already-open controls", () => {
+    restrictShop();
+    const ctx = interaction({ channelId: "shop-channel" });
+    expect(() => assertShopMemberAccess(ctx, "inventory")).not.toThrow();
+    COMMAND_CHANNEL_POLICY_BY_GUILD[guildId]["shop.main"].allow = ["new-shop-channel"];
+    expect(() => assertShopMemberAccess(ctx, "inventory")).toThrow("not available in this channel");
+  });
+
+  it("preserves existing global access rules when the guild has no shop policy", () => {
+    for (const command of commands) expect(() => assertShopMemberAccess(interaction(), command)).not.toThrow();
+    process.env.ALLOWED_CHANNEL_IDS = "another-channel";
+    isAdminOrPrivileged.mockReturnValue(true);
+    for (const command of commands) expect(() => assertShopMemberAccess(interaction(), command)).toThrow("bot-enabled channel");
+  });
+
+  it("does not change currency or other callers of the original access helper", () => {
+    restrictShop();
+    COMMAND_CHANNEL_POLICY_BY_GUILD[guildId]["points.admin"] = { allow: ["shop-channel"], allowAdminBypass: true };
+    COMMAND_CHANNEL_POLICY_BY_GUILD[guildId]["another.command"] = { allow: ["shop-channel"], allowAdminBypass: true };
+    isAdminOrPrivileged.mockReturnValue(true);
+    const ctx = interaction({ channelId: "other-channel" });
+    expect(() => assertRewardsAccess(ctx, "currency", "points.admin")).not.toThrow();
+    expect(() => assertRewardsAccess(ctx, "another", "another.command")).not.toThrow();
+    process.env.ALLOWED_CHANNEL_IDS = "shop-channel";
+    expect(() => assertRewardsAccess(ctx, "currency", "points.admin")).toThrow("bot-enabled channel");
+    expect(() => assertRewardsAccess(ctx, "another", "another.command")).toThrow("bot-enabled channel");
+    expect(() => assertRewardsAccess(ctx, "shop", "shop.main")).toThrow("bot-enabled channel");
+    expect(() => assertShopMemberAccess(ctx, "shop")).not.toThrow();
+  });
+
+  it.each(["currency", "shopadmin", "m8ball", "constructor", "__proto__"])("rejects opting unrelated /%s into shop-only bypass", command => {
+    restrictShop();
+    isAdminOrPrivileged.mockReturnValue(true);
+    expect(() => assertShopMemberAccess(interaction(), command)).toThrow("Unknown shop member command");
   });
 });
 

@@ -11,6 +11,7 @@ vi.mock("../../tools/shop_actions.js", () => ({
 }));
 
 import { registerShopInteractions } from "../../tools/shop_interactions.js";
+import { isAdminOrPrivileged } from "../../auth.js";
 import * as store from "../../tools/shop_store.js";
 import * as actions from "../../tools/shop_actions.js";
 import { COMMAND_CHANNEL_POLICY_BY_GUILD, SLASH_EXPOSURE_BY_GUILD } from "../../configs/command_exposure.js";
@@ -85,7 +86,7 @@ function setup({ equipped = [] } = {}) {
     return panelOf(value);
   }
   function clickInteraction(panel, action, { value, values, ...changes } = {}) {
-    const isReply = ["buy", "inventory", "balance", "shop"].includes(action);
+    const isReply = ["buy", "retry", "inventory", "balance", "shop"].includes(action);
     return interaction({
       customId: controlId(panel, action, value), message: { id: panel.messageId }, values,
       ...(isReply ? {} : { replyId: panel.messageId }), ...changes,
@@ -98,6 +99,7 @@ function setup({ equipped = [] } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  isAdminOrPrivileged.mockReturnValue(false);
   delete process.env.ALLOWED_CHANNEL_IDS;
   store.listItems.mockResolvedValue([blue, red]);
   store.listPurchases.mockResolvedValue([]);
@@ -180,6 +182,18 @@ describe("shop slash panels", () => {
 });
 
 describe("public browsing and private checkout destinations", () => {
+  it("keeps pending-purchase retries private even when the inventory is public", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue, { state: "pending" })]);
+    const fixture = setup();
+    const inventory = await fixture.open("inventory");
+    expect(inventory.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    const retried = await fixture.click(inventory, "retry", { value: "blue" });
+    expect(retried.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(retried.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ author: expect.objectContaining({ id: OWNER }) }), "blue");
+    expect(inventory.interaction.editReply).toHaveBeenCalledOnce();
+    expect(retried.messageId).not.toBe(inventory.messageId);
+  });
   it("allows another member to buy using the displayed quote with an entirely private response", async () => {
     const fixture = setup();
     const shop = await fixture.open("shop");
@@ -341,6 +355,40 @@ describe("session ownership, context, and current policy", () => {
     const result = await fixture.click(shop, "buy", { value: "blue" });
     expect(textOf(result.payload)).toContain("not available in this channel");
     expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it.each(["shop", "inventory", "refund"])("blocks ordinary /%s outside the shop channel before loading data", async name => {
+    COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { allow: ["shop-only"], allowAdminBypass: true } };
+    const fixture = setup();
+    const result = await fixture.open(name);
+    expect(textOf(result.payload)).toContain("not available in this channel");
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(result.interaction.deferReply).not.toHaveBeenCalled();
+    expect(store.listItems).not.toHaveBeenCalled();
+    expect(store.listPurchases).not.toHaveBeenCalled();
+  });
+
+  it.each(["shop", "inventory", "refund"])("lets staff use /%s outside the shop and global channel lists", async name => {
+    COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { allow: ["shop-only"], allowAdminBypass: true } };
+    process.env.ALLOWED_CHANNEL_IDS = "shop-only";
+    isAdminOrPrivileged.mockReturnValue(true);
+    const fixture = setup();
+    const result = await fixture.open(name);
+    expect(result.interaction.deferReply).toHaveBeenCalledOnce();
+    expect(textOf(result.payload)).not.toContain("not available");
+    expect(store.listItems).toHaveBeenCalled();
+  });
+
+  it("checks the clicking member's privilege when staff open a shop outside the allowed channel", async () => {
+    COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { allow: ["shop-only"], allowAdminBypass: true } };
+    isAdminOrPrivileged.mockImplementation(interaction => interaction.user.id === OWNER);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    const blocked = await fixture.click(shop, "buy", { value: "blue", user: { id: OTHER } });
+    expect(textOf(blocked.payload)).toContain("not available in this channel");
+    expect(actions.purchase).not.toHaveBeenCalled();
+    await fixture.click(shop, "buy", { value: "blue" });
+    expect(actions.purchase).toHaveBeenCalledOnce();
   });
 
   it("expires sessions after 15 minutes with slash-command recovery guidance", async () => {

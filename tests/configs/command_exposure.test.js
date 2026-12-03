@@ -16,6 +16,18 @@ function isStringArray(value) {
 }
 
 describe("command_exposure config", () => {
+  it("limits member shop commands to botspam or the dev channel with staff bypass", () => {
+    const official = COMMAND_CHANNEL_POLICY_BY_GUILD["329934860388925442"];
+    const dev = COMMAND_CHANNEL_POLICY_BY_GUILD["1332822580708511815"];
+    for (const logicalId of ["shop.main", "points.main"]) {
+      expect(official[logicalId]).toEqual({ allow: official["toybox.m8ball"].allow, silent: false, allowAdminBypass: true });
+      expect(dev[logicalId]).toEqual({ allow: ["1453526991176204428"], silent: false, allowAdminBypass: true });
+    }
+    expect(official["points.admin"]).toBeUndefined();
+    expect(official["shop.admin"]).toBeUndefined();
+    expect(official["toybox.m8ball"]).toEqual({ allow: ["331114564966154240"], silent: true, allowAdminBypass: true });
+    expect(official["rng.awesome"]).toEqual({ allow: ["331114564966154240", "551243336187510784"], silent: true, allowAdminBypass: true });
+  });
   it("uses a valid DEFAULT_EXPOSURE", () => {
     expect(VALID_EXPOSURES.has(DEFAULT_EXPOSURE)).toBe(true);
   });

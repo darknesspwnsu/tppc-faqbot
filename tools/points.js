@@ -1,7 +1,7 @@
 import { EmbedBuilder, MessageFlags, SlashCommandBuilder, escapeMarkdown } from "discord.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { logger } from "../shared/logger.js";
-import { assertRewardsAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
+import { assertRewardsAccess, assertShopMemberAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
 import { PointsError, walletBalance, adjustPoints, setPoints, transferPoints, listPointAdjustments } from "./points_store.js";
 
 const USER_ID = /^(?:<@!?(\d{1,32})>|(\d{1,32}))$/;
@@ -103,7 +103,8 @@ export function registerPoints(register) {
       return respond(card("Points unavailable", err instanceof PointsError || err instanceof RewardsAccessError ? err.message : "Points are unavailable right now. Check the balance and history before retrying an adjustment.", 0xED4245));
     };
     try {
-      assertRewardsAccess(interaction, admin ? "currency" : "balance", admin ? "points.admin" : "points.main");
+      if (admin) assertRewardsAccess(interaction, "currency", "points.admin");
+      else assertShopMemberAccess(interaction, "balance");
       if (admin && !isAdminOrPrivileged(interaction)) throw new PointsError("You do not have permission to manage points.");
     } catch (err) {
       return report(err);

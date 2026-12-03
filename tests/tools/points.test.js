@@ -12,6 +12,10 @@ import { registerPoints } from "../../tools/points.js";
 import { isAdminOrPrivileged } from "../../auth.js";
 import { logger } from "../../shared/logger.js";
 import * as store from "../../tools/points_store.js";
+import { COMMAND_CHANNEL_POLICY_BY_GUILD, SLASH_EXPOSURE_BY_GUILD } from "../../configs/command_exposure.js";
+
+const originalChannelPolicy = COMMAND_CHANNEL_POLICY_BY_GUILD.g1;
+const originalSlashExposure = SLASH_EXPOSURE_BY_GUILD.g1;
 
 function setup(sub = "add", values = {}) {
   const definitions = {};
@@ -50,7 +54,13 @@ beforeEach(() => {
   store.listPointAdjustments.mockResolvedValue([]);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  if (originalChannelPolicy === undefined) delete COMMAND_CHANNEL_POLICY_BY_GUILD.g1;
+  else COMMAND_CHANNEL_POLICY_BY_GUILD.g1 = originalChannelPolicy;
+  if (originalSlashExposure === undefined) delete SLASH_EXPOSURE_BY_GUILD.g1;
+  else SLASH_EXPOSURE_BY_GUILD.g1 = originalSlashExposure;
+});
 
 describe("slash wallet command visibility", () => {
   it("registers only slash commands with correct schemas and staff metadata", () => {
@@ -114,6 +124,85 @@ describe("slash wallet command visibility", () => {
     expect(fixture.payload().flags).toBe(MessageFlags.Ephemeral);
     expect(store.walletBalance).not.toHaveBeenCalled();
     expect(store.adjustPoints).not.toHaveBeenCalled();
+  });
+});
+
+describe("shop-only balance channel rules", () => {
+  function restrictShop() {
+    COMMAND_CHANNEL_POLICY_BY_GUILD.g1 = {
+      "shop.main": { allow: ["shop-channel"], allowAdminBypass: true },
+      "points.main": { allow: ["shop-channel"], allowAdminBypass: true },
+    };
+  }
+
+  it("rejects an ordinary balance request outside the shop channel before reading the wallet", async () => {
+    restrictShop();
+    const fixture = setup();
+    await fixture.balance();
+    expect(fixture.content()).toContain("not available in this channel");
+    expect(fixture.payload().flags).toBe(MessageFlags.Ephemeral);
+    expect(fixture.interaction.deferReply).not.toHaveBeenCalled();
+    expect(store.walletBalance).not.toHaveBeenCalled();
+  });
+
+  it("shows an ordinary member's balance privately inside the configured shop channel", async () => {
+    restrictShop();
+    const fixture = setup();
+    fixture.interaction.channelId = "shop-channel";
+    vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "999");
+    expect(fixture.content()).toContain("**1,250 points**");
+  });
+
+  it("lets privileged staff check their balance outside the shop and global channel lists", async () => {
+    restrictShop();
+    const fixture = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
+    await fixture.balance();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(store.walletBalance).toHaveBeenCalledExactlyOnceWith("g1", "999");
+    expect(fixture.content()).toContain("Your wallet");
+  });
+
+  it("keeps currency management public and available outside the shop channel when globally allowed", async () => {
+    restrictShop();
+    const fixture = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    vi.stubEnv("ALLOWED_CHANNEL_IDS", "c1");
+    await fixture.admin();
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    expect(store.adjustPoints).toHaveBeenCalledExactlyOnceWith({
+      guildId: "g1", actorId: "999", userId: "123", amount: 20, action: "credit", reason: "Contest adjustment",
+    });
+    expect(fixture.content()).toContain("Reason: Contest adjustment");
+  });
+
+  it("does not give currency management the new shop-only global-channel bypass", async () => {
+    restrictShop();
+    const fixture = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    vi.stubEnv("ALLOWED_CHANNEL_IDS", "shop-channel");
+    await fixture.admin();
+    expect(fixture.content()).toContain("bot-enabled channel");
+    expect(fixture.payload().flags).toBe(MessageFlags.Ephemeral);
+    expect(fixture.interaction.deferReply).not.toHaveBeenCalled();
+    expect(fixture.interaction.guild.members.fetch).not.toHaveBeenCalled();
+    expect(store.adjustPoints).not.toHaveBeenCalled();
+  });
+
+  it("does not let staff bypass disabled balance exposure", async () => {
+    restrictShop();
+    const fixture = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    SLASH_EXPOSURE_BY_GUILD.g1 = { balance: "off" };
+    await fixture.balance();
+    expect(fixture.content()).toContain("not available in this server");
+    expect(fixture.payload().flags).toBe(MessageFlags.Ephemeral);
+    expect(fixture.interaction.deferReply).not.toHaveBeenCalled();
+    expect(store.walletBalance).not.toHaveBeenCalled();
   });
 });
 

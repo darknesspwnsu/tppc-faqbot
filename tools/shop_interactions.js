@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, escapeMarkdown } from "discord.js";
 import { logger } from "../shared/logger.js";
-import { assertRewardsAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
+import { assertShopMemberAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
 import * as store from "./shop_store.js";
 import { purchase, refund, selectStyle, withShopActionLock } from "./shop_actions.js";
 import {
@@ -144,7 +144,7 @@ export function registerShopInteractions(register) {
   ]) {
     register.slash({ name, description, dm_permission: false }, async ({ interaction }) => {
       try {
-        assertRewardsAccess(interaction, name, "shop.main");
+        assertShopMemberAccess(interaction, name);
         const isPrivate = privateDestination(name);
         await interaction.deferReply(isPrivate ? { flags: MessageFlags.Ephemeral } : {});
         await open(interaction, name, { isPrivate });
@@ -171,9 +171,9 @@ export function registerShopInteractions(register) {
       if (!sharedAction && interaction.user.id !== session.ownerId) {
         throw new store.ShopError("Open /shop to browse your own panel, or use a Buy button to purchase privately.");
       }
-      assertRewardsAccess(interaction, commandFor(session.kind), "shop.main");
+      assertShopMemberAccess(interaction, commandFor(session.kind));
       const destination = action === "balance" ? "balance" : action === "inventory" ? "inventory" : action === "refund" ? "refund" : action === "shop" ? "shop" : null;
-      if (destination) assertRewardsAccess(interaction, destination, destination === "balance" ? "points.main" : "shop.main");
+      if (destination) assertShopMemberAccess(interaction, destination);
 
       if (destination) {
         mode = "reply";
@@ -193,15 +193,15 @@ export function registerShopInteractions(register) {
         return await open(interaction, destination, { isPrivate });
       }
 
-      if (action === "buy") {
+      if (action === "buy" || action === "retry") {
         if (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue)) throw new store.ShopError("That item is not on this page. Open /shop again.");
-        const quote = session.shown.get(rawValue);
+        const quote = action === "buy" ? session.shown.get(rawValue) : undefined;
         mode = "reply";
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         let notice;
         try {
           notice = await withShopActionLock(session.guildId, interaction.user.id,
-            () => purchase(messageLike(interaction), rawValue, quote));
+            () => action === "retry" ? purchase(messageLike(interaction), rawValue) : purchase(messageLike(interaction), rawValue, quote));
         } catch (err) {
           if (!(err instanceof store.ShopError)) throw err;
           notice = err.message;
@@ -240,14 +240,13 @@ export function registerShopInteractions(register) {
       mode = "update";
       await interaction.deferUpdate();
       let notice;
-      if (["equip", "retry", "clear", "refund_confirm"].includes(action)) {
+      if (["equip", "clear", "refund_confirm"].includes(action)) {
         if (action !== "clear" && action !== "refund_confirm" && (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue))) {
           throw new store.ShopError("Choose one of the purchases shown in your panel.");
         }
         session.confirmation = null;
         try {
           notice = await withShopActionLock(session.guildId, interaction.user.id, () => {
-            if (action === "retry") return purchase(messageLike(interaction), rawValue);
             if (action === "refund_confirm") return refund(messageLike(interaction), rawValue, { amount: approvedRefund.amount });
             return selectStyle(messageLike(interaction), action === "clear" ? undefined : rawValue);
           });

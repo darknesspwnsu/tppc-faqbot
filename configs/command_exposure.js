@@ -76,5 +76,29 @@ export const COMMAND_CHANNEL_POLICY_BY_GUILD = {
       silent: true,
       allowAdminBypass: true,
     },
+    // Member shop commands use the same botspam channel as m8ball.
+    "shop.main": {
+      allow: ["331114564966154240"],
+      silent: false,
+      allowAdminBypass: true,
+    },
+    "points.main": {
+      allow: ["331114564966154240"],
+      silent: false,
+      allowAdminBypass: true,
+    },
+  },
+  // Dev server: keep member testing in #spectreon-dev.
+  "1332822580708511815": {
+    "shop.main": {
+      allow: ["1453526991176204428"],
+      silent: false,
+      allowAdminBypass: true,
+    },
+    "points.main": {
+      allow: ["1453526991176204428"],
+      silent: false,
+      allowAdminBypass: true,
+    },
   },
 };

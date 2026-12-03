@@ -4,20 +4,36 @@ import { COMMAND_CHANNEL_POLICY_BY_GUILD, DEFAULT_SLASH_EXPOSURE, SLASH_EXPOSURE
 
 export class RewardsAccessError extends Error {}
 
+const SHOP_MEMBER_LOGICAL_IDS = Object.freeze({
+  shop: "shop.main", inventory: "shop.main", refund: "shop.main", balance: "points.main",
+});
+
 // Components are dispatched independently of slash commands, so each click
 // checks the current exposure and channel settings again.
 export function assertRewardsAccess(interaction, commandName, logicalId) {
+  return assertAccess(interaction, commandName, logicalId, false);
+}
+
+// Only these shop entry points may let configured staff bypass the global
+// channel list. Other rewards commands keep their existing access semantics.
+export function assertShopMemberAccess(interaction, commandName) {
+  if (!Object.hasOwn(SHOP_MEMBER_LOGICAL_IDS, commandName)) throw new TypeError("Unknown shop member command.");
+  return assertAccess(interaction, commandName, SHOP_MEMBER_LOGICAL_IDS[commandName], true);
+}
+
+function assertAccess(interaction, commandName, logicalId, allowAdminGlobalBypass) {
   const { guildId, channelId } = interaction;
   if (!guildId) throw new RewardsAccessError("Use this command in a server.");
   if ((SLASH_EXPOSURE_BY_GUILD[guildId]?.[commandName] ?? DEFAULT_SLASH_EXPOSURE) === "off") {
     throw new RewardsAccessError("This command is not available in this server.");
   }
   if (!channelId) return;
+  const policy = COMMAND_CHANNEL_POLICY_BY_GUILD[guildId]?.[logicalId];
+  if (allowAdminGlobalBypass && policy?.allowAdminBypass && isAdminOrPrivileged(interaction)) return;
   const allowed = String(process.env.ALLOWED_CHANNEL_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
   if (allowed.length && !allowed.includes(String(channelId))) {
     throw new RewardsAccessError("Use this command in a bot-enabled channel.");
   }
-  const policy = COMMAND_CHANNEL_POLICY_BY_GUILD[guildId]?.[logicalId];
   if (!policy || (policy.allowAdminBypass && isAdminOrPrivileged(interaction))) return;
   const denied = Array.isArray(policy.deny) && policy.deny.map(String).includes(String(channelId));
   const outsideAllow = Array.isArray(policy.allow) && policy.allow.length && !policy.allow.map(String).includes(String(channelId));

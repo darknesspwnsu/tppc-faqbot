@@ -12,6 +12,18 @@ prefix may be `?`. The public list randomizer remains `!shuffle` (logical ID
 `rng.shuffle`). All commands register through the tool registry and appear in
 guild-aware help. Catalogue and wallet management require admin/privileged access.
 
+On the official server, `/shop`, `/inventory`, `/refund`, and `/balance` are
+restricted to the same botspam channel as `m8ball` (`331114564966154240`). On
+the dev server, they use `#spectreon-dev` (`1453526991176204428`). Admin/privileged
+members can use those four commands in other channels, including outside the
+bot's general channel allowlist. This bypass does not enable a disabled slash
+command or allow operating another member's personal controls. Buttons and
+menus recheck the clicking member's access. Configure these policies under
+`shop.main` and `points.main` in `configs/command_exposure.js`.
+
+These shop-only rules do not change `/currency`, `!shopadmin`, or unrelated
+commands. Other servers keep their existing channel behavior until configured.
+
 ## Shuffle a list publicly
 
 ```text
@@ -112,6 +124,7 @@ show the price beside the item. Purchase results and recovery messages stay
 private. Open `/inventory` to equip a purchased style, hide shop styles, or
 finish a pending purchase. Open `/refund` to select an eligible purchase and
 confirm the refund before any role or point change.
+Retry purchase opens a new private checkout result even from a public inventory.
 
 Only the member who opened a public shop can change its category or page;
 other members may use its Buy buttons for their own purchases or its Inventory
