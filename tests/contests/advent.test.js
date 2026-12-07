@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelType } from "discord.js";
+import { ApplicationCommandOptionType as Option, ChannelType } from "discord.js";
 import { ADVENT_DEV_BOT_ID } from "../../configs/advent.js";
 
 const mocks = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ function member(id = "88888", roleIds = [SETTINGS.roleId]) {
   return { id, displayName: "Trainer", user: { id, username: "trainer", bot: false }, roles: { cache: new Map(roleIds.map((roleId) => [roleId, {}])) } };
 }
 
-function source({ userId = "88888", guildId = "12345", channelId = "66666", timestamp = Date.now(), type = ChannelType.PublicThread } = {}) {
+function source({ userId = "88888", guildId = "12345", channelId = "66666", timestamp = Date.now(), type = ChannelType.PublicThread, stringOptions = {} } = {}) {
   const actor = member(userId);
   const channel = { id: channelId, type, isThread: () => [10, 11, 12].includes(type) };
   const src = {
@@ -38,7 +38,11 @@ function source({ userId = "88888", guildId = "12345", channelId = "66666", time
     },
     reply: vi.fn(async () => ({})), editReply: vi.fn(async () => ({})),
     fetchReply: vi.fn(async () => ({ id: "987654321987654321" })),
-    options: { getSubcommand: vi.fn(() => "claims"), getString: vi.fn(() => null), getRole: vi.fn(() => null), getChannel: vi.fn(() => null), getUser: vi.fn(() => null) },
+    options: {
+      getSubcommand: vi.fn(() => "claims"),
+      getString: vi.fn((name) => Object.hasOwn(stringOptions, name) ? stringOptions[name] : null),
+      getRole: vi.fn(() => null), getChannel: vi.fn(() => null), getUser: vi.fn(() => null),
+    },
   };
   src.deferReply = vi.fn(async () => { src.deferred = true; });
   return src;
@@ -199,8 +203,7 @@ describe("Advent reports and access", () => {
     ["2025-12-24", "2025-12-24"],
   ])("supports slash count mode for date %s without a CSV or DM", async (date, expected) => {
     mocks.countAdventClaims.mockResolvedValue(12);
-    const src = source({ userId: SETTINGS.hostId });
-    src.options.getString.mockImplementation((name) => name === "mode" ? "count" : date);
+    const src = source({ userId: SETTINGS.hostId, stringOptions: { date, mode: "count" } });
     await interaction("advent", src);
     expect(mocks.countAdventClaims).toHaveBeenCalledWith({ guildId: "12345", date: expected });
     expect(output(src)).toBe(`Advent claims for **${expected}** (TPPC time): **12**.`);
@@ -210,17 +213,20 @@ describe("Advent reports and access", () => {
     expect(mocks.sendDm).not.toHaveBeenCalled();
   });
 
-  it("offers an optional slash mode with report and count choices", () => {
+  it("offers an optional date and slash mode with report and count choices", () => {
     const config = slash.get("advent").def;
     expect(config.dm_permission).toBe(false);
-    const mode = config.options.find((option) => option.name === "claims").options.find((option) => option.name === "mode");
+    const options = config.options.find((option) => option.name === "claims").options;
+    const date = options.find((option) => option.name === "date");
+    expect(date).toEqual(expect.objectContaining({ type: Option.String }));
+    expect(date.required).not.toBe(true);
+    const mode = options.find((option) => option.name === "mode");
     expect(mode.required).not.toBe(true);
     expect(mode.choices.map((choice) => choice.value)).toEqual(["report", "count"]);
   });
 
   it("keeps the explicit slash report mode as a CSV sent by DM", async () => {
-    const src = source({ userId: SETTINGS.hostId });
-    src.options.getString.mockImplementation((name) => name === "mode" ? "report" : "today");
+    const src = source({ userId: SETTINGS.hostId, stringOptions: { date: "today", mode: "report" } });
     await interaction("advent", src);
     expect(mocks.getAdventClaims).toHaveBeenCalledWith({ guildId: "12345", date: "2026-12-10" });
     expect(mocks.countAdventClaims).not.toHaveBeenCalled();
@@ -228,8 +234,7 @@ describe("Advent reports and access", () => {
   });
 
   it("denies nonstaff slash count requests", async () => {
-    const src = source();
-    src.options.getString.mockImplementation((name) => name === "mode" ? "count" : "today");
+    const src = source({ stringOptions: { date: "today", mode: "count" } });
     await interaction("advent", src);
     expect(output(src)).toContain("Only privileged");
     expect(mocks.countAdventClaims).not.toHaveBeenCalled();
@@ -456,6 +461,60 @@ describe("Advent reports and access", () => {
   });
 });
 
+describe("Advent report date selection", () => {
+  const routes = ["text", "slash"].flatMap((transport) => ["count", "report"].map((mode) => ({ transport, mode })));
+  const reportedTimes = ["2026-12-07T00:18:00Z", "2026-12-07T00:16:00Z"];
+
+  async function checkReportDate({ transport, mode, at, expectedDate, date = "today", processingAt = at }) {
+    vi.setSystemTime(new Date(processingAt));
+    mocks.countAdventClaims.mockResolvedValue(97);
+    const stringOptions = date === null ? { mode } : { date, mode };
+    const src = source({ userId: SETTINGS.hostId, timestamp: Date.parse(at), stringOptions });
+    if (transport === "slash") {
+      await interaction("advent", src);
+      expect(src.options.getString).toHaveBeenCalledWith("date");
+      expect(src.options.getString).toHaveBeenCalledWith("mode");
+    } else {
+      await bang("advent", src, `claims${mode === "count" ? " count" : ""}${date === null ? "" : ` ${date}`}`);
+    }
+    const query = mode === "count" ? mocks.countAdventClaims : mocks.getAdventClaims;
+    expect(query).toHaveBeenCalledWith({ guildId: "12345", date: expectedDate });
+    expect(output(src)).toContain(`**${expectedDate}**`);
+    if (mode === "count") {
+      expect(output(src)).toContain("**97**");
+      expect(mocks.getAdventClaims).not.toHaveBeenCalled();
+      expect(mocks.sendDm).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.countAdventClaims).not.toHaveBeenCalled();
+      const payload = mocks.sendDm.mock.calls[0][0].payload;
+      expect(payload.content).toContain(`Advent claims — ${expectedDate} (TPPC time)`);
+      expect(payload.files[0].name).toBe(`advent-claims-12345-${expectedDate}.csv`);
+    }
+  }
+
+  it.each([
+    ...reportedTimes.map((at) => ({ at, expectedDate: "2026-12-06" })),
+    { at: "2026-12-06T04:59:59Z", expectedDate: "2026-12-05" },
+    { at: "2026-12-06T05:00:00Z", expectedDate: "2026-12-06" },
+  ].flatMap((time) => routes.map((route) => ({ ...time, ...route }))))(
+    "$transport $mode today selects $expectedDate in TPPC time at $at",
+    checkReportDate,
+  );
+
+  it.each(reportedTimes.flatMap((at) => ["text", "slash"].map((transport) => ({ at, transport }))))(
+    "$transport count without a date selects December 5 at $at",
+    async ({ at, transport }) => {
+      await checkReportDate({ at, transport, mode: "count", date: null, expectedDate: "2026-12-05" });
+    },
+  );
+
+  it.each(routes)("$transport $mode today keeps the invocation date when processing crosses TPPC midnight", async (route) => {
+    await checkReportDate({
+      ...route, at: "2026-12-07T04:59:59Z", processingAt: "2026-12-07T05:00:01Z", expectedDate: "2026-12-06",
+    });
+  });
+});
+
 describe("per-server Advent settings", () => {
   it("lets the host update settings and revokes access when the host changes", async () => {
     const src = source({ userId: SETTINGS.hostId });
@@ -500,8 +559,7 @@ describe("per-server Advent settings", () => {
 
 describe("role counts", () => {
   it("counts the full fetched membership rather than cached role members", async () => {
-    const src = source({ userId: SETTINGS.hostId });
-    src.options.getString.mockReturnValue("55555");
+    const src = source({ userId: SETTINGS.hostId, stringOptions: { role_id: "55555" } });
     src.guild.members.fetch.mockResolvedValue(new Map([
       ["1", member("1")], ["2", member("2")], ["3", member("3", [])],
     ]));
