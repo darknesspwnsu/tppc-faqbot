@@ -213,10 +213,9 @@ Common variables:
 | `BOT_NICKNAME_OVERRIDE`       | Force a nickname regardless of seasonal rules |
 | `ADVENT_DEV_CLAIM_PERIOD`     | Dev bot only: inclusive test dates, e.g. `10-01..10-25`; production ignores it |
 | `DB_HOST / DB_USER / DB_NAME` | MySQL connection                    |
-| `RARITY_JSON_URL`             | Live rarity JSON source             |
-| `RARITY_REFRESH_MS`           | Retry interval during refresh window |
-| `RARITY_REFRESH_WINDOW_MINUTES` | Morning retry window length       |
-| `RARITY_DAILY_REFRESH_ET`     | Daily refresh time (ET)             |
+| `RARITY_JSON_URL`             | Optional custom JSON-only source; otherwise live TPPC (legacy canonical mirrors migrate automatically) |
+| `RARITY_REFRESH_MS`           | Minimum gap between main-rarity requests; clamped to at least 10 minutes |
+| `RARITY_DAILY_REFRESH_ET`     | Daily freshness cutoff (ET); retries continue for late updates |
 
 ---
 
@@ -245,10 +244,16 @@ Forum fetch logs and metrics distinguish confirmed Cloudflare challenges
 (`CLOUDFLARE_CHALLENGE`) from HTTP errors, timeouts and network failures, with the
 host and HTTP status where available. Set `LOG_LEVEL=warn` to include expected
 challenge warnings; unexpected forum fetch failures are logged at error level.
-Historical counters cannot be reclassified. Rarity refresh window failures carry
-`reason=stale_data` or `reason=fetch_failed` to distinguish an old upstream list
-from a failed request. Wiki lookups use the local title index and do not fetch
-the Cloudflare-protected wiki.
+Historical counters cannot be reclassified. Thread watching pauses after a
+Cloudflare challenge, timeout, network failure, HTTP 429 or server error, starting
+at 30 minutes and doubling up to six hours; it probes once after the pause and resumes normal
+polling after a successful scan. Blocked scans preserve subscription cursors and
+count as scheduler errors. These failures remain visible in the dashboard.
+Rarity refresh failures carry `reason=stale_data` or `reason=fetch_failed` to
+distinguish an old upstream list from a failed request. Main rarity uses one
+source and permits at most one request every ten minutes per process, including
+manual reloads. Wiki lookups use the local title index and do not fetch the
+Cloudflare-protected wiki.
 
 ```bash
 git clone <repo>

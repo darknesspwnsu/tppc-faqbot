@@ -114,6 +114,8 @@ beforeEach(() => {
     RARITY4_JSON_URL: "http://example.test/l4_rarity.json",
   };
   httpGet.mockClear();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2025-12-30T18:00:00Z"));
   vi.spyOn(global, "setTimeout").mockImplementation(() => 0);
 });
 
@@ -122,17 +124,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
-async function loadRarityScheduler(now) {
-  global.setTimeout.mockRestore();
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  vi.setSystemTime(new Date(now));
-  vi.spyOn(console, "log").mockImplementation(() => {});
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { __testables } = await loadRarityModule();
-  const { metrics } = await import("../../shared/metrics.js");
-  return { scheduleDailyRefresh: __testables.scheduleDailyRefresh, metrics };
-}
 
 describe("rarity.js", () => {
   it("registerRarity serves entries and suggestions", async () => {
@@ -585,149 +576,65 @@ describe("rarity.js", () => {
     );
   });
 
-  it("nextRunInEastern schedules same-day runs after offset conversion (standard time)", async () => {
+  it.each([
+    ["06-01-2026 06:33", "2026-06-01T10:33:00.000Z"],
+    ["01-11-2026 06:32", "2026-01-11T11:32:00.000Z"],
+    ["06-01-2026 06:33 EDT", "2026-06-01T10:33:00.000Z"],
+    ["01-11-2026 06:32 EST", "2026-01-11T11:32:00.000Z"],
+  ])("parses TPPC's Eastern timestamp %s", async (text, expected) => {
     const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-01-01T11:45:00Z")); // 06:45 ET
-
-    const runAt = __testables.nextRunInEastern("07:10");
-    expect(runAt.toISOString()).toBe("2026-01-01T12:10:00.000Z");
+    expect(__testables.parseLastUpdatedTextEastern(text)?.toISOString()).toBe(expected);
   });
 
-  it("nextRunInEastern rolls to next day after target time (standard time)", async () => {
+  it.each(["02-30-2026 06:30", "13-01-2026 06:30", "12-08-2026 25:30", "yesterday"])(
+    "rejects an invalid source timestamp: %s", async (text) => {
+      const { __testables } = await loadRarityModule();
+      expect(__testables.parseLastUpdatedTextEastern(text)).toBeNull();
+    }
+  );
+
+  it.each([
+    "https://darknesspwnsu.github.io/tppc-data/data/rarity.json",
+    "https://raw.githubusercontent.com/darknesspwnsu/tppc-data/main/data/rarity.json",
+    "",
+  ])("migrates the legacy main-rarity source %s to live TPPC", async (url) => {
     const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-01-01T12:15:00Z")); // 07:15 ET
-
-    const runAt = __testables.nextRunInEastern("07:10");
-    expect(runAt.toISOString()).toBe("2026-01-02T12:10:00.000Z");
+    expect(__testables.normalizeRaritySourceUrl(url)).toBe("https://www.tppcrpg.net/rarity.html");
   });
 
-  it("nextRunInEastern respects daylight time offsets", async () => {
+  it("keeps custom JSON sources and Level 4 source normalization independent", async () => {
     const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-06-01T10:45:00Z")); // 06:45 ET (DST)
-
-    const runAt = __testables.nextRunInEastern("07:10");
-    expect(runAt.toISOString()).toBe("2026-06-01T11:10:00.000Z");
+    expect(__testables.normalizeRaritySourceUrl("https://custom.test/rarity.json")).toBe("https://custom.test/rarity.json");
+    expect(__testables.normalizeL4SourceUrl("https://darknesspwnsu.github.io/tppc-data/data/l4_rarity.json"))
+      .toBe("https://raw.githubusercontent.com/darknesspwnsu/tppc-data/main/data/l4_rarity.json");
   });
 
-  it("nextRunInEastern handles DST fall-back dates", async () => {
+  it.each([
+    ["2026-01-01T12:09:59Z", "2025-12-31"],
+    ["2026-01-01T12:10:00Z", "2026-01-01"],
+    ["2026-03-08T10:00:00Z", "2026-03-07"],
+    ["2026-03-08T11:10:00Z", "2026-03-08"],
+    ["2026-11-01T11:00:00Z", "2026-10-31"],
+    ["2026-11-01T12:10:00Z", "2026-11-01"],
+  ])("uses the expected Eastern update date at %s", async (now, expected) => {
     const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-11-01T11:45:00Z")); // 06:45 ET
-
-    const runAt = __testables.nextRunInEastern("07:10");
-    expect(runAt.toISOString()).toBe("2026-11-01T12:10:00.000Z");
+    expect(__testables.getExpectedDateKey(new Date(now))).toBe(expected);
   });
 
-  it("parseLastUpdatedTextEastern infers EDT when source text omits timezone", async () => {
+  it("accepts yesterday before the morning cutoff and today's data whenever available", async () => {
     const { __testables } = await loadRarityModule();
-
-    const parsed = __testables.parseLastUpdatedTextEastern("06-01-2026 06:33");
-    expect(parsed?.toISOString()).toBe("2026-06-01T10:33:00.000Z");
+    const yesterday = { lastUpdatedText: "12-07-2026 06:30 EST" };
+    const today = { lastUpdatedText: "12-08-2026 06:30 EST" };
+    expect(__testables.isMetaCurrent(yesterday, new Date("2026-12-08T11:45:00Z"))).toBe(true);
+    expect(__testables.isMetaCurrent(today, new Date("2026-12-08T11:45:00Z"))).toBe(true);
+    expect(__testables.isMetaCurrent(yesterday, new Date("2026-12-08T12:10:00Z"))).toBe(false);
   });
 
-  it("parseLastUpdatedTextEastern infers EST when source text omits timezone", async () => {
-    const { __testables } = await loadRarityModule();
-
-    const parsed = __testables.parseLastUpdatedTextEastern("01-11-2026 06:32");
-    expect(parsed?.toISOString()).toBe("2026-01-11T11:32:00.000Z");
-  });
-
-  it("normalizes canonical rarity Pages URLs to raw GitHub URLs", async () => {
-    const { __testables } = await loadRarityModule();
-
-    expect(
-      __testables.normalizeRaritySourceUrl(
-        "https://darknesspwnsu.github.io/tppc-data/data/rarity.json"
-      )
-    ).toBe("https://raw.githubusercontent.com/darknesspwnsu/tppc-data/main/data/rarity.json");
-  });
-
-  it("getRefreshWindowState reports active windows after the scheduled start", async () => {
-    const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-03-21T11:30:00Z")); // 07:30 ET
-
-    const state = __testables.getRefreshWindowState("07:10", 120);
-    expect(state.kind).toBe("active");
-    expect(state.start.toISOString()).toBe("2026-03-21T11:10:00.000Z");
-    expect(state.end.toISOString()).toBe("2026-03-21T13:10:00.000Z");
-  });
-
-  it("isMetaFreshForToday keys freshness off the Eastern rarity date", async () => {
-    const { __testables } = await loadRarityModule();
-    vi.setSystemTime(new Date("2026-03-21T12:00:00Z")); // 08:00 ET
-
-    expect(
-      __testables.isMetaFreshForToday({ lastUpdatedText: "03-21-2026 06:33 EDT" })
-    ).toBe(true);
-    expect(
-      __testables.isMetaFreshForToday({ lastUpdatedText: "03-20-2026 06:34 EDT" })
-    ).toBe(false);
-  });
-
-  it("resumes an active window once and waits until tomorrow after fresh data", async () => {
-    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:30:00Z");
-    // A second immediate fetch stays pending so a regression cannot spin forever.
-    const refresh = vi.fn(() => new Promise(() => {})).mockResolvedValueOnce({
-      ok: true,
-      meta: { lastUpdatedText: "01-01-2026 06:30 EST" },
-    });
-
-    scheduleDailyRefresh(refresh);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "ok");
-
-    await vi.advanceTimersByTimeAsync(23 * 60 * 60_000 + 39 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(refresh).toHaveBeenCalledTimes(2);
-  });
-
-  it("bounds stale retries and records one failure before waiting for the next day", async () => {
-    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:00:00Z");
-    const stale = { ok: true, meta: { lastUpdatedText: "12-31-2025 06:30 EST" } };
-    const refresh = vi.fn(() => new Promise(() => {}));
-    for (let attempt = 0; attempt < 12; attempt += 1) refresh.mockResolvedValueOnce(stale);
-
-    scheduleDailyRefresh(refresh);
-    await vi.advanceTimersByTimeAsync(9 * 60_000);
-    expect(refresh).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(9 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(101 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(12);
-    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "error", {
-      reason: "stale_data",
-    });
-
-    await vi.advanceTimersByTimeAsync(22 * 60 * 60_000 + 9 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(12);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(refresh).toHaveBeenCalledTimes(13);
-  });
-
-  it("does not count a failed fetch as success when today's cached metadata remains", async () => {
-    const { scheduleDailyRefresh, metrics } = await loadRarityScheduler("2026-01-01T12:30:00Z");
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const failed = {
-      ok: false,
-      meta: { lastUpdatedText: "01-01-2026 06:30 EST" },
-    };
-    const refresh = vi.fn(() => new Promise(() => {}));
-    for (let attempt = 0; attempt < 10; attempt += 1) refresh.mockResolvedValueOnce(failed);
-
-    scheduleDailyRefresh(refresh);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(metrics.incrementSchedulerRun).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(2);
-    expect(metrics.incrementSchedulerRun).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(80 * 60_000);
-    expect(refresh).toHaveBeenCalledTimes(10);
-    expect(metrics.incrementSchedulerRun).toHaveBeenCalledExactlyOnceWith("RARITY", "error", {
-      reason: "fetch_failed",
-    });
-  });
+  it.each([1, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "clamps unsafe refresh interval %s to at least ten minutes", async (value) => {
+      const { __testables } = await loadRarityModule();
+      expect(__testables.normalizeRefreshIntervalMs(value)).toBeGreaterThanOrEqual(600_000);
+      expect(__testables.normalizeRefreshIntervalMs(value)).toBeLessThanOrEqual(86_400_000);
+    }
+  );
 });

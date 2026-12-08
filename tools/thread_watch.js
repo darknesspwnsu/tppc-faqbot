@@ -39,6 +39,8 @@ const THREADWATCH_MAX_PAGES = 2000;
 const FETCH_TIMEOUT_MS = 30_000;
 const PAGE_DELAY_MS = 250;
 const MAX_SCAN_PAGES = 10;
+const FETCH_RETRY_BASE_MS = 30 * 60_000;
+const FETCH_RETRY_MAX_MS = 6 * 60 * 60_000;
 const CLEAR_CONFIRM_TTL_MS = 60_000;
 const SNIPPET_MAX_CHARS = 200;
 
@@ -54,6 +56,9 @@ let schedulerBooted = false;
 let pollTimer = null;
 let pollInFlight = false;
 let cachedClient = null;
+let schedulerGeneration = 0;
+let consecutiveFetchFailures = 0;
+let nextFetchRetryAtMs = 0;
 
 function debugLog(event, data) {
   if (!DEV_MODE) return;
@@ -292,17 +297,20 @@ async function fetchThreadMeta(threadUrl) {
   return { threadId, title, op, lastPostId, pageCount, page1Html };
 }
 
-async function fetchPostsSince(threadUrl, minPostId) {
+async function fetchPostsSince(threadUrl, minPostId, cancelled = () => false) {
+  if (cancelled()) return;
   const page1Html = await fetchForumPage(threadUrl, {
     timeoutMs: FETCH_TIMEOUT_MS,
     metricsKey: "threadwatch",
   });
+  if (cancelled()) return;
   const pageCount = computePageCountFromHtml(page1Html, { maxPages: THREADWATCH_MAX_PAGES });
 
   const posts = [];
   let latestPostId = null;
 
   for (let page = pageCount; page >= 1; page -= 1) {
+    if (cancelled()) return;
     const isFirst = page === 1;
     const html = isFirst
       ? page1Html
@@ -310,6 +318,7 @@ async function fetchPostsSince(threadUrl, minPostId) {
           timeoutMs: FETCH_TIMEOUT_MS,
           metricsKey: "threadwatch",
         });
+    if (cancelled()) return;
 
     const pagePosts = parsePostsFromHtml(html);
     for (const post of pagePosts) {
@@ -326,7 +335,10 @@ async function fetchPostsSince(threadUrl, minPostId) {
 
     if (pageCount - page + 1 >= MAX_SCAN_PAGES) break;
 
-    if (!isFirst) await sleep(PAGE_DELAY_MS);
+    if (!isFirst) {
+      await sleep(PAGE_DELAY_MS);
+      if (cancelled()) return;
+    }
   }
 
   posts.sort((a, b) => a.postId - b.postId);
@@ -714,8 +726,10 @@ async function handleClearConfirm({ interaction }) {
 }
 
 async function pollSubscriptions() {
-  if (pollInFlight) return;
+  if (pollInFlight || Date.now() < nextFetchRetryAtMs) return;
   pollInFlight = true;
+  const generation = schedulerGeneration;
+  const cancelled = () => !schedulerBooted || generation !== schedulerGeneration;
 
   try {
     const db = getDb();
@@ -739,7 +753,9 @@ async function pollSubscriptions() {
       byThread.get(key).subs.push(row);
     }
 
+    let fetchFailure = null;
     for (const [threadId, entry] of byThread.entries()) {
+      if (cancelled()) return;
       const subs = entry.subs;
       const minSeen = subs.reduce(
         (acc, r) => (acc === null || Number(r.last_seen_post_id) < acc ? Number(r.last_seen_post_id) : acc),
@@ -749,12 +765,37 @@ async function pollSubscriptions() {
 
       let postsResult;
       try {
-        postsResult = await fetchPostsSince(entry.threadUrl, minPostId);
+        postsResult = await fetchPostsSince(entry.threadUrl, minPostId, cancelled);
       } catch (err) {
-        logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("threadwatch.poll.fetch_failed", { threadId, error: logger.serializeError(err) });
+        fetchFailure = err;
+        const hostFailure = ["CLOUDFLARE_CHALLENGE", "TIMEOUT", "NETWORK_ERROR"].includes(err?.code) ||
+          (err?.code === "HTTP_ERROR" && (err.status === 429 || (err.status >= 500 && err.status <= 599)));
+        let retryDetails = {};
+        if (hostFailure) {
+          consecutiveFetchFailures += 1;
+          const cooldownMs = Math.min(
+            FETCH_RETRY_MAX_MS,
+            FETCH_RETRY_BASE_MS * 2 ** Math.min(consecutiveFetchFailures - 1, 4)
+          );
+          nextFetchRetryAtMs = Date.now() + cooldownMs;
+          retryDetails = {
+            cooldownMs,
+            nextRetryAt: new Date(nextFetchRetryAtMs).toISOString(),
+          };
+        }
+        logger[err?.code === "CLOUDFLARE_CHALLENGE" ? "warn" : "error"]("threadwatch.poll.fetch_failed", {
+          threadId, error: logger.serializeError(err), ...retryDetails,
+        });
+        if (hostFailure) {
+          // A blocked host or failed connection should not be probed again for
+          // every watched thread in this scan. Leave their cursors intact.
+          break;
+        }
+        // A missing or private thread must not starve unrelated subscriptions.
         continue;
       }
 
+      if (cancelled()) return;
       const { posts, latestPostId } = postsResult;
       if (!latestPostId) continue;
 
@@ -816,7 +857,13 @@ async function pollSubscriptions() {
       }
     }
 
-    void metrics.incrementSchedulerRun("threadwatch", "ok");
+    if (fetchFailure) {
+      void metrics.incrementSchedulerRun("threadwatch", "error", { reason: "fetch_failed" });
+    } else {
+      consecutiveFetchFailures = 0;
+      nextFetchRetryAtMs = 0;
+      void metrics.incrementSchedulerRun("threadwatch", "ok");
+    }
   } catch (err) {
     void metrics.incrementSchedulerRun("threadwatch", "error");
     logger.warn("threadwatch.poll.failed", { error: logger.serializeError(err) });
@@ -825,11 +872,14 @@ async function pollSubscriptions() {
   }
 }
 
-function scheduleNextPoll(delayMs = POLL_INTERVAL_MS) {
+function scheduleNextPoll(delayMs = Math.max(POLL_INTERVAL_MS, nextFetchRetryAtMs - Date.now())) {
   if (pollTimer) clearTimeout(pollTimer);
+  const generation = schedulerGeneration;
   pollTimer = setTimeout(async () => {
+    pollTimer = null;
+    if (!schedulerBooted || generation !== schedulerGeneration) return;
     await pollSubscriptions();
-    scheduleNextPoll(POLL_INTERVAL_MS);
+    if (schedulerBooted && generation === schedulerGeneration) scheduleNextPoll();
   }, delayMs);
   if (typeof pollTimer.unref === "function") pollTimer.unref();
 }
@@ -837,14 +887,16 @@ function scheduleNextPoll(delayMs = POLL_INTERVAL_MS) {
 function startScheduler() {
   if (schedulerBooted) return;
   schedulerBooted = true;
+  schedulerGeneration += 1;
   debugLog("threadwatch.debug.scheduler_start", { intervalMs: POLL_INTERVAL_MS });
-  scheduleNextPoll(POLL_INTERVAL_MS);
+  scheduleNextPoll();
 }
 
 function stopScheduler() {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
   schedulerBooted = false;
+  schedulerGeneration += 1;
 }
 
 export function registerThreadWatchScheduler() {

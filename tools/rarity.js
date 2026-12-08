@@ -3,16 +3,19 @@
 // rarity: exposable via register.expose logicalId "rarity.main"
 // l4: exposable via register.expose logicalId "rarity.l4"
 //
-// Data source(s) are GitHub Pages JSON refreshed by GitHub Actions.
+// Main rarity reads TPPC directly; level 4 rarity uses published JSON.
 
 import fs from "node:fs";
 import path from "node:path";
 import https from "node:https";
 import http from "node:http";
+import { DateTime } from "luxon";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 import { isAdminOrPrivileged } from "../auth.js";
-import { logger } from "../shared/logger.js";
 import { metrics } from "../shared/metrics.js";
+import { registerScheduler } from "../shared/scheduler_registry.js";
+import { ExternalFetchError, withFetchContext, externalFetchErrorTags } from "../shared/external_fetch_error.js";
+import { parseRarityHtml } from "./rarity_parser.js";
 import {
   getSuggestionsFromIndex,
   normalizeKey,
@@ -29,6 +32,13 @@ import {
 let rarity = null; // { lowerName: entry }
 let rarityNorm = null; // { normalizedKey: entry }
 let meta = null;
+let refreshInFlight = null;
+let lastRefreshAttemptMs = null;
+let lastRefreshResult = null;
+let refreshTimer = null;
+let schedulerRunning = false;
+let schedulerGeneration = 0;
+let schedulerRegistered = false;
 
 /* ----------------------------- caches (level4) ---------------------------- */
 let rarity4 = null; // { lowerName: entry }
@@ -42,28 +52,34 @@ const CANONICAL_PAGES_BASE = "https://darknesspwnsu.github.io/tppc-data/data/";
 const CANONICAL_RAW_BASE =
   "https://raw.githubusercontent.com/darknesspwnsu/tppc-data/main/data/";
 
-// Default to the source-of-truth artifact and avoid waiting on Pages deployment.
-const DEFAULT_URL = `${CANONICAL_RAW_BASE}rarity.json`;
+const LIVE_RARITY_URL = "https://www.tppcrpg.net/rarity.html";
 const DEFAULT_L4_URL = `${CANONICAL_RAW_BASE}l4_rarity.json`;
 
 function normalizeRaritySourceUrl(url) {
+  const raw = String(url || "").trim();
+  // Migrate the known mirror URLs already present in deployed environments.
+  if (!raw || raw === `${CANONICAL_PAGES_BASE}rarity.json` || raw === `${CANONICAL_RAW_BASE}rarity.json`) {
+    return LIVE_RARITY_URL;
+  }
+  return raw;
+}
+
+function normalizeL4SourceUrl(url) {
   const raw = String(url || "").trim();
   if (!raw) return raw;
   if (!raw.startsWith(CANONICAL_PAGES_BASE)) return raw;
   return raw.replace(CANONICAL_PAGES_BASE, CANONICAL_RAW_BASE);
 }
 
-const FILE = "data/rarity.json";
-const URL = normalizeRaritySourceUrl(process.env.RARITY_JSON_URL || DEFAULT_URL);
+const URL = normalizeRaritySourceUrl(process.env.RARITY_JSON_URL);
 
 const L4_FILE = "data/l4_rarity.json";
-const L4_URL = normalizeRaritySourceUrl(process.env.RARITY4_JSON_URL || DEFAULT_L4_URL);
+const L4_URL = normalizeL4SourceUrl(process.env.RARITY4_JSON_URL || DEFAULT_L4_URL);
 
 const DAILY_REFRESH_ET = process.env.RARITY_DAILY_REFRESH_ET || "07:10";
 
-// During the daily update window, retry every 5-10 minutes until the new rarity lands.
+// One shared cooldown covers startup, scheduler, reads and manual reloads.
 const REFRESH_MS = Number(process.env.RARITY_REFRESH_MS ?? 10 * 60_000);
-const REFRESH_WINDOW_MINUTES = Number(process.env.RARITY_REFRESH_WINDOW_MINUTES ?? 120);
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
 
@@ -72,61 +88,78 @@ const MAX_FETCH_BYTES = 2 * 1024 * 1024;
 function fetchText(url, source = "rarity") {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https://") ? https : http;
+    const host = new globalThis.URL(url).hostname;
     let finished = false;
+    let req;
+    let response;
+    const deadline = setTimeout(() => fail(new ExternalFetchError(
+      `Request timed out after ${FETCH_TIMEOUT_MS}ms for ${host}`,
+      { code: "TIMEOUT", host }
+    )), FETCH_TIMEOUT_MS);
+    deadline.unref?.();
 
     const fail = (err) => {
       if (finished) return;
       finished = true;
-      void metrics.incrementExternalFetch(source, "error");
-      reject(err);
+      clearTimeout(deadline);
+      const error = withFetchContext(err, { url });
+      void metrics.incrementExternalFetch(source, "error", externalFetchErrorTags(error));
+      reject(error);
+      response?.destroy?.();
+      req?.destroy?.();
     };
 
-    const req = lib.get(url, (res) => {
-      if (res.statusCode && res.statusCode >= 400) {
-        res.resume();
-        fail(new Error(`HTTP ${res.statusCode} for ${url}`));
-        return;
-      }
-
-      const contentLength = Number(res.headers?.["content-length"]);
-      if (Number.isFinite(contentLength) && contentLength > MAX_FETCH_BYTES) {
-        res.resume();
-        fail(new Error(`Response too large (${contentLength} bytes) for ${url}`));
-        return;
-      }
-
-      let data = "";
-      let totalBytes = 0;
-      res.setEncoding("utf8");
-      res.on("data", (c) => {
-        totalBytes += Buffer.byteLength(c);
-        if (totalBytes > MAX_FETCH_BYTES) {
-          if (typeof res.destroy === "function") res.destroy();
-          fail(new Error(`Response exceeded ${MAX_FETCH_BYTES} bytes for ${url}`));
+    try {
+      req = lib.get(url, (res) => {
+        response = res;
+        res.on("error", fail);
+        if (finished) {
+          res.destroy?.();
           return;
         }
-        data += c;
-      });
-      res.on("end", () => {
-        if (finished) return;
-        finished = true;
-        void metrics.incrementExternalFetch(source, "ok");
-        resolve(data);
-      });
-      res.on("error", (err) => fail(err));
-    });
-
-    if (typeof req.setTimeout === "function") {
-      req.setTimeout(FETCH_TIMEOUT_MS, () => {
-        if (typeof req.destroy === "function") {
-          req.destroy(new Error(`Request timed out after ${FETCH_TIMEOUT_MS}ms`));
-        } else {
-          fail(new Error(`Request timed out after ${FETCH_TIMEOUT_MS}ms`));
+        res.on("aborted", () => fail(new Error("Response ended before completion")));
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          fail(new ExternalFetchError(`HTTP ${res.statusCode} from ${host}`, {
+            code: "HTTP_ERROR", host, status: res.statusCode,
+          }));
+          return;
         }
-      });
-    }
 
-    req.on("error", (err) => fail(err));
+        const contentLength = Number(res.headers?.["content-length"]);
+        if (Number.isFinite(contentLength) && contentLength > MAX_FETCH_BYTES) {
+          fail(new ExternalFetchError(`Response too large for ${host}`, {
+            code: "RESPONSE_TOO_LARGE", host, status: res.statusCode,
+          }));
+          return;
+        }
+
+        let data = "";
+        let totalBytes = 0;
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          if (finished) return;
+          totalBytes += Buffer.byteLength(chunk);
+          if (totalBytes > MAX_FETCH_BYTES) {
+            fail(new ExternalFetchError(`Response exceeded ${MAX_FETCH_BYTES} bytes for ${host}`, {
+              code: "RESPONSE_TOO_LARGE", host, status: res.statusCode,
+            }));
+            return;
+          }
+          data += chunk;
+        });
+        res.on("end", () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(deadline);
+          void metrics.incrementExternalFetch(source, "ok");
+          resolve(data);
+        });
+      });
+      req.on("error", fail);
+      if (finished) req.destroy?.();
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 
@@ -188,45 +221,18 @@ function fmtDelta(n) {
 /* ------------------------- time: TPPC banner -> Date ------------------------ */
 
 function parseLastUpdatedTextEastern(text) {
-  // Accept:
-  // "MM-DD-YYYY HH:mm"
-  // "MM-DD-YYYY HH:mm EST"
-  // "MM-DD-YYYY HH:mm EDT"
-  if (!text) return null;
-
-  const s = String(text).trim();
-  const m = s.match(
-    /^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})(?:\s+(EST|EDT))?$/i
+  const match = String(text || "").trim().match(
+    /^(\d{2})-(\d{2})-(\d{4})\s+([01]\d|2[0-3]):([0-5]\d)(?:\s+(EST|EDT))?$/i
   );
-  if (!m) return null;
-
-  const mm = Number(m[1]);
-  const dd = Number(m[2]);
-  const yyyy = Number(m[3]);
-  const hh = Number(m[4]);
-  const min = Number(m[5]);
-  const tz = (m[6] || inferEasternTimeZoneName({
-    year: yyyy,
-    month: mm,
-    day: dd,
-    hour: hh,
-    minute: min,
-  }) || "EST").toUpperCase();
-
-  if (
-    !Number.isFinite(mm) || mm < 1 || mm > 12 ||
-    !Number.isFinite(dd) || dd < 1 || dd > 31 ||
-    !Number.isFinite(yyyy) ||
-    !Number.isFinite(hh) || hh < 0 || hh > 23 ||
-    !Number.isFinite(min) || min < 0 || min > 59
-  ) return null;
-
-  // Convert Eastern -> UTC by offset.
-  // EST = UTC-5, EDT = UTC-4
-  const offsetHours = tz === "EDT" ? 4 : 5;
-
-  const utcMs = Date.UTC(yyyy, mm - 1, dd, hh + offsetHours, min, 0);
-  return new Date(utcMs);
+  if (!match) return null;
+  const [, month, day, year, hour, minute, zone] = match;
+  const parsed = DateTime.fromObject({
+    year: Number(year), month: Number(month), day: Number(day),
+    hour: Number(hour), minute: Number(minute),
+  }, {
+    zone: zone ? (zone.toUpperCase() === "EDT" ? "UTC-4" : "UTC-5") : EASTERN_TIME_ZONE,
+  });
+  return parsed.isValid ? parsed.toJSDate() : null;
 }
 
 function formatDurationAgoWithoutSeconds(fromMs, nowMs = Date.now()) {
@@ -283,7 +289,7 @@ export async function resolveRarityEntry(qRaw) {
   const query = String(qRaw || "").trim();
   if (!query) return { ok: false, reason: "not_found" };
 
-  if (!rarityNorm) await refresh();
+  await ensureRarityLoaded();
   if (!rarityNorm || !rarity) {
     return { ok: false, reason: "unavailable" };
   }
@@ -453,20 +459,80 @@ function loadIndexFromFile(filePath) {
 
 /* -------------------------- main rarity: refreshers ------------------------- */
 
-async function refresh() {
+function buildMainIndex(json) {
+  // generatedAt dates the scrape, not the rarity data. Require TPPC's banner.
+  const updated = parseLastUpdatedTextEastern(json?.meta?.lastUpdatedText);
+  if (!updated || updated.getTime() > Date.now() + 5 * 60_000) {
+    throw new Error("Rarity payload has no valid source update timestamp");
+  }
+  const data = json?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data) || !Object.keys(data).length) {
+    throw new Error("Rarity payload has no entries");
+  }
+  if (json.meta.count != null && json.meta.count !== Object.keys(data).length) {
+    throw new Error("Rarity payload entry count does not match its metadata");
+  }
+  for (const [name, entry] of Object.entries(data)) {
+    const counts = [entry?.male, entry?.female, entry?.genderless, entry?.ungendered];
+    if (
+      !name.trim() || !counts.every((n) => Number.isSafeInteger(n) && n >= 0) ||
+      !Number.isSafeInteger(entry?.total) ||
+      entry.total !== counts.reduce((sum, n) => sum + n, 0)
+    ) {
+      throw new Error(`Invalid rarity counts for ${name}`);
+    }
+  }
+  return buildIndexGeneric(json);
+}
+
+async function performRefresh() {
   try {
-    const idx = URL ? await loadIndexFromUrl(URL) : loadIndexFromFile(FILE);
+    const raw = await fetchText(URL);
+    const json = URL === LIVE_RARITY_URL ? parseRarityHtml(raw) : JSON.parse(raw);
+    const idx = buildMainIndex(json);
+    if (getMetaTimestampMs(idx.meta) < (getMetaTimestampMs(meta) ?? 0)) {
+      throw new Error("Rarity source returned older data; keeping the newer cache");
+    }
     meta = idx.meta;
     rarity = idx.lower;
     rarityNorm = idx.norm;
-    console.log(`[RARITY] Loaded ${Object.keys(rarity).length} entries`);
-    void metrics.increment("rarity.refresh", { kind: "main", status: "ok" });
-    return { ok: true, meta };
-  } catch (e) {
-    console.warn("[RARITY] Refresh failed:", e?.message ?? e);
+    const fresh = isMetaCurrent(meta);
+    console.log(`[RARITY] Loaded ${Object.keys(rarity).length} entries; source updated ${describeMeta(meta)} (${fresh ? "current" : "stale"})`);
+    void metrics.increment("rarity.refresh", { kind: "main", status: fresh ? "ok" : "stale" });
+    return { ok: true, fresh, meta, source: URL };
+  } catch (error) {
+    console.warn("[RARITY] Refresh failed:", error?.message ?? error);
     void metrics.increment("rarity.refresh", { kind: "main", status: "error" });
-    return { ok: false, error: e };
+    return { ok: false, fresh: isMetaCurrent(meta), error, meta, source: URL };
   }
+}
+
+function getRetryAfterMs() {
+  return lastRefreshAttemptMs === null ? 0 : Math.max(
+    0, normalizeRefreshIntervalMs() - (Date.now() - lastRefreshAttemptMs)
+  );
+}
+
+async function refresh() {
+  if (refreshInFlight) {
+    const result = await refreshInFlight;
+    return { ...result, fresh: isMetaCurrent(meta), reused: true, retryAfterMs: getRetryAfterMs() };
+  }
+  if (lastRefreshResult && getRetryAfterMs() > 0) {
+    return { ...lastRefreshResult, fresh: isMetaCurrent(meta), reused: true, retryAfterMs: getRetryAfterMs() };
+  }
+  lastRefreshAttemptMs = Date.now();
+  refreshInFlight = performRefresh();
+  try {
+    lastRefreshResult = await refreshInFlight;
+    return { ...lastRefreshResult, reused: false, retryAfterMs: getRetryAfterMs() };
+  } finally {
+    refreshInFlight = null;
+  }
+}
+
+async function ensureRarityLoaded() {
+  if (!rarityNorm || !isMetaCurrent(meta)) return refresh();
 }
 
 /* -------------------------- level4 rarity: refreshers ------------------------ */
@@ -492,253 +558,62 @@ function fmt(n) {
   return Number.isFinite(x) ? x.toLocaleString("en-US") : "0";
 }
 
-/* ------------------------ daily refresh scheduling (ET) --------------------- */
-
-function parseHHMM(hhmm) {
-  const m = String(hhmm).trim().match(/^([01]\d|2[0-3]):([0-5]\d)$/);
-  if (!m) return { hour: 7, minute: 10 };
-  return { hour: Number(m[1]), minute: Number(m[2]) };
-}
-
-function getZonedDateParts(date, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
-
-  const get = (type) => parts.find((p) => p.type === type)?.value;
-  return {
-    year: Number(get("year")),
-    month: Number(get("month")),
-    day: Number(get("day")),
-    hour: Number(get("hour")),
-    minute: Number(get("minute")),
-    second: Number(get("second")),
-  };
-}
-
-function formatDateKey(date, timeZone = EASTERN_TIME_ZONE) {
-  const parts = getZonedDateParts(date, timeZone);
-  const mm = String(parts.month).padStart(2, "0");
-  const dd = String(parts.day).padStart(2, "0");
-  return `${parts.year}-${mm}-${dd}`;
-}
-
-function getTimeZoneOffset(date, timeZone) {
-  const parts = getZonedDateParts(date, timeZone);
-  const asUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second
-  );
-  return asUtc - date.getTime();
-}
-
-function zonedTimeToUtc({ year, month, day, hour, minute, second = 0 }, timeZone) {
-  const baseUtc = Date.UTC(year, month - 1, day, hour, minute, second);
-  let offset = getTimeZoneOffset(new Date(baseUtc), timeZone);
-  let utc = baseUtc - offset;
-  const offset2 = getTimeZoneOffset(new Date(utc), timeZone);
-  if (offset2 !== offset) {
-    utc = baseUtc - offset2;
-  }
-  return new Date(utc);
-}
-
-function inferEasternTimeZoneName({ year, month, day, hour, minute }) {
-  const date = zonedTimeToUtc(
-    { year, month, day, hour, minute, second: 0 },
-    EASTERN_TIME_ZONE
-  );
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: EASTERN_TIME_ZONE,
-    timeZoneName: "short",
-  }).formatToParts(date);
-  const zone = String(parts.find((part) => part.type === "timeZoneName")?.value || "").toUpperCase();
-  return zone === "EDT" || zone === "EST" ? zone : null;
-}
-
-function todayRunInEastern(hhmm, now = new Date()) {
-  const { hour, minute } = parseHHMM(hhmm);
-  const parts = getZonedDateParts(now, EASTERN_TIME_ZONE);
-  return zonedTimeToUtc(
-    { year: parts.year, month: parts.month, day: parts.day, hour, minute, second: 0 },
-    EASTERN_TIME_ZONE
-  );
-}
-
-function nextRunInEastern(hhmm) {
-  const now = new Date();
-  let runUtc = todayRunInEastern(hhmm, now);
-  if (runUtc.getTime() <= now.getTime()) {
-    const parts = getZonedDateParts(now, EASTERN_TIME_ZONE);
-    runUtc = zonedTimeToUtc(
-      {
-        year: parts.year,
-        month: parts.month,
-        day: parts.day + 1,
-        hour: parseHHMM(hhmm).hour,
-        minute: parseHHMM(hhmm).minute,
-        second: 0,
-      },
-      EASTERN_TIME_ZONE
-    );
-  }
-  return runUtc;
-}
+/* -------------------------- shared refresh schedule ------------------------ */
 
 function normalizeRefreshIntervalMs(value = REFRESH_MS) {
-  return Number.isFinite(value) && value > 0 ? value : 10 * 60_000;
-}
-
-function normalizeRefreshWindowMs(value = REFRESH_WINDOW_MINUTES) {
-  const minutes = Number.isFinite(value) && value > 0 ? value : 120;
-  return minutes * 60_000;
+  const interval = Number.isFinite(value) && value > 0 ? value : 10 * 60_000;
+  return Math.min(24 * 60 * 60_000, Math.max(10 * 60_000, interval));
 }
 
 function getMetaTimestampMs(metaObj) {
-  const updatedDate = parseLastUpdatedTextEastern(metaObj?.lastUpdatedText);
-  if (updatedDate) return updatedDate.getTime();
-
-  const generatedAt = Number(metaObj?.generatedAt);
-  return Number.isFinite(generatedAt) && generatedAt > 0 ? generatedAt : null;
+  return parseLastUpdatedTextEastern(metaObj?.lastUpdatedText)?.getTime() ?? null;
 }
 
 function getMetaDateKey(metaObj) {
-  const ts = getMetaTimestampMs(metaObj);
-  if (!Number.isFinite(ts)) return null;
-  return formatDateKey(new Date(ts), EASTERN_TIME_ZONE);
+  const timestamp = getMetaTimestampMs(metaObj);
+  return timestamp === null ? null : DateTime.fromMillis(timestamp, { zone: EASTERN_TIME_ZONE }).toISODate();
 }
 
-function isMetaFreshForToday(metaObj, now = new Date()) {
-  return getMetaDateKey(metaObj) === formatDateKey(now, EASTERN_TIME_ZONE);
+function getExpectedDateKey(now = new Date()) {
+  const eastern = DateTime.fromJSDate(now, { zone: EASTERN_TIME_ZONE });
+  const match = String(DAILY_REFRESH_ET).match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  const hour = match ? Number(match[1]) : 7;
+  const minute = match ? Number(match[2]) : 10;
+  const cutoff = eastern.startOf("day").set({ hour, minute });
+  return (eastern < cutoff ? eastern.minus({ days: 1 }) : eastern).toISODate();
+}
+
+function isMetaCurrent(metaObj, now = new Date()) {
+  const dateKey = getMetaDateKey(metaObj);
+  const today = DateTime.fromJSDate(now, { zone: EASTERN_TIME_ZONE }).toISODate();
+  return dateKey !== null && (dateKey === today || dateKey === getExpectedDateKey(now));
 }
 
 function describeMeta(metaObj) {
-  if (metaObj?.lastUpdatedText) return String(metaObj.lastUpdatedText);
-  const ts = getMetaTimestampMs(metaObj);
-  return Number.isFinite(ts) ? new Date(ts).toISOString() : "unknown";
+  return metaObj?.lastUpdatedText ? String(metaObj.lastUpdatedText) : "unknown";
 }
 
-function getRefreshWindowState(hhmm, windowMinutes = REFRESH_WINDOW_MINUTES, now = new Date()) {
-  const start = todayRunInEastern(hhmm, now);
-  const windowMs = normalizeRefreshWindowMs(windowMinutes);
-  const end = new Date(start.getTime() + windowMs);
-
-  if (now.getTime() < start.getTime()) {
-    return { kind: "before", start, end };
-  }
-  if (now.getTime() < end.getTime()) {
-    return { kind: "active", start, end };
-  }
-
-  const nextStart = nextRunInEastern(hhmm);
-  return {
-    kind: "after",
-    start: nextStart,
-    end: new Date(nextStart.getTime() + windowMs),
-  };
+function stopRarityScheduler() {
+  schedulerRunning = false;
+  schedulerGeneration += 1;
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
 }
 
-function scheduleDailyRefresh(refreshFn, label = "RARITY") {
-  const retryMs = normalizeRefreshIntervalMs();
-  const windowMs = normalizeRefreshWindowMs();
-
-  const scheduleNextWindow = ({ resumeActiveWindow = false } = {}) => {
-    const state = getRefreshWindowState(DAILY_REFRESH_ET, REFRESH_WINDOW_MINUTES, new Date());
-    if (resumeActiveWindow && state.kind === "active") {
-      console.log(
-        `[${label}] Active ET refresh window detected for ${DAILY_REFRESH_ET}; starting bounded retries now`
-      );
-      void runRefreshWindow(state);
-      return;
+function scheduleRarityRefresh(generation = schedulerGeneration) {
+  const tick = async () => {
+    if (!schedulerRunning || generation !== schedulerGeneration) return;
+    refreshTimer = null;
+    const result = await ensureRarityLoaded();
+    if (result && !result.reused) {
+      void metrics.incrementSchedulerRun("RARITY", result.ok && result.fresh ? "ok" : "error", {
+        reason: !result.ok ? "fetch_failed" : !result.fresh ? "stale_data" : undefined,
+      });
     }
-
-    // Completing a window must advance to the next daily target, even if the
-    // current window has time left. Re-entering it here creates a tight loop.
-    let delay = nextRunInEastern(DAILY_REFRESH_ET).getTime() - Date.now();
-    if (!Number.isFinite(delay) || delay < 0) delay = 60_000;
-    console.log(
-      `[${label}] Next daily refresh window scheduled for ET ${DAILY_REFRESH_ET} (in ${Math.round(delay / 1000)}s)`
-    );
-
-    setTimeout(() => {
-      const latestState = getRefreshWindowState(DAILY_REFRESH_ET, REFRESH_WINDOW_MINUTES, new Date());
-      if (latestState.kind === "active") {
-        void runRefreshWindow(latestState);
-        return;
-      }
-      scheduleNextWindow();
-    }, delay);
+    if (schedulerRunning && generation === schedulerGeneration) scheduleRarityRefresh(generation);
   };
-
-  const runRefreshWindow = async (state) => {
-    console.log(
-      `[${label}] Starting ET refresh window at ${DAILY_REFRESH_ET} with ${Math.round(windowMs / 60000)} minute window`
-    );
-
-    let attempts = 0;
-    const windowEndMs = state.end.getTime();
-
-    const attempt = async () => {
-      attempts += 1;
-      let failureReason = "fetch_failed";
-      try {
-        const result = await refreshFn();
-        const currentMeta = result?.meta ?? meta;
-        if (result?.ok === true && isMetaFreshForToday(currentMeta)) {
-          console.log(
-            `[${label}] Fresh rarity confirmed after ${attempts} attempt(s): ${describeMeta(currentMeta)}`
-          );
-          void metrics.incrementSchedulerRun(label, "ok");
-          scheduleNextWindow();
-          return;
-        }
-
-        if (result?.ok === true) {
-          failureReason = "stale_data";
-          console.log(
-            `[${label}] Rarity still stale after attempt ${attempts}; latest payload is ${describeMeta(currentMeta)}`
-          );
-        } else {
-          logger.error("rarity.refresh.attempt_failed", {
-            label, attempts, error: logger.serializeError(result?.error),
-          });
-        }
-      } catch (err) {
-        logger.error("rarity.refresh.error", { error: logger.serializeError(err) });
-        console.error(`[${label}] Refresh attempt failed:`, err);
-      }
-
-      const remainingMs = windowEndMs - Date.now();
-      if (remainingMs <= retryMs) {
-        logger[failureReason === "stale_data" ? "warn" : "error"]("rarity.refresh.window_exhausted", {
-          label, attempts, reason: failureReason, latestPayload: describeMeta(meta),
-        });
-        void metrics.incrementSchedulerRun(label, "error", { reason: failureReason });
-        scheduleNextWindow();
-        return;
-      }
-
-      console.log(
-        `[${label}] Retrying rarity refresh in ${Math.round(retryMs / 60000)} minute(s); ${Math.round(remainingMs / 60000)} minute(s) left in window`
-      );
-      setTimeout(attempt, retryMs);
-    };
-
-    await attempt();
-  };
-
-  scheduleNextWindow({ resumeActiveWindow: true });
+  refreshTimer = setTimeout(tick, normalizeRefreshIntervalMs());
+  refreshTimer.unref?.();
 }
 
 function buildRarityRetryCustomId(command, name, extraArgs = "", userId) {
@@ -806,7 +681,7 @@ async function replyL4Help(message, cmd) {
 }
 
 async function handleRarityHistory({ message, cmd, qRaw, timeframe }) {
-  if (!rarityNorm) await refresh();
+  await ensureRarityLoaded();
 
   const hit = findEntry({ lowerIndex: rarity, normIndex: rarityNorm }, qRaw);
   if (!hit) {
@@ -902,7 +777,11 @@ export function registerRarity(register) {
         return;
       }
 
-      if (!rarityNorm) await refresh();
+      await ensureRarityLoaded();
+      if (!rarityNorm) {
+        await message.reply("Rarity data is temporarily unavailable. Please try again later.");
+        return;
+      }
 
       const qRaw = raw;
       const r = findEntry({ lowerIndex: rarity, normIndex: rarityNorm }, qRaw);
@@ -936,7 +815,7 @@ export function registerRarity(register) {
               { name: "(?)", value: fmt(r.ungendered), inline: true },
               { name: "G", value: fmt(r.genderless), inline: true }
             ],
-            footer: { text: updatedLine }
+            footer: { text: `${isMetaCurrent(meta) ? "" : "Stale data • "}${updatedLine}` }
           }
         ]
       });
@@ -952,16 +831,39 @@ export function registerRarity(register) {
     handler: async ({ message }) => {
       if (!isAdminOrPrivileged(message)) return;
 
-      await refresh();
-      await message.reply("Rarity cache refreshed ✅");
+      const result = await refresh();
+      const sourceDate = describeMeta(result.meta);
+      if (result.reused) {
+        const minutes = Math.max(1, Math.ceil(result.retryAfterMs / 60_000));
+        const status = !result.ok ? "The last refresh failed." : result.fresh ? "The cached data is current." : "The source is still stale.";
+        await message.reply(`Rarity was checked recently. ${status} Source updated: **${sourceDate}**. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+      } else if (!result.ok) {
+        await message.reply(`Couldn’t refresh rarity ❌. ${rarityNorm ? `Keeping cached data from **${sourceDate}**.` : "No rarity data is available."}`);
+      } else if (!result.fresh) {
+        await message.reply(`Rarity is still stale ⚠️. Source updated: **${sourceDate}**.`);
+      } else {
+        await message.reply(`Rarity cache refreshed ✅\nSource updated: **${sourceDate}**.`);
+      }
     },
     help: "!rarityreload — refreshes rarity cache (admin)",
     opts: { admin: true }
   });
 }
 
+function startRarityScheduler() {
+  if (!schedulerRunning) {
+    schedulerRunning = true;
+    schedulerGeneration += 1;
+    scheduleRarityRefresh();
+  }
+}
+
 export function registerRarityScheduler() {
-  scheduleDailyRefresh(refresh, "RARITY");
+  if (!schedulerRegistered) {
+    registerScheduler("rarity", startRarityScheduler, stopRarityScheduler);
+    schedulerRegistered = true;
+  }
+  return stopRarityScheduler;
 }
 
 export function registerLevel4Rarity(register) {
@@ -975,7 +877,7 @@ export function registerLevel4Rarity(register) {
     }
 
     if (!rarity4Norm) await refreshL4();
-    if (!rarityNorm) await refresh();
+    await ensureRarityLoaded();
 
     const r = findEntry({ lowerIndex: rarity4, normIndex: rarity4Norm }, qRaw);
 
@@ -1047,7 +949,7 @@ export function registerLevel4Rarity(register) {
         );
         return;
       }
-      if (!rarityNorm) await refresh();
+      await ensureRarityLoaded();
 
       const r1 = findEntry({ lowerIndex: rarity, normIndex: rarityNorm }, q1);
       const r2 = findEntry({ lowerIndex: rarity, normIndex: rarityNorm }, q2);
@@ -1133,7 +1035,7 @@ export function registerLevel4Rarity(register) {
                 { name: "(?)", value: cmpLine(r1.ungendered, r2.ungendered), inline: true },
                 { name: "G", value: cmpLine(r1.genderless, r2.genderless), inline: true }
               ],
-              footer: { text: updatedLine }
+              footer: { text: `${isMetaCurrent(meta) ? "" : "Stale data • "}${updatedLine}` }
             }
           ]
         });
@@ -1152,7 +1054,7 @@ export function registerLevel4Rarity(register) {
               { name: "(?)", value: cmpLine3(r1.ungendered, r2.ungendered, r3.ungendered), inline: true },
               { name: "G", value: cmpLine3(r1.genderless, r2.genderless, r3.genderless), inline: true }
             ],
-            footer: { text: updatedLine }
+            footer: { text: `${isMetaCurrent(meta) ? "" : "Stale data • "}${updatedLine}` }
           }
         ]
       });
@@ -1256,16 +1158,15 @@ export async function handleRarityInteraction(interaction) {
 // Reusable name normalization + suggestions (shared with RPG lookups).
 
 export const __testables = {
+  refresh,
+  ensureRarityLoaded,
   parseLastUpdatedTextEastern,
-  inferEasternTimeZoneName,
-  formatDateKey,
-  getMetaDateKey,
-  isMetaFreshForToday,
-  getRefreshWindowState,
   normalizeRaritySourceUrl,
-  nextRunInEastern,
-  scheduleDailyRefresh,
-  getZonedDateParts,
-  getTimeZoneOffset,
-  zonedTimeToUtc,
+  normalizeL4SourceUrl,
+  normalizeRefreshIntervalMs,
+  getExpectedDateKey,
+  getMetaDateKey,
+  isMetaCurrent,
+  startRarityScheduler,
+  stopRarityScheduler,
 };

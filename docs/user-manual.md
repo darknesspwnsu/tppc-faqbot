@@ -293,6 +293,14 @@ Common commands:
 - `!rarityreload` (admin/privileged)
 - `!rarity4reload` (admin)
 
+Main rarity reads TPPC's live rarity page directly and keeps the last valid data
+if a request fails. All main-rarity requests, including `!rarityreload`, share a
+minimum ten-minute gap and concurrent callers share one request. Reload reports
+the source update date or remaining cooldown; failed or still-stale refreshes do
+not report success. Daily retries continue for late updates. An explicitly
+configured custom JSON source replaces the live page; legacy canonical mirrors
+automatically migrate to the live page.
+
 **Invalid input:**
 - Unknown Pokémon → error
 - Same Pokémon comparison → error
