@@ -416,6 +416,40 @@ describe("public staff currency history", () => {
     expect(fixture.content()).not.toContain("\n**@everyone**");
   });
 
+  it.each([
+    ["an emoji at the clipping boundary", "a".repeat(117) + "😀" + "z".repeat(20)],
+    ["an emoji-heavy reason", "😀".repeat(100)],
+  ])("keeps %s well formed and within the history row budget", async (_label, reason) => {
+    const fixture = setup("history");
+    isAdminOrPrivileged.mockReturnValue(true);
+    store.listPointAdjustments.mockResolvedValue([
+      { action: "credit", actor_id: "123456789012345678", amount: 1, reason, created_at: new Date("2026-12-08T00:00:00Z") },
+    ]);
+
+    await fixture.admin();
+
+    const renderedReason = fixture.embed().description.split("\n").at(-1);
+    expect(renderedReason.isWellFormed()).toBe(true);
+    expect(renderedReason.endsWith("…")).toBe(true);
+    expect(renderedReason.length).toBeLessThanOrEqual(119);
+    expect(fixture.embed().description.length).toBeLessThan(2000);
+    expect(fixture.payload().allowedMentions.parse).toEqual([]);
+    expect(fixture.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it("removes a Markdown escape cut off at the end of a history reason", async () => {
+    const fixture = setup("history");
+    isAdminOrPrivileged.mockReturnValue(true);
+    store.listPointAdjustments.mockResolvedValue([
+      { action: "credit", actor_id: "123456789012345678", amount: 1,
+        reason: "a".repeat(117) + "*" + "z".repeat(20), created_at: new Date("2026-12-08T00:00:00Z") },
+    ]);
+
+    await fixture.admin();
+
+    expect(fixture.embed().description.split("\n").at(-1)).toBe("a".repeat(117) + "…");
+  });
+
   it("reports empty staff history clearly", async () => {
     const fixture = setup("history");
     isAdminOrPrivileged.mockReturnValue(true);

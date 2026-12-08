@@ -558,7 +558,8 @@ the round closes.
 Scheduled loot and Pokémon word challenges use matching gold and teal cards.
 Loot states whether the first claimant, every claimant, or one random claimant
 wins; use **Claim chest** to participate. Word challenges ask you to type the
-unscrambled Pokémon name in the same channel. Each loot winner or the first
+unscrambled Pokémon name in the same channel. Accents are optional: `Flabebe`
+also answers `Flabébé` correctly. Each loot winner or the first
 correct word-challenge answer earns one shared wallet point. Cards report
 reward errors explicitly instead of claiming points were awarded.
 Unclaimed chests and trivia rounds with no correct winners show their result

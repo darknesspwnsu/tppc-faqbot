@@ -21,6 +21,7 @@ import {
   withGameSubcommands,
 } from "./framework.js";
 import { validateJoinAndMaxForMode } from "./helpers.js";
+import { stripDiacritics } from "../shared/pokename_utils.js";
 
 const manager = createGameManager({ id: "pokemon_unscramble", prettyName: "Pokemon Unscramble", scope: "guild" });
 
@@ -31,7 +32,7 @@ const DEFAULT_ROUND_COOLDOWN_MS = 5000;
 const PENDING_MODAL = new Map(); // customId -> { guildId, channelId, hostId, opts }
 
 function normalizeGuess(raw) {
-  return String(raw ?? "")
+  return stripDiacritics(raw)
     .toUpperCase()
     .replace(/[^A-Z]/g, "");
 }
@@ -79,7 +80,7 @@ function makeHelpText() {
     "",
     "**Play:**",
     "• Unscramble the Pokemon name and type it in chat.",
-    "• Answers are case-insensitive and ignore spaces/punctuation.",
+    "• Answers ignore case, accents, spaces, and punctuation.",
     "",
     "Tip: `!pokeunscramble help` and `!pokeunscramble rules` also work.",
   ].join("\n");

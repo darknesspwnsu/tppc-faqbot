@@ -31,8 +31,20 @@ describe("pokemon scramble helpers", () => {
     expect(normalizeGuess("far-fetch'd")).toBe("FARFETCHD");
   });
 
+  it("accepts accented, decomposed, and unaccented spellings without dropping letters", () => {
+    for (const name of ["Flabébé", "Flabe\u0301be\u0301", "flabebe"]) {
+      expect(normalizeGuess(name)).toBe("FLABEBE");
+    }
+    for (const name of ["Pokémon", "Poke\u0301mon", "Pokemon"]) {
+      expect(normalizeGuess(name)).toBe("POKEMON");
+    }
+    expect(normalizeGuess("Pokmon")).not.toBe(normalizeGuess("Pokémon"));
+  });
+
   it("filters out forms and multi-word names from the automatic pool", () => {
     expect(isEligiblePokemonName("Pikachu")).toBe(true);
+    expect(isEligiblePokemonName("Flabébé")).toBe(true);
+    expect(isEligiblePokemonName("Flabe\u0301be\u0301")).toBe(true);
     expect(isEligiblePokemonName("Abra")).toBe(false);
     expect(isEligiblePokemonName("Mew")).toBe(false);
     expect(isEligiblePokemonName("Unown")).toBe(false);
@@ -43,12 +55,16 @@ describe("pokemon scramble helpers", () => {
     expect(isEligiblePokemonName("Porygon2")).toBe(false);
     expect(isEligiblePokemonName("Type: Null")).toBe(false);
     expect(isEligiblePokemonName("GoldenPikachu")).toBe(false);
+    expect(isEligiblePokemonName("GoldenFlabébé")).toBe(false);
+    expect(isEligiblePokemonName("Pikachu🦊")).toBe(false);
+    expect(isEligiblePokemonName("ピカチュウ")).toBe(false);
   });
 
   it("loads a non-empty single-token Pokemon pool", () => {
     const names = loadPokemonNames();
     expect(names.length).toBeGreaterThan(100);
     expect(names).toContain("Pikachu");
+    expect(names).toContain("Flabébé");
     expect(names).not.toContain("Unown");
     expect(names).not.toContain("Ho-Oh");
     expect(names).not.toContain("Charizard (Mega X)");
@@ -57,7 +73,7 @@ describe("pokemon scramble helpers", () => {
   it("chooses lowercase names for display and scrambling", () => {
     const name = choosePokemonName();
     expect(name).toBe(name.toLowerCase());
-    expect(/^[a-z]+$/.test(name)).toBe(true);
+    expect(/^[\p{L}\p{M}]+$/u.test(name)).toBe(true);
   });
 
   it("scrambles without changing the normalized answer", () => {
@@ -66,6 +82,12 @@ describe("pokemon scramble helpers", () => {
     expect(normalizeGuess(scrambled).split("").sort().join("")).toBe(
       normalizeGuess(word).split("").sort().join("")
     );
+  });
+
+  it("keeps accents attached when scrambling decomposed Pokémon names", () => {
+    const scrambled = scrambleWord("Flabe\u0301be\u0301");
+    expect(Array.from(scrambled).sort()).toEqual(Array.from("Flabébé").sort());
+    expect(scrambled).toBe(scrambled.normalize("NFC"));
   });
 
   it("parses cadence minutes and challenge seconds", () => {
@@ -181,6 +203,24 @@ describe("pokemon scramble wallet rewards", () => {
     expect(channel.send).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(35_000);
     expect(resultMessage.delete).not.toHaveBeenCalled();
+  });
+
+  it.each(["flabebe", "FLABÉBÉ", "Flabe\u0301be\u0301"])("awards an accented Pokémon round for the guess %s", async content => {
+    const names = loadPokemonNames();
+    const index = names.indexOf("Flabébé");
+    expect(index).toBeGreaterThanOrEqual(0);
+    vi.mocked(Math.random).mockReturnValue((index + 0.5) / names.length);
+    const winningGuess = await startChallenge();
+    expect(winningGuess.message.content).toBe("flabébé");
+    await guess({ message: { ...winningGuess.message, content: "flabb" } });
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    await Promise.all([
+      guess({ message: { ...winningGuess.message, content } }),
+      guess({ message: { ...winningGuess.message, content: "flabebe", author: { id: "late-winner" } } }),
+    ]);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "scramble-wallet", source: "scramble",
+      winners: [{ userId: "winner", displayName: "Winner Name" }], points: 1 });
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("flabébé");
   });
 
   it("reports an award failure and still permits the next challenge", async () => {

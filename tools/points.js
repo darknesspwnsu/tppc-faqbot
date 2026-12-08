@@ -1,6 +1,7 @@
 import { EmbedBuilder, MessageFlags, SlashCommandBuilder, escapeMarkdown } from "discord.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { logger } from "../shared/logger.js";
+import { truncateText } from "../shared/text_utils.js";
 import { assertRewardsAccess, assertShopMemberAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
 import { PointsError, walletBalance, adjustPoints, setPoints, transferPoints, listPointAdjustments } from "./points_store.js";
 
@@ -50,8 +51,8 @@ function card(title, description, color = ACCENT) {
 
 function shortReason(raw, length) {
   const text = escapeMarkdown(String(raw || "").replace(/\s+/g, " ").trim());
-  if (text.length <= length) return text;
-  return `${text.slice(0, Math.max(0, length - 1)).replace(/\\+$/, "")}…`;
+  const clipped = truncateText(text, length);
+  return text.length > length ? clipped.replace(/\\+…$/, "…") : clipped;
 }
 
 function historyLine(row) {

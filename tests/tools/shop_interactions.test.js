@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ComponentType, MessageFlags } from "discord.js";
+import { ComponentType, MessageFlags, escapeMarkdown } from "discord.js";
 
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPrivilegedRole: vi.fn(() => false) }));
 vi.mock("../../shared/logger.js", () => ({ logger: { error: vi.fn(), serializeError: err => ({ message: err.message }) } }));
@@ -178,6 +178,33 @@ describe("shop slash panels", () => {
     expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
     expect(textOf(result.payload)).toContain("in a server");
     expect(store.listPurchases).not.toHaveBeenCalled();
+  });
+
+  it("escapes and safely clips an emoji at the shop error panel boundary", async () => {
+    const prefix = "**@everyone** ";
+    const message = prefix + "a".repeat(1499 - escapeMarkdown(prefix).length) + "😀tail";
+    store.listItems.mockRejectedValueOnce(new store.ShopError(message));
+    const fixture = setup();
+
+    const result = await fixture.open("shop");
+
+    const renderedError = textOf(result.payload).split("\n").slice(1).join("\n");
+    expect(renderedError.isWellFormed()).toBe(true);
+    expect(renderedError.length).toBeLessThanOrEqual(1500);
+    expect(renderedError.startsWith("\\*\\*@everyone\\*\\* ")).toBe(true);
+    expect(renderedError.endsWith("…")).toBe(true);
+    expect(result.payload.allowedMentions).toEqual({ parse: [], repliedUser: false });
+  });
+
+  it("preserves a literal trailing backslash and ellipsis when a shop error fits", async () => {
+    const message = "Try again \\…";
+    store.listItems.mockRejectedValueOnce(new store.ShopError(message));
+    const fixture = setup();
+
+    const result = await fixture.open("shop");
+
+    expect(textOf(result.payload)).toBe(`## Couldn’t finish that action\n${escapeMarkdown(message)}`);
+    expect(result.payload.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 });
 

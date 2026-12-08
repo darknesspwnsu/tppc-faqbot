@@ -21,6 +21,7 @@
 // - !cancelhangman
 
 import { MessageFlags } from "discord.js";
+import { stripDiacritics } from "../shared/pokename_utils.js";
 import {
   createGameManager,
   collectEntrantsByReactionsWithMax,
@@ -77,21 +78,25 @@ function hangmanRulesText() {
     "",
     "**Word matching:**",
     "• `-` counts as a space.",
+    "• Accents are optional when guessing.",
     "• Punctuation/symbols are ignored for matching.",
   ].join("\n");
 }
 
 function normalizeWord(raw) {
-  let s = String(raw ?? "").toLowerCase();
+  let s = stripDiacritics(raw).toLowerCase();
   s = s.replace(/-/g, " ");
   s = s.replace(/[^a-z ]+/g, "");
   s = s.replace(/\s+/g, " ").trim();
   return s;
 }
 
+function normalizeLetterGuess(raw) {
+  return stripDiacritics(raw).trim().toLowerCase();
+}
+
 function isLetterGuess(msg) {
-  const s = String(msg ?? "").trim().toLowerCase();
-  return /^[a-z]$/.test(s);
+  return /^[a-z]$/.test(normalizeLetterGuess(msg));
 }
 
 function uniqueLettersNeeded(wordNorm) {
@@ -508,7 +513,7 @@ export function registerHangman(register) {
     if (!raw) return;
 
     if (isLetterGuess(raw)) {
-      await handleLetterGuess(st, message.channel, uid, raw.toLowerCase());
+      await handleLetterGuess(st, message.channel, uid, normalizeLetterGuess(raw));
       return;
     }
 

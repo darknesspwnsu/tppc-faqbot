@@ -11,6 +11,7 @@ import { awardPoints } from "./points_store.js";
 import { EVENT_ACCENTS, eventCard } from "../shared/event_cards.js";
 import { formatGameCadence, nextGameRunAtMs, parseGameCadence, parseGameEnabled } from "../shared/game_cadence.js";
 import { logger } from "../shared/logger.js";
+import { stripDiacritics } from "../shared/pokename_utils.js";
 import { cancelQueuedGame, clearGameRequests, requestGameStart } from "../shared/reward_game_queue.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
@@ -38,7 +39,7 @@ let tickInFlight = false;
 let pokemonNameCache = null;
 
 function normalizeGuess(raw) {
-  return String(raw ?? "")
+  return stripDiacritics(raw)
     .toUpperCase()
     .replace(/[^A-Z]/g, "");
 }
@@ -52,8 +53,8 @@ function shuffleLetters(letters) {
 }
 
 function scrambleWord(word) {
-  const original = String(word || "");
-  const letters = original.split("");
+  const original = String(word || "").normalize("NFC");
+  const letters = Array.from(original);
   if (letters.length <= 1) return original;
 
   let out = original;
@@ -68,8 +69,9 @@ function isEligiblePokemonName(name) {
   if (!s) return false;
   if (s.includes("(") || s.includes(")")) return false;
   if (/\s/.test(s)) return false;
-  if (!/^[A-Za-z]+$/.test(s)) return false;
-  const lowered = s.toLowerCase();
+  const letters = stripDiacritics(s);
+  if (!/^[A-Za-z]+$/.test(letters)) return false;
+  const lowered = letters.toLowerCase();
   if (lowered === "unown") return false;
   if (/^(shiny|dark|golden)/.test(lowered)) return false;
   return normalizeGuess(s).length >= MIN_POKEMON_LETTERS;
@@ -527,6 +529,7 @@ function buildHelpText(prefix = "!") {
     `• \`${prefix}pokeword run now\``,
     `• \`${prefix}pokeword reset scores\``,
     "Each solved word adds 1 point to your wallet.",
+    "Accents are optional in guesses: Flabebe also matches Flabébé.",
     "Cadence accepts durations such as `2h` or `2h 4h`; a range is sampled again for each next challenge.",
     "Enabling starts as soon as possible, or after a delay such as `on 1h`. Disabling lets an active challenge finish.",
     "Resetting scramble scores affects only the leaderboard; wallet points stay unchanged.",

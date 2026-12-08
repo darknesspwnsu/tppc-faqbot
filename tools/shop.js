@@ -12,7 +12,7 @@ export function parseListing(raw) {
   const match = /^(\S+)\s+(?:<@&(\d+)>|(\d+))\s+(\d+)\s+(?:(loot|trivia|scramble)\s+)?(\d+)\s+(.+)$/s.exec(String(raw || "").trim());
   if (!match) throw new store.ShopError("Expected: <id> <@role|role_id> <price> <refund_percent> <name>. All items use the shared points wallet.");
   const [, id, mention, roleId, price, legacyCurrency, refundPercent, name] = match;
-  if (!ID.test(id) || !Number.isSafeInteger(Number(price)) || Number(price) < 1 || Number(price) > 1_000_000 || Number(refundPercent) > 100 || name.length > 80) {
+  if (!ID.test(id) || !Number.isSafeInteger(Number(price)) || Number(price) < 1 || Number(price) > 1_000_000 || Number(refundPercent) > 100 || Array.from(name).length > 80) {
     throw new store.ShopError("Use a lowercase item ID (1–32 letters/digits/_/-), a price of 1–1,000,000, a refund percentage of 0–100, and a name up to 80 characters.");
   }
   const item = { id, roleId: mention || roleId, price: Number(price), refundPercent: Number(refundPercent), name };

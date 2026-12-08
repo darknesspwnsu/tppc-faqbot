@@ -1,9 +1,24 @@
 import { describe, it, expect } from "vitest";
 import { __testables } from "../../games/pokemon_unscramble.js";
 
-const { buildStartState, shouldIgnoreGuess, isMessageInGameChannel } = __testables;
+const { buildStartState, shouldIgnoreGuess, isMessageInGameChannel, normalizeGuess, parseWordList } = __testables;
 
 describe("pokemon unscramble helpers", () => {
+  it.each(["Flabébé", "Flabe\u0301be\u0301", "Flabebe"])("accepts accented, decomposed, and unaccented guesses for %s", (word) => {
+    expect(normalizeGuess(word)).toBe("FLABEBE");
+  });
+
+  it.each(["Pokémon", "Poke\u0301mon", "Pokemon"])("folds Pokémon accents without accepting guesses missing the accented letter: %s", (word) => {
+    expect(normalizeGuess(word)).toBe("POKEMON");
+    expect(normalizeGuess("POKMON")).not.toBe(normalizeGuess(word));
+  });
+
+  it("deduplicates word-list accent variants without discarding their letters", () => {
+    expect(parseWordList("Flabébé, Flabe\u0301be\u0301\nFlabebe\nPokémon, Poke\u0301mon, Pokemon"))
+      .toEqual(["FLABEBE", "POKEMON"]);
+    expect(normalizeGuess(" Flabé-bé! ")).toBe("FLABEBE");
+  });
+
   it("buildStartState wires unique winners tracking", () => {
     const st = buildStartState({
       guildId: "g1",

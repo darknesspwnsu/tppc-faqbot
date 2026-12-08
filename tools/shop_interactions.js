@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, escapeMarkdown } from "discord.js";
 import { logger } from "../shared/logger.js";
+import { truncateText } from "../shared/text_utils.js";
 import { assertShopMemberAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
 import * as store from "./shop_store.js";
 import { purchase, refund, selectStyle, withShopActionLock } from "./shop_actions.js";
@@ -27,10 +28,13 @@ const messageLike = interaction => ({
 });
 
 function errorPanel(message) {
+  const escaped = escapeMarkdown(message);
+  const clipped = truncateText(escaped, 1500);
+  const detail = escaped.length > 1500 ? clipped.replace(/\\+…$/, "…") : clipped;
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [new ContainerBuilder().setAccentColor(0xd8756a).addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`## Couldn’t finish that action\n${escapeMarkdown(message).slice(0, 1500)}`)
+      new TextDisplayBuilder().setContent(`## Couldn’t finish that action\n${detail}`)
     ).toJSON()],
     allowedMentions: { parse: [], repliedUser: false },
   };

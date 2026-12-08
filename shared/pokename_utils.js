@@ -2,9 +2,10 @@
 //
 // Shared Pokemon name normalization + suggestions.
 
-function stripDiacritics(s) {
-  // NFKD splits letters + accents; remove accent marks.
-  return String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+export function stripDiacritics(s) {
+  // NFKD splits letters and accents, including decomposed input and marks
+  // outside the basic combining-diacritics block.
+  return String(s ?? "").normalize("NFKD").replace(/\p{M}/gu, "");
 }
 
 function normalizeKey(s) {

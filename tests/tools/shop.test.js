@@ -56,6 +56,61 @@ describe("shop configuration and permissions", () => {
     expect(parseListing("blue <@&123> 10 trivia 75 Blue badge")).toEqual({ id: "blue", roleId: "123", price: 10, legacyCurrency: "trivia", refundPercent: 75, name: "Blue badge" });
     for (const raw of ["blue 123 0 100 Blue", "blue 123 5 101 Blue", "blue 123 999999999999999999 10 Blue", "blue 123 5 unknown 50 Blue"]) expect(() => parseListing(raw)).toThrow();
   });
+  it.each([
+    { label: "41 emoji", name: "😀".repeat(41) },
+    { label: "80 emoji", name: "😀".repeat(80) },
+    { label: "80 ASCII characters", name: "a".repeat(80) },
+    { label: "79 ASCII characters and an emoji", name: `${"a".repeat(79)}😀` },
+    { label: "an ordinary display name", name: "Blue badge" },
+    { label: "accented Pokémon and an emoji", name: "Flabébé 🌸" },
+    { label: "a decomposed accent", name: "Cafe\u0301 🌸" },
+  ])("preserves a listing name containing $label within the 80-character limit", ({ name }) => {
+    expect(parseListing(`blue <@&123> 10 75 ${name}`)).toEqual({
+      id: "blue", roleId: "123", price: 10, refundPercent: 75, name,
+    });
+  });
+  it.each([
+    { label: "81 emoji", name: "😀".repeat(81) },
+    { label: "81 ASCII characters", name: "a".repeat(81) },
+    { label: "80 ASCII characters and an emoji", name: `${"a".repeat(80)}😀` },
+  ])("rejects a listing name containing $label beyond the 80-character limit", ({ name }) => {
+    expect(() => parseListing(`blue 123 10 75 ${name}`)).toThrow("name up to 80 characters");
+  });
+  it("bounds a full staff listing page while preserving stored Unicode names", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    const name = "😀".repeat(80);
+    const rows = Array.from({ length: 8 }, (_, index) => ({
+      ...item, item_id: `${"a".repeat(31)}${index}`, name, price: 1_000_000, refund_percent: 100,
+    }));
+    store.listItems.mockResolvedValue(rows);
+
+    await handlers.shopadmin({ message, rest: "list", cmd: "!shopadmin" });
+
+    const content = message.reply.mock.lastCall[0].content;
+    expect(content.length).toBeLessThanOrEqual(2000);
+    expect(content.isWellFormed()).toBe(true);
+    for (const row of rows) {
+      expect(content).toContain(`\`${row.item_id}\``);
+      expect(row.name).toBe(name);
+    }
+    expect(content).toContain(name);
+    for (const write of [store.saveItem, store.setItemEnabled, store.reservePurchase,
+      store.finishPurchase, store.beginRefund, store.finishRefund]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+  it("keeps ordinary ASCII staff listing output unchanged", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+
+    await handlers.shopadmin({ message, rest: "list", cmd: "!shopadmin" });
+
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith({
+      content: "**Shop configuration (1/1)**\n`blue` — Blue badge — 10 points, 50% refund — enabled",
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+  });
   it("rejects privileged, managed, everyone, inaccessible, and channel-granting roles", () => {
     const { role, message } = setup();
     expect(() => validateCosmeticRole(role, message.guild)).not.toThrow();
