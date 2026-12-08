@@ -23,3 +23,34 @@ export const POINTS_SCHEMA = [
     KEY points_adjustments_member (guild_id, user_id, id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
+
+// Older score tables inherited the database's charset and storage engine.
+// Repair them before rewards or the one-time wallet seed can use those tables.
+export async function ensureRewardScoreStorage(db) {
+  const tables = ["loot_scores", "trivia_scores", "pokemon_scramble_scores"];
+  const [storage] = await db.execute(`SELECT TABLE_NAME AS table_name,
+      ENGINE AS engine, TABLE_COLLATION AS table_collation
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME IN ('loot_scores', 'trivia_scores', 'pokemon_scramble_scores')`);
+  const [columns] = await db.execute(`SELECT DISTINCT TABLE_NAME AS table_name
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME IN ('loot_scores', 'trivia_scores', 'pokemon_scramble_scores')
+      AND CHARACTER_SET_NAME IS NOT NULL AND CHARACTER_SET_NAME <> 'utf8mb4'`);
+  const byTable = new Map((storage || []).map(row => [row.table_name, row]));
+  const legacyColumns = new Set((columns || []).map(row => row.table_name));
+
+  for (const table of tables) {
+    const current = byTable.get(table);
+    if (!current) continue; // initDb creates all three tables before this check.
+    const changes = [];
+    if (String(current.engine).toLowerCase() !== "innodb") changes.push("ENGINE=InnoDB");
+    if (legacyColumns.has(table) || !String(current.table_collation).startsWith("utf8mb4_")) {
+      changes.push("CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    }
+    // Identifiers come only from the fixed list above. DDL must run outside an
+    // awards transaction because MySQL implicitly commits ALTER TABLE.
+    if (changes.length) await db.execute(`ALTER TABLE ${table} ${changes.join(", ")}`);
+  }
+}

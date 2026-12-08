@@ -8,7 +8,7 @@ import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, Poin
 // A transactional fixture lets fault-injection tests observe balances and audits,
 // rather than passing merely because rollback() was called.
 function database() {
-  let state = { wallets: {}, scores: {}, adjustments: [], migrated: false };
+  let state = { wallets: {}, scores: {}, scoreNames: {}, adjustments: [], migrated: false };
   let snapshot;
   let fail;
   const key = (guild, user) => `${guild}:${user}`;
@@ -54,9 +54,10 @@ function database() {
       }
       const source = /^INSERT INTO (loot_scores|trivia_scores|pokemon_scramble_scores) /.exec(query)?.[1];
       if (source) {
-        const [guild, user, , amount] = params;
+        const [guild, user, displayName, amount] = params;
         const scoreKey = `${source}:${guild}:${user}`;
         state.scores[scoreKey] = (state.scores[scoreKey] || 0) + amount;
+        state.scoreNames[scoreKey] = displayName;
         return [{ affectedRows: 1 }];
       }
       if (query.startsWith("INSERT INTO points_adjustments")) {
@@ -83,6 +84,16 @@ beforeEach(() => vi.clearAllMocks());
 
 const credit = overrides => ({ guildId: "g1", actorId: "staff", userId: "u1", action: "credit", amount: 5, reason: "Contest prize", ...overrides });
 const transfer = overrides => ({ guildId: "g1", actorId: "staff", fromUserId: "u1", toUserId: "u2", amount: 5, reason: "Account recovery", ...overrides });
+const reportedWinners = [
+  { userId: "1001", displayName: "Commander MatTR" },
+  { userId: "1002", displayName: "Vecna" },
+  { userId: "1003", displayName: "Mightnare" },
+  { userId: "1004", displayName: "ᶠₐᶜₑ" },
+];
+const multiWinnerSources = [
+  { source: "loot", table: "loot_scores", points: 1 },
+  { source: "trivia", table: "trivia_scores", points: 2 },
+];
 
 describe("shared points awards and startup migration", () => {
   it("sums awards from every activity into one wallet while keeping activity scores", async () => {
@@ -94,6 +105,74 @@ describe("shared points awards and startup migration", () => {
     expect(await walletBalance("g1", "u1")).toBe(7);
     expect(await walletBalance("g2", "u1")).toBe(0);
     expect(db.state().scores).toEqual({ "loot_scores:g1:u1": 1, "trivia_scores:g1:u1": 5, "pokemon_scramble_scores:g1:u1": 1 });
+  });
+
+  it.each(multiWinnerSources)("credits every $source winner once per call, including Unicode names and repeat wins", async ({ source, table, points }) => {
+    const db = database();
+    for (const [index, winner] of reportedWinners.entries()) {
+      db.setWallet("g1", winner.userId, 10 + index);
+      db.setScore(table, "g1", winner.userId, 20 + index);
+    }
+    db.setWallet("g2", reportedWinners[0].userId, 99);
+    db.setScore(table, "g2", reportedWinners[0].userId, 88);
+
+    const winners = [...reportedWinners].reverse();
+    await awardPoints({ guildId: "g1", source, winners: [...winners, winners[0]], points });
+    for (const [index, winner] of reportedWinners.entries()) {
+      expect(await walletBalance("g1", winner.userId)).toBe(10 + index + points);
+      expect(db.state().scores[`${table}:g1:${winner.userId}`]).toBe(20 + index + points);
+    }
+    await awardPoints({ guildId: "g1", source, winners: [...reportedWinners, reportedWinners[1]], points });
+
+    for (const [index, winner] of reportedWinners.entries()) {
+      const scoreKey = `${table}:g1:${winner.userId}`;
+      expect(await walletBalance("g1", winner.userId)).toBe(10 + index + 2 * points);
+      expect(db.state().scores[scoreKey]).toBe(20 + index + 2 * points);
+      expect(db.state().scoreNames[scoreKey]).toBe(winner.displayName);
+    }
+    expect(await walletBalance("g2", reportedWinners[0].userId)).toBe(99);
+    expect(db.state().scores[`${table}:g2:${reportedWinners[0].userId}`]).toBe(88);
+    const scoreWrites = db.connection.execute.mock.calls.filter(([sql]) => sql.startsWith(`INSERT INTO ${table}`));
+    expect(scoreWrites).toHaveLength(8);
+    expect(db.connection.commit).toHaveBeenCalledTimes(2);
+    expect(db.connection.release).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(multiWinnerSources.flatMap(source => [1, 3].flatMap(winnerIndex => ["score", "wallet"].map(stage => ({
+    ...source, winnerIndex, stage, failedName: reportedWinners[winnerIndex].displayName,
+  })))))("rolls back every $source winner when saving $failedName's $stage fails", async ({ source, table, points, winnerIndex, stage }) => {
+    const db = database();
+    for (const [index, winner] of reportedWinners.entries()) {
+      db.setWallet("g1", winner.userId, 10 + index);
+      db.setScore(table, "g1", winner.userId, 20 + index);
+    }
+    db.setWallet("g2", reportedWinners[0].userId, 99);
+    db.setScore(table, "g2", reportedWinners[0].userId, 88);
+    const previous = structuredClone(db.state());
+    const failedTable = stage === "score" ? table : "points_wallets";
+    db.failOn((query, params) => query.startsWith(`INSERT INTO ${failedTable}`)
+      && params[1] === reportedWinners[winnerIndex].userId);
+
+    await expect(awardPoints({ guildId: "g1", source, winners: [...reportedWinners].reverse(), points })).rejects.toThrow("injected database failure");
+
+    expect(db.state()).toEqual(previous);
+    expect(db.connection.rollback).toHaveBeenCalledOnce();
+    expect(db.connection.commit).not.toHaveBeenCalled();
+    expect(db.connection.release).toHaveBeenCalledOnce();
+    const walletWrites = db.connection.execute.mock.calls.filter(([sql]) => sql.startsWith("INSERT INTO points_wallets"));
+    expect(walletWrites).toHaveLength(winnerIndex + (stage === "wallet" ? 1 : 0));
+  });
+
+  it.each([
+    { label: "an emoji at the 128-character boundary", displayName: `${"x".repeat(127)}😀discarded`, expected: `${"x".repeat(127)}😀` },
+    { label: "an unpaired high surrogate", displayName: "Commander\uD800 MatTR", expected: "Commander\uFFFD MatTR" },
+    { label: "an unpaired low surrogate", displayName: "\uDC00ᶠₐᶜₑ", expected: "\uFFFDᶠₐᶜₑ" },
+  ])("stores a valid Unicode display name with $label", async ({ displayName, expected }) => {
+    const db = database();
+    await awardPoints({ guildId: "g1", source: "trivia", winners: [{ userId: "1001", displayName }], points: 2 });
+    expect(db.state().scoreNames["trivia_scores:g1:1001"]).toBe(expected);
+    expect(await walletBalance("g1", "1001")).toBe(2);
+    expect(db.state().scores["trivia_scores:g1:1001"]).toBe(2);
   });
 
   it("rolls back the leaderboard as well as the wallet if an award cannot finish", async () => {

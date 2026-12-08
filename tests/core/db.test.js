@@ -110,8 +110,65 @@ describe("db.js", () => {
     );
     const walletIndex = createStatements.findIndex(sql => sql.includes("CREATE TABLE IF NOT EXISTS points_wallets"));
     for (const table of ["loot_scores", "trivia_scores", "pokemon_scramble_scores"]) {
-      expect(createStatements.findIndex(sql => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`))).toBeLessThan(walletIndex);
+      const scoreIndex = createStatements.findIndex(sql => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`));
+      expect(createStatements[scoreIndex]).toMatch(/ENGINE=InnoDB DEFAULT CHARSET=utf8mb4/);
+      expect(scoreIndex).toBeLessThan(walletIndex);
     }
+  });
+
+  it("repairs legacy reward tables before initializing and seeding the shared wallet", async () => {
+    const tables = ["loot_scores", "trivia_scores", "pokemon_scramble_scores"];
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("FROM information_schema.TABLES") && sql.includes("'loot_scores'")) {
+        return [tables.map(table_name => ({ table_name, engine: "MyISAM", table_collation: "latin1_swedish_ci" }))];
+      }
+      if (sql.includes("FROM information_schema.COLUMNS") && sql.includes("'loot_scores'")) {
+        return [tables.map(table_name => ({ table_name }))];
+      }
+      if (sql.includes("INSERT IGNORE INTO points_migrations")) return [{ affectedRows: 1 }];
+      return [[]];
+    });
+    const connection = { execute, beginTransaction: vi.fn(), commit: vi.fn(), rollback: vi.fn(), release: vi.fn() };
+    const { initDb } = await loadDbModule({
+      env: { DB_HOST: "127.0.0.1", DB_USER: "bot", DB_NAME: "tppc" },
+      pool: { execute, getConnection: vi.fn(async () => connection) },
+    });
+    await initDb();
+
+    const statements = execute.mock.calls.map(([sql]) => sql);
+    const walletIndex = statements.findIndex(sql => sql.includes("CREATE TABLE IF NOT EXISTS points_wallets"));
+    const seedIndex = statements.findIndex(sql => sql.includes("INSERT INTO points_wallets") && sql.includes("SUM(score)"));
+    expect(walletIndex).toBeGreaterThan(-1);
+    expect(seedIndex).toBeGreaterThan(walletIndex);
+    for (const table of tables) {
+      const createIndex = statements.findIndex(sql => sql.includes(`CREATE TABLE IF NOT EXISTS ${table}`));
+      const repairIndex = statements.findIndex(sql => sql.startsWith(`ALTER TABLE ${table} `));
+      expect(repairIndex).toBeGreaterThan(createIndex);
+      expect(repairIndex).toBeLessThan(walletIndex);
+      expect(repairIndex).toBeLessThan(seedIndex);
+      expect(statements[repairIndex]).toContain("ENGINE=InnoDB");
+      expect(statements[repairIndex]).toContain("CONVERT TO CHARACTER SET utf8mb4");
+    }
+    expect(connection.commit).toHaveBeenCalledExactlyOnceWith();
+    expect(connection.rollback).not.toHaveBeenCalled();
+  });
+
+  it("does not initialize or seed wallet points when a reward-table migration fails", async () => {
+    const failure = new Error("reward migration failed");
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("FROM information_schema.TABLES") && sql.includes("'loot_scores'")) {
+        return [[{ table_name: "loot_scores", engine: "MyISAM", table_collation: "latin1_swedish_ci" }]];
+      }
+      if (sql.startsWith("ALTER TABLE loot_scores ")) throw failure;
+      return [[]];
+    });
+    const pool = { execute };
+    const { initDb } = await loadDbModule({
+      env: { DB_HOST: "127.0.0.1", DB_USER: "bot", DB_NAME: "tppc" }, pool,
+    });
+    await expect(initDb()).rejects.toBe(failure);
+    expect(execute.mock.calls.some(([sql]) => sql.includes("CREATE TABLE IF NOT EXISTS points_wallets"))).toBe(false);
+    expect(pool.getConnection).not.toHaveBeenCalled();
   });
 
   it.each([0, 1])("migrates missing reminder recurrence columns only (existing=%s)", async (existing) => {

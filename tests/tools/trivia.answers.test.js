@@ -12,6 +12,7 @@ describe("trivia answer locking", () => {
   let command;
   let answer;
   let channel;
+  let fetchChannel;
   let resultMessage;
 
   beforeEach(() => {
@@ -28,6 +29,7 @@ describe("trivia answer locking", () => {
     });
     resultMessage = { edit: vi.fn(async () => {}), delete: vi.fn(async () => {}) };
     channel = { isTextBased: () => true, send: vi.fn(async () => resultMessage) };
+    fetchChannel = vi.fn(async (channelId) => channelId === "channel" ? channel : null);
     registerTrivia({
       listener: () => {},
       component: (_prefix, handler) => { answer = handler; },
@@ -45,7 +47,7 @@ describe("trivia answer locking", () => {
   async function startRound(guildId = "guild", difficulty = "easy") {
     await command({
       message: { guildId, channelId: "channel", author: { id: "host" }, reply: vi.fn(),
-        client: { channels: { fetch: vi.fn(async () => channel) } } },
+        client: { channels: { fetch: (...args) => fetchChannel(...args) } } },
       rest: `run now pokemon ${difficulty}`, cmd: "!trivia",
     });
     return buttonsOf(channel.send.mock.lastCall[0]).map((button) => button.custom_id);
@@ -120,6 +122,54 @@ describe("trivia answer locking", () => {
     expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "guild", source: "trivia",
       winners: [{ userId: `user-${correctIndex}`, displayName: `user-${correctIndex}` }], points });
     await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+  });
+
+  it("awards multiple Unicode-named winners in the configured channel when staff start from another channel", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const guildId = "cross-channel-rewards";
+    const configuredChannelId = "trivia-channel";
+    mocks.execute.mockImplementation(async (sql, params) => {
+      if (sql.includes("SELECT question_id")) return [[]];
+      if (sql.includes("SELECT guild_id")) {
+        return [[{ guild_id: params[0], channel_id: configuredChannelId, duration_seconds: 30,
+          category: "all", difficulty: "medium" }]];
+      }
+      return [{ affectedRows: 1 }];
+    });
+    const question = __testables.resolveQuestionSelection({ category: "pokemon", difficulty: "medium" });
+    const sourceChannel = { send: vi.fn() };
+    fetchChannel.mockImplementation(async (channelId) => channelId === configuredChannelId ? channel : null);
+    const reply = vi.fn();
+    await command({
+      message: { guildId, channelId: "staff-channel", channel: sourceChannel, author: { id: "host" }, reply,
+        client: { channels: { fetch: (...args) => fetchChannel(...args) } } },
+      rest: "run now pokemon", cmd: "!trivia",
+    });
+    expect(fetchChannel).toHaveBeenCalledExactlyOnceWith(configuredChannelId);
+    expect(sourceChannel.send).not.toHaveBeenCalled();
+    expect(reply).not.toHaveBeenCalled();
+    const posted = channel.send.mock.lastCall[0];
+    expect(textOf(posted)).toContain(question.question);
+    expect(textOf(posted)).toContain("**Difficulty:** medium · **Reward:** 2 points");
+    const correctButton = buttonsOf(posted)[question.answerIndex].custom_id;
+    const winners = [
+      { userId: "unicode-winner", displayName: "ᶠₐᶜₑ" },
+      { userId: "emoji-winner", displayName: "Trainer 🦊" },
+    ];
+    for (const winner of winners) {
+      const response = click(correctButton, winner.userId, guildId);
+      response.interaction.channelId = configuredChannelId;
+      response.interaction.member = { displayName: winner.displayName };
+      await answer(response);
+    }
+    expect(mocks.awardPoints).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId, source: "trivia", winners, points: 2 });
+    const result = resultMessage.edit.mock.lastCall[0];
+    expect(textOf(result)).toContain("<@unicode-winner>, <@emoji-winner> earned **2 points each**!");
+    expect(textOf(result)).toContain("Responses: **2**");
+    expect(buttonsOf(result).every(button => button.disabled)).toBe(true);
     expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
@@ -219,15 +269,28 @@ describe("trivia answer locking", () => {
   });
 
   it("reports a wallet award failure while still finishing the round", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
-    const buttons = await startRound();
-    for (const [index, customId] of buttons.entries()) await answer(click(customId, `user-${index}`));
+    const guildId = "failed-unicode-award";
+    const question = __testables.resolveQuestionSelection({ category: "pokemon", difficulty: "easy" });
+    const buttons = await startRound(guildId);
+    const winners = [
+      { userId: "unicode-winner", displayName: "ᶠₐᶜₑ" },
+      { userId: "emoji-winner", displayName: "Trainer 🦊" },
+    ];
+    for (const winner of winners) {
+      const response = click(buttons[question.answerIndex], winner.userId, guildId);
+      response.interaction.member = { displayName: winner.displayName };
+      await answer(response);
+    }
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId, source: "trivia", winners, points: 1 });
+    expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("<@unicode-winner>, <@emoji-winner> answered correctly");
     expect(textOf(resultMessage.edit.mock.lastCall[0])).toContain("points could not be saved");
     expect(textOf(resultMessage.edit.mock.lastCall[0])).not.toContain("earned");
     await vi.advanceTimersByTimeAsync(5_000);
     expect(resultMessage.delete).not.toHaveBeenCalled();
-    await startRound();
+    await startRound(guildId);
     expect(channel.send).toHaveBeenCalledTimes(2);
   });
 

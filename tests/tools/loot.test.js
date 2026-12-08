@@ -181,6 +181,65 @@ describe("loot wallet rewards", () => {
     expect(resultMessage.delete).not.toHaveBeenCalled();
   });
 
+  it("awards all four Unicode-named claimants once per round across repeated all-mode drops", async () => {
+    const winners = [
+      { userId: "first", displayName: "ᶠₐᶜₑ" },
+      { userId: "second", displayName: "Trainer 🦊" },
+      { userId: "third", displayName: "ポケモン" },
+      { userId: "fourth", displayName: "Café" },
+    ];
+    const tokens = [];
+    for (let round = 0; round < 3; round += 1) {
+      const customId = await startDrop("all");
+      tokens.push(customId);
+      for (const winner of winners) {
+        const response = click(customId, winner.userId);
+        response.interaction.member = { displayName: winner.displayName };
+        await claim(response);
+        expect(response.interaction.reply).toHaveBeenCalledWith({ content: "Loot claimed!", flags: MessageFlags.Ephemeral });
+      }
+      expect(mocks.awardPoints).toHaveBeenCalledTimes(round);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mocks.awardPoints).toHaveBeenCalledTimes(round + 1);
+      expect(mocks.awardPoints).toHaveBeenNthCalledWith(round + 1, {
+        guildId: "loot-wallet", source: "loot", winners, points: 1,
+      });
+      const result = resultMessage.edit.mock.lastCall[0];
+      expect(textOf(result)).toContain("<@first>, <@second>, <@third>, <@fourth> earned **1 point each**!");
+      expect(buttonsOf(result)).toMatchObject([{ custom_id: customId, disabled: true }]);
+    }
+    expect(new Set(tokens).size).toBe(3);
+    expect(channel.send).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+  });
+
+  it("reports an all-mode award failure for four Unicode-named winners without claiming points were earned", async () => {
+    mocks.awardPoints.mockRejectedValueOnce(new Error("Database unavailable"));
+    const customId = await startDrop("all");
+    const winners = [
+      { userId: "first", displayName: "ᶠₐᶜₑ" },
+      { userId: "second", displayName: "Trainer 🦊" },
+      { userId: "third", displayName: "ポケモン" },
+      { userId: "fourth", displayName: "Café" },
+    ];
+    for (const winner of winners) {
+      const response = click(customId, winner.userId);
+      response.interaction.member = { displayName: winner.displayName };
+      await claim(response);
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mocks.awardPoints).toHaveBeenCalledExactlyOnceWith({ guildId: "loot-wallet", source: "loot", winners, points: 1 });
+    const result = resultMessage.edit.mock.lastCall[0];
+    expect(textOf(result)).toContain("<@first>, <@second>, <@third>, <@fourth> won, but points could not be saved");
+    expect(textOf(result)).not.toContain("earned");
+    expect(buttonsOf(result)).toMatchObject([{ custom_id: customId, disabled: true }]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(resultMessage.delete).not.toHaveBeenCalled();
+    await startDrop("all");
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
   it("enters random claimants privately and awards only the selected winner at timeout", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.99);
     const customId = await startDrop("random");

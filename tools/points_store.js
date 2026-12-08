@@ -66,7 +66,9 @@ export async function awardPoints({ guildId, source, winners, points = 1 }) {
   const uniqueWinners = new Map();
   for (const winner of winners) {
     if (!guildId || !winner?.userId) throw new TypeError("Points awards need a server and member ID.");
-    uniqueWinners.set(String(winner.userId), String(winner.displayName || winner.userId).slice(0, 128));
+    const displayName = Array.from(String(winner.displayName || winner.userId).toWellFormed())
+      .slice(0, 128).join("");
+    uniqueWinners.set(String(winner.userId), displayName);
   }
   const nowMs = Date.now();
   const entries = [...uniqueWinners.entries()].sort(([left], [right]) => left.localeCompare(right));

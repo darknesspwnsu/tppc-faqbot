@@ -4,6 +4,7 @@ import "dotenv/config";
 import { logger } from "./shared/logger.js";
 import { SHOP_SCHEMA } from "./tools/shop_schema.js";
 import { initializePoints } from "./tools/points_store.js";
+import { ensureRewardScoreStorage } from "./tools/points_schema.js";
 import { ensureTriviaHistoryRetentionIndex, TRIVIA_HISTORY_SCHEMA } from "./tools/trivia_history_schema.js";
 import { ensureGameCadenceColumns } from "./tools/game_cadence_schema.js";
 
@@ -551,7 +552,7 @@ export async function initDb() {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, user_id),
       KEY pokemon_scramble_scores_rank_idx (guild_id, score, last_win_at_ms)
-    )
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `,
     [],
     "init.pokemon_scramble_scores"
@@ -594,7 +595,7 @@ export async function initDb() {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, user_id),
       KEY trivia_scores_rank_idx (guild_id, score, last_win_at_ms)
-    )
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `,
     [],
     "init.trivia_scores"
@@ -641,11 +642,13 @@ export async function initDb() {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (guild_id, user_id),
       KEY loot_scores_rank_idx (guild_id, score, last_win_at_ms)
-    )
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `,
     [],
     "init.loot_scores"
   );
+
+  await ensureRewardScoreStorage(db);
 
   await execDb(
     db,
