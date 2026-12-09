@@ -3,6 +3,7 @@ import {
   MessageFlags, SectionBuilder, SeparatorBuilder, SeparatorSpacingSize,
   StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
 } from "discord.js";
+import { SHOP_ITEM_CATEGORIES } from "./shop_categories.js";
 
 // Discord counts nested components toward a limit of 40, and all Text Display
 // content in a message toward 4,000 characters. Five concise rows leave room
@@ -14,10 +15,7 @@ const INVENTORY_ACCENT = 0xf0ca67;
 const REFUND_ACCENT = 0xd8756a;
 const CATEGORIES = Object.freeze([
   { id: "all", label: "All styles", emoji: "🛍️" },
-  { id: "basic", label: "Basic icons", emoji: "✨" },
-  { id: "premium", label: "Premium icons", emoji: "👑" },
-  { id: "gradient", label: "Name colours", emoji: "🎨" },
-  { id: "other", label: "Other cosmetics", emoji: "✦" },
+  ...SHOP_ITEM_CATEGORIES,
 ]);
 const PRESET_CATEGORIES = Object.freeze({
   lightning: "basic", sparkle: "basic", pokeball: "basic", "team-tppc": "basic",

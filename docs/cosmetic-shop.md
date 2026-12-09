@@ -103,6 +103,33 @@ characters. Repeat `set` with the same ID and role to update the price, name,
 or refund percentage immediately. A listing's role cannot change and
 a role cannot have two listings. Use a new role and ID for another cosmetic.
 
+### Shop categories
+
+Assign a category to an existing listing with the admin/privileged command:
+
+```text
+!shopadmin category <item-id> <basic|premium|gradient|other>
+```
+
+For example, if the item IDs are `swift` and `zing-zap`:
+
+```text
+!shopadmin category swift basic
+!shopadmin category zing-zap basic
+```
+
+Use `!shopadmin list` to find the saved item IDs, then reopen `/shop` after
+changing categories. `basic` displays Basic icons, `premium` displays Premium
+icons, `gradient` displays Name colours, and `other` displays Other cosmetics.
+`!shopadmin check <item-id>` also shows the effective category.
+
+Categories are staff choices, independent of role names, icons, prices, or refund
+policies. An explicit category overrides the built-in preset mapping and survives
+restarts and later `set` edits. Legacy listings without an explicit category keep
+their preset mapping: recognized IDs such as `pokeball` appear under Basic icons,
+while unrecognized custom IDs appear under Other cosmetics. Category edits update
+only the catalogue grouping and the staff editor recorded on that listing.
+
 Refund 100 returns the full purchase price, 50 returns half (rounded down),
 and 0 disables refunds for a completed purchase. Each receipt keeps the price,
 role, and refund policy from the purchase, even after staff edits or

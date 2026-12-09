@@ -61,6 +61,25 @@ describe("cosmetic catalogue categories and pagination", () => {
     expect(shopCategories([]).map(row => row.id)).toEqual(["all"]);
   });
 
+  it.each([null, undefined, "invalid", "all", ""])("falls back to preset or Other categories for an unset or invalid stored category (%s)", category => {
+    expect(categoryForItem(item("pokeball", { category }))).toBe("basic");
+    expect(categoryForItem(item("crown", { category }))).toBe("premium");
+    expect(categoryForItem(item("sunset", { category }))).toBe("gradient");
+    expect(categoryForItem(item("custom", { category }))).toBe("other");
+  });
+
+  it("lets a stored category override a known preset without changing the item", () => {
+    const teamRole = Object.freeze(item("team-tppc", { category: "premium", role_id: "456", price: 25 }));
+    expect(categoryForItem(teamRole)).toBe("premium");
+    expect(shopCategories([teamRole]).map(row => [row.id, row.count])).toEqual([["all", 1], ["premium", 1]]);
+    expect(shopPage([teamRole], "basic").items).toEqual([]);
+    expect(shopPage([teamRole], "premium").items[0]).toBe(teamRole);
+    const payload = renderShop({ items: [teamRole], category: "premium", ids });
+    expect(textOf(payload)).toContain("Premium icons");
+    expect(textOf(payload)).toContain("<@&456>");
+    expect(componentsOf(payload, ComponentType.Button).find(button => button.custom_id === "test:buy:team-tppc").label).toBe("Buy · 25 points");
+  });
+
   it("clamps pages and filters categories while preserving catalogue order", () => {
     const items = Array.from({ length: 13 }, (_, index) => item(`test-${index}`));
     expect(shopPage(items, "all", 0).items).toHaveLength(5);
@@ -69,9 +88,57 @@ describe("cosmetic catalogue categories and pagination", () => {
     expect(shopPage([item(), item("crown")], "premium", 0).items.map(row => row.item_id)).toEqual(["crown"]);
     expect(inventoryPage([], 10)).toEqual({ items: [], page: 0, pages: 1, total: 0 });
   });
+
+  it("filters stored categories before pagination and keeps the rendered menu consistent", () => {
+    const basic = Array.from({ length: 7 }, (_, index) => Object.freeze(item(`custom-${index}`, {
+      category: "basic", role_id: String(1000 + index), price: 10 + index,
+    })));
+    const items = Object.freeze([
+      ...basic,
+      Object.freeze(item("team-tppc", { category: "premium" })),
+      Object.freeze(item("uncategorized", { category: null })),
+      Object.freeze(item("hidden", { category: "basic", enabled: 0 })),
+    ]);
+    expect(shopPage(items, "basic", 0).items).toEqual(basic.slice(0, 5));
+    expect(shopPage(items, "basic", 900)).toEqual({ items: basic.slice(5), page: 1, pages: 2, total: 7, category: "basic" });
+    const payload = renderShop({ items, category: "basic", page: 1, ids });
+    expectDiscordLimits(payload);
+    expect(componentsOf(payload, ComponentType.StringSelect)[0].options.map(option => [option.value, option.description, option.default])).toEqual([
+      ["all", "9 styles", false], ["basic", "7 styles", true], ["premium", "1 style", false], ["other", "1 style", false],
+    ]);
+    expect(textOf(payload)).toContain("Page 2 of 2 · 7 styles");
+    expect(textOf(payload)).toContain("<@&1005>");
+    expect(textOf(payload)).toContain("<@&1006>");
+    expect(componentsOf(payload, ComponentType.Button).filter(button => button.custom_id.startsWith("test:buy:")).map(button => [button.custom_id, button.label])).toEqual([
+      ["test:buy:custom-5", "Buy · 15 points"], ["test:buy:custom-6", "Buy · 16 points"],
+    ]);
+  });
 });
 
 describe("native public shop panel", () => {
+  it("shows all three staff-defined basic roles in Basic icons with no Other category", () => {
+    const items = [
+      item("pokeball-role", { name: "Pokeball Role", role_id: "101", category: "basic" }),
+      item("swift-role", { name: "Swift Role", role_id: "102", category: "basic" }),
+      item("zing-zap", { name: "Zing Zap", role_id: "103", category: "basic" }),
+    ].map(Object.freeze);
+    expect(shopCategories(items).map(row => [row.id, row.count])).toEqual([["all", 3], ["basic", 3]]);
+    expect(shopPage(items, "basic")).toMatchObject({ items, total: 3, pages: 1 });
+    expect(shopPage(items, "other").items).toEqual([]);
+    const payload = renderShop({ items, category: "basic", ids });
+    expectDiscordLimits(payload);
+    expect(componentsOf(payload, ComponentType.StringSelect)[0].options.map(option => [option.value, option.description, option.default])).toEqual([
+      ["all", "3 styles", false], ["basic", "3 styles", true],
+    ]);
+    for (const row of items) {
+      expect(textOf(payload)).toContain(row.name);
+      expect(textOf(payload)).toContain(`<@&${row.role_id}>`);
+    }
+    expect(componentsOf(payload, ComponentType.Button).filter(button => button.custom_id.startsWith("test:buy:")).map(button => [button.custom_id, button.label])).toEqual([
+      ["test:buy:pokeball-role", "Buy · 10 points"], ["test:buy:swift-role", "Buy · 10 points"], ["test:buy:zing-zap", "Buy · 10 points"],
+    ]);
+  });
+
   it("pairs each item and exact points price with its own green Buy button", () => {
     const payload = renderShop({ items: [item(), item("crown", { name: "Crown icon", price: 25 })], ids, avatarUrl });
     expectDiscordLimits(payload);

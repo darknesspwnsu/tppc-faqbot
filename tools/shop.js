@@ -4,6 +4,8 @@ import * as store from "./shop_store.js";
 import { SHOP_PRESETS, listingFromPreset } from "./shop_catalogue.js";
 import { refreshGuild, validateCosmeticRole, validateAppearance } from "./shop_actions.js";
 import { registerShopInteractions } from "./shop_interactions.js";
+import { isShopItemCategory, shopCategoryLabel } from "./shop_categories.js";
+import { categoryForItem } from "./shop_ui.js";
 
 export { validateCosmeticRole } from "./shop_actions.js";
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -58,6 +60,15 @@ export function registerShop(register) {
         await store.saveItem(message.guildId, message.author.id, item);
         return reply(message, `Saved **${item.id}** for **${item.price} points** from the shared wallet. Changes are live for new purchases; existing receipts keep their original price and refund policy.${item.legacyCurrency ? " The legacy currency argument was ignored." : ""}`);
       }
+      if (sub === "category") {
+        const [id, rawCategory] = args;
+        const category = String(rawCategory || "").toLowerCase();
+        if (args.length !== 2 || !ID.test(id || "") || !isShopItemCategory(category)) {
+          throw new store.ShopError(`Usage: ${cmd} category <id> <basic|premium|gradient|other>.`);
+        }
+        await store.setItemCategory(message.guildId, id, category, message.author.id);
+        return reply(message, `Moved **${id}** to **${shopCategoryLabel(category)}**. Open /shop again to refresh the categories.`);
+      }
       if (sub === "check") {
         if (!ID.test(args[0] || "") || args.length !== 1) throw new store.ShopError(`Usage: ${cmd} check <id>`);
         const item = (await store.listItems(message.guildId)).find(row => row.item_id === args[0]);
@@ -69,6 +80,7 @@ export function registerShop(register) {
         return reply(message, [
           `**${item.item_id}**: role safety and bot hierarchy checks passed. Listing: **${item.enabled ? "enabled" : "paused"}**.`,
           `Role icon: **${role.icon || role.unicodeEmoji ? "configured" : "none"}**. Gradient: **${role.colors?.secondaryColor != null ? "configured" : "none"}**.`,
+          `Shop category: **${shopCategoryLabel(categoryForItem(item))}**.`,
           `Server role icons: **${message.guild.features.includes("ROLE_ICONS") ? "supported" : "unavailable"}**. Server gradients: **${message.guild.features.includes("ENHANCED_ROLE_COLORS") ? "supported" : "unavailable"}**.`,
           "Test the display with existing server roles before launch.",
         ].join("\n"));
@@ -85,6 +97,7 @@ export function registerShop(register) {
       return reply(message, [
         `\`${cmd} presets [page]\` / \`${cmd} preset <id> <@role|role_id>\``,
         `\`${cmd} set <id> <@role|role_id> <price> <refund_percent> <name>\``,
+        `\`${cmd} category <id> <basic|premium|gradient|other>\``,
         `\`${cmd} pause <id>\` / \`${cmd} resume <id>\` / \`${cmd} list [page]\` / \`${cmd} check <id>\``,
         "Create dedicated cosmetic roles with no permissions in Discord first. Keep staff, booster, and other special roles outside the catalogue. Set role icons or gradients there if the server supports them. Keep the bot's role above the shop roles. Starter presets use permanent purchases and 0% refunds; custom listings may set refunds from 0 to 100%.",
       ].join("\n"));

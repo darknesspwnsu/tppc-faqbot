@@ -3,7 +3,7 @@ vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPri
 vi.mock("../../tools/shop_store.js", async importOriginal => {
   const original = await importOriginal();
   return { ...original, listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(), saveItem: vi.fn(),
-    setItemEnabled: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
+    setItemEnabled: vi.fn(), setItemCategory: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
 });
 import { registerShop, parseListing, validateCosmeticRole } from "../../tools/shop.js";
 import * as store from "../../tools/shop_store.js";
@@ -139,6 +139,45 @@ describe("shop configuration and permissions", () => {
     isAdminOrPrivileged.mockReturnValue(true);
     await handlers.shopadmin(ctx);
     expect(store.saveItem).toHaveBeenCalledWith("g1", "u1", expect.objectContaining({ id: "blue" }));
+  });
+  it("restricts category edits to staff before any store access", async () => {
+    const { handlers, message } = setup();
+    await handlers.shopadmin({ message, rest: "category swift basic", cmd: "!shopadmin" });
+    expect(message.reply.mock.lastCall[0].content).toContain("permission");
+    expect(store.setItemCategory).not.toHaveBeenCalled();
+    expect(store.listItems).not.toHaveBeenCalled();
+    expect(store.saveItem).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["basic", "Basic icons"], ["premium", "Premium icons"],
+    ["gradient", "Name colours"], ["other", "Other cosmetics"],
+  ])("assigns the %s category without rewriting a listing or changing its role", async (category, label) => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest: `category swift ${category}`, cmd: "!shopadmin" });
+    expect(store.setItemCategory).toHaveBeenCalledExactlyOnceWith("g1", "swift", category, "u1");
+    expect(message.reply.mock.lastCall[0].content).toContain(label);
+    expect(store.saveItem).not.toHaveBeenCalled();
+    expect(store.setItemEnabled).not.toHaveBeenCalled();
+    expect(message.guild.roles.fetch).not.toHaveBeenCalled();
+  });
+  it.each(["category swift", "category Swift basic", "category swift all", "category swift unknown", "category swift basic extra"])(
+    "rejects invalid category syntax before a write: %s", async rest => {
+      const { handlers, message } = setup();
+      isAdminOrPrivileged.mockReturnValue(true);
+      await handlers.shopadmin({ message, rest, cmd: "!shopadmin" });
+      expect(message.reply.mock.lastCall[0].content).toContain("category <id> <basic|premium|gradient|other>");
+      expect(store.setItemCategory).not.toHaveBeenCalled();
+    },
+  );
+  it("reports a missing item and documents category syntax", async () => {
+    const { handlers, message } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    store.setItemCategory.mockRejectedValueOnce(new store.ShopError("Item not found."));
+    await handlers.shopadmin({ message, rest: "category missing basic", cmd: "!shopadmin" });
+    expect(message.reply.mock.lastCall[0].content).toBe("Item not found.");
+    await handlers.shopadmin({ message, rest: "help", cmd: "!shopadmin" });
+    expect(message.reply.mock.lastCall[0].content).toContain("category <id> <basic|premium|gradient|other>");
   });
   it("accepts old listing syntax while explaining that the currency is ignored", async () => {
     const { handlers, message } = setup();

@@ -2,7 +2,7 @@
 import mysql from "mysql2/promise";
 import "dotenv/config";
 import { logger } from "./shared/logger.js";
-import { SHOP_SCHEMA } from "./tools/shop_schema.js";
+import { ensureShopItemCategoryColumn, SHOP_SCHEMA } from "./tools/shop_schema.js";
 import { initializePoints } from "./tools/points_store.js";
 import { ensureRewardScoreStorage } from "./tools/points_schema.js";
 import { ensureTriviaHistoryRetentionIndex, TRIVIA_HISTORY_SCHEMA } from "./tools/trivia_history_schema.js";
@@ -76,6 +76,7 @@ async function execDb(db, sql, params, label) {
 export async function initDb() {
   const db = getDb();
   for (const sql of SHOP_SCHEMA) await execDb(db, sql, [], "init.shop");
+  await ensureShopItemCategoryColumn(db);
   await execDb(
     db,
     `CREATE TABLE IF NOT EXISTS advent_settings (

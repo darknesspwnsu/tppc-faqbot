@@ -1,5 +1,6 @@
 import { getDb } from "../db.js";
 import { SCORE_TABLES, walletBalance, withPointsTransaction } from "./points_store.js";
+import { isShopItemCategory } from "./shop_categories.js";
 
 // Retained as a source-table alias for integrations; these are leaderboard scores.
 export const POINT_TABLES = SCORE_TABLES;
@@ -47,6 +48,12 @@ export async function saveItem(guildId, userId, item) {
 
 export async function setItemEnabled(guildId, itemId, enabled, userId) {
   const [result] = await getDb().execute("UPDATE shop_items SET enabled = ?, updated_by = ? WHERE guild_id = ? AND item_id = ?", [enabled ? 1 : 0, userId, guildId, itemId]);
+  if (!result.affectedRows) throw new ShopError("Item not found.");
+}
+
+export async function setItemCategory(guildId, itemId, category, userId) {
+  if (!isShopItemCategory(category)) throw new ShopError("Choose basic, premium, gradient, or other.");
+  const [result] = await getDb().execute("UPDATE shop_items SET category = ?, updated_by = ? WHERE guild_id = ? AND item_id = ?", [category, userId, guildId, itemId]);
   if (!result.affectedRows) throw new ShopError("Item not found.");
 }
 

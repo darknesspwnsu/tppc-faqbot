@@ -7,6 +7,7 @@ export const SHOP_SCHEMA = [
     price INT UNSIGNED NOT NULL,
     currency VARCHAR(16) NOT NULL,
     refund_percent INT UNSIGNED NOT NULL DEFAULT 100,
+    category VARCHAR(16) NULL DEFAULT NULL,
     enabled TINYINT(1) NOT NULL DEFAULT 1,
     updated_by VARCHAR(32) NOT NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -36,3 +37,19 @@ export const SHOP_SCHEMA = [
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
+
+// Existing listings keep NULL so the catalogue can retain its preset fallback.
+export async function ensureShopItemCategoryColumn(db) {
+  const [rows] = await db.execute(
+    `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shop_items'
+       AND COLUMN_NAME = 'category'`
+  );
+  if (Number(rows?.[0]?.total || 0) > 0) return;
+  try {
+    await db.execute("ALTER TABLE shop_items ADD COLUMN category VARCHAR(16) NULL DEFAULT NULL AFTER refund_percent");
+  } catch (error) {
+    // Two bot processes can both observe a missing column during startup.
+    if (error.code !== "ER_DUP_FIELDNAME") throw error;
+  }
+}
