@@ -145,8 +145,9 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | `/refund` | Private refundable-item picker, refund amount, and confirmation |
 | `/balance [user]` | Private shared-wallet balance; another member's balance requires admin/privileged access |
 
-The shop shows five items per page. Preset roles are grouped into Basic icons,
-Premium icons, and Name colours; custom listings appear in Other. Buy buttons
+The shop shows five items per page. All styles lists Basic icons first, followed
+by Premium icons, Name colours, and Other cosmetics. Within each category,
+items appear alphabetically by shop item ID. Buy buttons
 show the price beside the item. Purchase results and recovery messages stay
 private. Open `/inventory` to equip a purchased style, hide shop styles, or
 finish a pending purchase. Open `/refund` to select an eligible purchase and

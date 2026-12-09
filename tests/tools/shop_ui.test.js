@@ -89,6 +89,18 @@ describe("cosmetic catalogue categories and pagination", () => {
     expect(inventoryPage([], 10)).toEqual({ items: [], page: 0, pages: 1, total: 0 });
   });
 
+  it("groups All styles in menu order across pages, keeping item ID order within each category", () => {
+    const items = Object.freeze([
+      item("aurora"), item("custom"), item("hidden", { category: "basic", enabled: 0 }),
+      item("pokeball"), item("royal-purple"), item("swift", { category: "basic" }),
+      item("team-tppc", { category: "premium" }), item("zing-zap", { category: "basic" }),
+    ]);
+    expect(shopPage(items, "all", 0).items.map(row => row.item_id)).toEqual([
+      "pokeball", "swift", "zing-zap", "team-tppc", "aurora",
+    ]);
+    expect(shopPage(items, "all", 1).items.map(row => row.item_id)).toEqual(["royal-purple", "custom"]);
+  });
+
   it("filters stored categories before pagination and keeps the rendered menu consistent", () => {
     const basic = Array.from({ length: 7 }, (_, index) => Object.freeze(item(`custom-${index}`, {
       category: "basic", role_id: String(1000 + index), price: 10 + index,

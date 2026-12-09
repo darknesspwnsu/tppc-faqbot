@@ -120,7 +120,7 @@ afterEach(() => {
 
 describe("shop slash panels", () => {
   it("exposes public /shop and refreshes categories and five-row pages from live listings", async () => {
-    const items = [blue, red, item("green"), item("pink"), item("orange"), item("crown"), item("sunset")];
+    const items = [blue, item("crown"), item("green"), item("orange"), item("pink"), red, item("sunset")];
     store.listItems.mockResolvedValue(items);
     const fixture = setup();
     const shop = await fixture.open("shop");
@@ -129,11 +129,11 @@ describe("shop slash panels", () => {
     expect(shop.payload.flags).toBe(MessageFlags.IsComponentsV2);
     expect(flatten(shop.payload).filter(row => row.custom_id?.includes(":buy:"))).toHaveLength(5);
     expect(textOf(shop.payload)).not.toContain("Wallet balance");
-    store.listItems.mockResolvedValue(items.map(row => row.item_id === "crown" ? { ...row, price: 99, name: "Updated crown" } : row));
+    store.listItems.mockResolvedValue(items.map(row => row.item_id === "pink" ? { ...row, price: 99, name: "Updated pink" } : row));
     const second = await fixture.click(shop, "shop_page", { value: "1" });
     expect(second.interaction.deferUpdate).toHaveBeenCalledOnce();
     expect(textOf(second.payload)).toContain("Page 2 of 2");
-    expect(textOf(second.payload)).toContain("Updated crown");
+    expect(textOf(second.payload)).toContain("Updated pink");
     expect(textOf(second.payload)).toContain("99 points");
     const premium = await fixture.click(second, "shop_category", { values: ["premium"] });
     expect(textOf(premium.payload)).toContain("Premium icons");

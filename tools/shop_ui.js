@@ -125,8 +125,10 @@ export function shopCategories(items = []) {
 
 export function shopPage(items = [], category = "all", page = 0) {
   const selected = CATEGORIES.some(row => row.id === category) ? category : "all";
-  const active = activeItems(items).filter(item => selected === "all" || categoryForItem(item) === selected);
-  return { ...paginate(active, page, SHOP_PAGE_SIZE), category: selected };
+  const active = activeItems(items);
+  const categoryIds = selected === "all" ? SHOP_ITEM_CATEGORIES.map(row => row.id) : [selected];
+  const ordered = categoryIds.flatMap(id => active.filter(item => categoryForItem(item) === id));
+  return { ...paginate(ordered, page, SHOP_PAGE_SIZE), category: selected };
 }
 
 export function inventoryPage(purchases = [], page = 0) { return paginate(purchases, page, SHOP_PAGE_SIZE); }
