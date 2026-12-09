@@ -104,7 +104,9 @@ async function resolveToyboxChannel({ guild }, reference, reply, command) {
   return channel;
 }
 
-async function sendSay(context, reference, content, reply) {
+async function sendSay(context, reference, content, reply, {
+  replyTo = null, ping = false, silent = false, files = [],
+} = {}) {
   if (content.length > 2000) {
     await reply("The message must be 2,000 characters or fewer.");
     return;
@@ -122,15 +124,69 @@ async function sendSay(context, reference, content, reply) {
     return;
   }
 
+  if (files.length && !permissions.has(PermissionFlagsBits.AttachFiles)) {
+    await reply("I need permission to attach files in that channel or thread.");
+    return;
+  }
+
+  if (replyTo) {
+    if (!permissions.has(PermissionFlagsBits.ReadMessageHistory)) {
+      await reply("I need permission to read message history in that channel or thread to reply to a message.");
+      return;
+    }
+
+    let target;
+    try {
+      target = await channel.messages.fetch({ message: replyTo, force: true });
+    } catch (err) {
+      logger.warn("toybox.say.message_fetch_failed", {
+        guildId: context.guild.id,
+        channelId: channel.id,
+        messageId: replyTo,
+        error: logger.serializeError(err),
+      });
+    }
+    if (!target) {
+      await reply("I couldn't find that message in the selected channel or thread. Nothing was sent.");
+      return;
+    }
+    if (target.system) {
+      await reply("I can't reply to a system message. Nothing was sent.");
+      return;
+    }
+  }
+
+  const payload = { content };
+  if (replyTo) {
+    // Keep the reply mandatory if its target disappears after the lookup.
+    payload.reply = { messageReference: replyTo, failIfNotExists: true };
+    payload.allowedMentions = {
+      ...(context.client.options?.allowedMentions ?? { parse: ["users", "roles", "everyone"] }),
+      repliedUser: ping,
+    };
+  }
+  if (silent) payload.flags = MessageFlags.SuppressNotifications;
+  if (files.length) {
+    payload.files = files.map((file) => ({ attachment: file.url, name: file.name }));
+  }
+
   try {
-    await channel.send(content);
+    await channel.send(replyTo || silent || files.length ? payload : content);
   } catch (err) {
     logger.warn("toybox.say.send_failed", {
       guildId: context.guild.id,
       channelId: channel.id,
       error: logger.serializeError(err),
     });
-    await reply("I couldn't send the message. Check my access and whether the thread is locked or archived.");
+    if (files.length && ([40005, 50045].includes(err.code) || err.status === 413)) {
+      await reply("The attachments exceed Discord's upload limit. Please use smaller files and try again.");
+      return;
+    }
+    await reply(replyTo
+      ? "I couldn't send the reply. Check that the message still exists in the selected channel or thread, that I have access, and that the thread isn't locked or archived."
+      : files.length
+        ? "I couldn't send the message with its attachments. Check the files, Discord's upload limits, my access, and whether the thread is locked or archived."
+        : "I couldn't send the message. Check my access and whether the thread is locked or archived.");
     return;
   }
 
@@ -263,6 +319,40 @@ export function registerToybox(register) {
             min_length: 1,
             max_length: 2000,
           },
+          ...(!isEdit ? [
+            {
+              type: ApplicationCommandOptionType.String,
+              name: "reply_to",
+              description: "Message ID to reply to in the selected channel or thread",
+              required: false,
+              min_length: 17,
+              max_length: 20,
+            },
+            {
+              type: ApplicationCommandOptionType.Boolean,
+              name: "ping",
+              description: "Ping the author of the message being replied to (default: false)",
+              required: false,
+            },
+            {
+              type: ApplicationCommandOptionType.Boolean,
+              name: "silent",
+              description: "Suppress push and desktop notifications for the posted message (default: false)",
+              required: false,
+            },
+            {
+              type: ApplicationCommandOptionType.Attachment,
+              name: "file",
+              description: "First file to attach to the posted message",
+              required: false,
+            },
+            {
+              type: ApplicationCommandOptionType.Attachment,
+              name: "file_2",
+              description: "Second file to attach to the posted message",
+              required: false,
+            },
+          ] : []),
         ],
       },
       async ({ interaction }) => {
@@ -279,10 +369,17 @@ export function registerToybox(register) {
         const reference = norm(interaction.options.getString("channel_id"));
         const messageId = isEdit ? norm(interaction.options.getString("message_id")) : null;
         const content = interaction.options.getString("message") ?? "";
+        const replyToValue = isEdit ? null : interaction.options.getString("reply_to") ?? null;
+        const replyTo = replyToValue === null ? null : norm(replyToValue);
         if (!CHANNEL_REFERENCE_PATTERN.test(reference) || !content.trim() ||
             (isEdit && !/^\d{17,20}$/.test(messageId))) {
           const messageArg = isEdit ? " message_id:<message id>" : "";
           await replyPrivately(`Usage: \`/${command} channel_id:<channel/thread>${messageArg} message:<message>\``);
+          return;
+        }
+
+        if (replyTo !== null && !/^\d{17,20}$/.test(replyTo)) {
+          await replyPrivately("The reply message ID must be a valid 17–20 digit message ID from the selected channel or thread.");
           return;
         }
 
@@ -291,7 +388,13 @@ export function registerToybox(register) {
         if (isEdit) {
           await editToyboxMessage(interaction, reference, messageId, content, reply);
         } else {
-          await sendSay(interaction, reference, content, reply);
+          await sendSay(interaction, reference, content, reply, {
+            replyTo,
+            ping: interaction.options.getBoolean("ping") ?? false,
+            silent: interaction.options.getBoolean("silent") ?? false,
+            files: [interaction.options.getAttachment("file"), interaction.options.getAttachment("file_2")]
+              .filter(Boolean),
+          });
         }
       },
       { admin: true, adminCategory: "Fun" }

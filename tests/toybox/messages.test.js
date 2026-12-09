@@ -31,6 +31,7 @@ function setup({ thread = false } = {}) {
 
   const targetMessage = {
     id: MESSAGE_ID,
+    channelId: CHANNEL_ID,
     author: { id: "bot1" },
     webhookId: null,
     edit: vi.fn(async () => ({})),
@@ -44,6 +45,7 @@ function setup({ thread = false } = {}) {
     permissionsFor: vi.fn(() => new PermissionsBitField([
       PermissionFlagsBits.ViewChannel,
       PermissionFlagsBits.ReadMessageHistory,
+      PermissionFlagsBits.AttachFiles,
       thread ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages,
     ])),
     send: vi.fn(async () => ({})),
@@ -70,7 +72,7 @@ function setup({ thread = false } = {}) {
     guildId: guild.id,
     client,
     user: { id: "privileged-user" },
-    options: { getString: vi.fn() },
+    options: { getString: vi.fn(), getBoolean: vi.fn(), getAttachment: vi.fn() },
     reply: vi.fn(async () => ({})),
     deferReply: vi.fn(async () => ({})),
     editReply: vi.fn(async () => ({})),
@@ -80,6 +82,8 @@ function setup({ thread = false } = {}) {
     runBang: (name, rest) => bang[`!${name}`].handler({ message, rest }),
     runSlash: (name, values) => {
       interaction.options.getString.mockImplementation((key) => values[key] ?? null);
+      interaction.options.getBoolean.mockImplementation((key) => values[key] ?? null);
+      interaction.options.getAttachment.mockImplementation((key) => values[key] ?? null);
       return slash[name].handler({ interaction });
     },
   };
@@ -136,6 +140,253 @@ describe("message destination references", () => {
       expect(option.min_length ?? 1).toBeLessThanOrEqual("#general_chat".length);
       expect(option.max_length ?? 6000).toBeGreaterThanOrEqual(`<#${CHANNEL_ID}>`.length);
     }
+  });
+});
+
+describe("private slash say replies and notifications", () => {
+  const values = { channel_id: CHANNEL_ID, message: "Hello!", reply_to: MESSAGE_ID };
+
+  it("registers optional reply, ping, and silent fields after the required fields", () => {
+    const { slash } = setup();
+    expect(slash.say.def.options.map((option) => option.name)).toEqual([
+      "channel_id", "message", "reply_to", "ping", "silent", "file", "file_2",
+    ]);
+    expect(slash.say.def.options).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "reply_to", type: 3, min_length: 17, max_length: 20 }),
+      expect.objectContaining({ name: "ping", type: 5 }),
+      expect.objectContaining({ name: "silent", type: 5 }),
+      expect.objectContaining({ name: "file", type: 11 }),
+      expect.objectContaining({ name: "file_2", type: 11 }),
+    ]));
+    for (const option of slash.say.def.options.slice(2)) expect(option.required).not.toBe(true);
+    expect(slash.edit.def.options.map((option) => option.name)).toEqual([
+      "channel_id", "message_id", "message",
+    ]);
+  });
+
+  it.each([false, true])("replies in the selected destination with thread=%s, without a ping by default", async (thread) => {
+    const ctx = setup({ thread });
+    ctx.targetMessage.author.id = "human1";
+    ctx.interaction.channelId = "345678901234567890";
+
+    await ctx.runSlash("say", values);
+
+    expect(ctx.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(ctx.channel.messages.fetch).toHaveBeenCalledExactlyOnceWith({ message: MESSAGE_ID, force: true });
+    expect(ctx.interaction.deferReply.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.channel.messages.fetch.mock.invocationCallOrder[0]
+    );
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: "Hello!",
+      reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+      allowedMentions: { parse: ["users", "roles", "everyone"], repliedUser: false },
+    });
+    expect(ctx.targetMessage.edit).not.toHaveBeenCalled();
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${CHANNEL_ID}>.` });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, false], [true, false], [false, true], [true, true],
+  ])("sets reply-author ping=%s and silent=%s independently", async (ping, silent) => {
+    const ctx = setup();
+    const content = "Hello <@345678901234567890>!";
+    await ctx.runSlash("say", { ...values, message: content, ping, silent });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content,
+      reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+      allowedMentions: { parse: ["users", "roles", "everyone"], repliedUser: ping },
+      ...(silent ? { flags: MessageFlags.SuppressNotifications } : {}),
+    });
+  });
+
+  it("preserves configured content-mention restrictions while enabling the reply-author ping", async () => {
+    const ctx = setup();
+    ctx.interaction.client.options = { allowedMentions: { parse: [], users: ["human1"], repliedUser: false } };
+    await ctx.runSlash("say", { ...values, message: "Hello <@human1> @everyone", ping: true });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: "Hello <@human1> @everyone",
+      reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+      allowedMentions: { parse: [], users: ["human1"], repliedUser: true },
+    });
+    expect(ctx.interaction.client.options.allowedMentions).toEqual({
+      parse: [], users: ["human1"], repliedUser: false,
+    });
+  });
+
+  it("can send silently without a reply target", async () => {
+    const ctx = setup();
+    await ctx.runSlash("say", { channel_id: CHANNEL_ID, message: "Quiet announcement", silent: true });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: "Quiet announcement", flags: MessageFlags.SuppressNotifications,
+    });
+    expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${CHANNEL_ID}>.` });
+  });
+
+  it("keeps ordinary sends unchanged when notification options are disabled", async () => {
+    const ctx = setup();
+    await ctx.runSlash("say", { channel_id: CHANNEL_ID, message: "Hello!", ping: false, silent: false });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith("Hello!");
+    expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["not-an-id", "1234567890123456", "123456789012345678901"])(
+    "rejects malformed reply target %s before deferring or fetching", async (replyTo) => {
+      const ctx = setup();
+      await ctx.runSlash("say", { ...values, reply_to: replyTo });
+      expect(ctx.interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        flags: MessageFlags.Ephemeral, content: expect.stringMatching(/message.*id/i),
+      }));
+      expect(ctx.interaction.deferReply).not.toHaveBeenCalled();
+      expect(ctx.guild.channels.fetch).not.toHaveBeenCalled();
+      expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+      expect(ctx.channel.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["unknown-message", "wrong-channel", "inaccessible-message", "missing-message"])(
+    "refuses a %s reply target without sending a standalone message", async (kind) => {
+      const ctx = setup();
+      if (kind === "missing-message") ctx.channel.messages.fetch.mockResolvedValue(null);
+      else ctx.channel.messages.fetch.mockRejectedValue(new Error(kind));
+      await ctx.runSlash("say", values);
+      expect(ctx.channel.messages.fetch).toHaveBeenCalledExactlyOnceWith({ message: MESSAGE_ID, force: true });
+      expect(ctx.channel.send).not.toHaveBeenCalled();
+      expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+        content: "I couldn't find that message in the selected channel or thread. Nothing was sent.",
+      });
+      expect(ctx.interaction.reply).not.toHaveBeenCalled();
+    }
+  );
+
+  it("requires read-history permission before fetching or replying", async () => {
+    const ctx = setup();
+    ctx.channel.permissionsFor.mockReturnValue(new PermissionsBitField([
+      PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+    ]));
+    await ctx.runSlash("say", values);
+    expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+    expect(ctx.channel.send).not.toHaveBeenCalled();
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: expect.stringMatching(/read.*message history/i),
+    });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it("rejects a system message as the reply target", async () => {
+    const ctx = setup();
+    ctx.targetMessage.system = true;
+    await ctx.runSlash("say", values);
+    expect(ctx.channel.send).not.toHaveBeenCalled();
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: "I can't reply to a system message. Nothing was sent.",
+    });
+  });
+
+  it("does not fall back to a standalone post if the target disappears while sending", async () => {
+    const ctx = setup();
+    ctx.channel.send.mockRejectedValue(new Error("Unknown message"));
+    await ctx.runSlash("say", values);
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+    }));
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: "I couldn't send the reply. Check that the message still exists in the selected channel or thread, that I have access, and that the thread isn't locked or archived.",
+    });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+});
+
+describe("private slash say attachments", () => {
+  const first = { url: "https://cdn.discordapp.com/attachments/example/first.png", name: "first.png" };
+  const second = { url: "https://cdn.discordapp.com/attachments/example/second.txt", name: "second.txt" };
+  const values = { channel_id: CHANNEL_ID, message: "Files attached" };
+
+  it.each([
+    ["first file", { file: first }, [first]],
+    ["both files", { file: first, file_2: second }, [first, second]],
+    ["second slot alone", { file_2: second }, [second]],
+  ])("posts %s with the message and preserves file order", async (_, options, attachments) => {
+    const ctx = setup();
+    await ctx.runSlash("say", { ...values, ...options });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: values.message,
+      files: attachments.map((file) => ({ attachment: file.url, name: file.name })),
+    });
+    expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+    expect(ctx.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${CHANNEL_ID}>.` });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it("combines two attachments with a silent reply and its author ping", async () => {
+    const ctx = setup({ thread: true });
+    await ctx.runSlash("say", {
+      ...values, file: first, file_2: second, reply_to: MESSAGE_ID, ping: true, silent: true,
+    });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: values.message,
+      files: [first, second].map((file) => ({ attachment: file.url, name: file.name })),
+      reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+      allowedMentions: { parse: ["users", "roles", "everyone"], repliedUser: true },
+      flags: MessageFlags.SuppressNotifications,
+    });
+  });
+
+  it("requires attachment permission before fetching a reply target or sending", async () => {
+    const ctx = setup();
+    ctx.channel.permissionsFor.mockReturnValue(new PermissionsBitField([
+      PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory,
+    ]));
+    await ctx.runSlash("say", { ...values, file: first, reply_to: MESSAGE_ID });
+    expect(ctx.channel.messages.fetch).not.toHaveBeenCalled();
+    expect(ctx.channel.send).not.toHaveBeenCalled();
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: "I need permission to attach files in that channel or thread.",
+    });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it("does not retry without files if an attachment upload fails", async () => {
+    const ctx = setup();
+    ctx.channel.send.mockRejectedValue(new Error("Upload failed"));
+    await ctx.runSlash("say", { ...values, file: first, file_2: second });
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith({
+      content: values.message,
+      files: [first, second].map((file) => ({ attachment: file.url, name: file.name })),
+    });
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+      content: "I couldn't send the message with its attachments. Check the files, Discord's upload limits, my access, and whether the thread is locked or archived.",
+    });
+    expect(ctx.interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it.each([{ code: 40005 }, { code: 50045 }, { status: 413 }])(
+    "reports attachment size rejection %j without a fallback post", async (details) => {
+      const ctx = setup();
+      ctx.channel.send.mockRejectedValue(Object.assign(new Error("Upload limit exceeded"), details));
+      await ctx.runSlash("say", { ...values, file: first, reply_to: MESSAGE_ID });
+      expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        files: [{ attachment: first.url, name: first.name }],
+        reply: { messageReference: MESSAGE_ID, failIfNotExists: true },
+      }));
+      expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({
+        content: "The attachments exceed Discord's upload limit. Please use smaller files and try again.",
+      });
+      expect(ctx.interaction.reply).not.toHaveBeenCalled();
+    }
+  );
+
+  it("checks authorization before reading attachments or doing destination I/O", async () => {
+    const ctx = setup();
+    isAdminOrPrivileged.mockReturnValue(false);
+    await ctx.runSlash("say", { ...values, file: first, file_2: second });
+    expect(ctx.interaction.options.getAttachment).not.toHaveBeenCalled();
+    expect(ctx.guild.channels.fetch).not.toHaveBeenCalled();
+    expect(ctx.channel.send).not.toHaveBeenCalled();
+    expect(ctx.interaction.deferReply).not.toHaveBeenCalled();
+    expect(ctx.interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ flags: MessageFlags.Ephemeral }));
   });
 });
 

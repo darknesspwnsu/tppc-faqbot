@@ -746,7 +746,12 @@ Lightweight utilities or fun responses.
 - `!slap @user` — playful slap command
 - `!m8ball <question>` (alias: `!8ball`) — magic 8‑ball answer (15s cooldown for normal users)
 - `!say <channel/thread> <message>` — admin/privileged users can post as the bot within the same server. Accepts an ID, a channel mention such as `#general`, or a unique literal `#channel-name`. Use an ID or mention for threads or duplicate channel names. Works from any server channel the bot can see, including outside its configured channel allowlist; unavailable in DMs. Supports multiline text up to 2,000 characters and requires the bot to have view/send access to the destination.
-- `/say channel_id:<channel/thread> message:<message>` — the same posting behavior with a private invocation, confirmation, and errors. The delivered message is visible in the destination channel or thread.
+- `/say channel_id:<channel/thread> message:<message> [reply_to:<message id>] [ping:<true|false>] [silent:<true|false>] [file:<attachment>] [file_2:<attachment>]` — the same posting behavior with a private invocation, confirmation, and errors. The delivered message is visible in the destination channel or thread.
+  - `reply_to` must identify an existing regular message in the selected destination channel or thread. Invalid, deleted, inaccessible, or other-channel targets fail without posting. Replies also require read-message-history permission.
+  - `ping` controls whether the reply author is mentioned (default: `false`). Explicit mentions in the message keep their normal behavior.
+  - `silent:true` suppresses push and desktop notifications for the delivered message, though mention badges can still appear (default: `false`).
+  - `file` and `file_2` optionally attach up to two uploaded files, including on replies and silent messages. Either slot can be used on its own. Message text is required. The bot needs attach-files permission in the destination, and Discord's upload limits apply.
+  - Example: `/say channel_id:#general message:Thanks! reply_to:1307745361862983742 ping:false silent:true`.
 - `!edit <channel/thread> <message id> <message>` — admin/privileged users can replace the text of a message sent by this bot, using the same channel references and source-channel access as `!say`. Requires view/history access to fetch the message. Example: `!edit #general_chat 1307745361862983742 This is a test`.
 - `/edit channel_id:<channel/thread> message_id:<message id> message:<message>` — edits a bot message with a private invocation, confirmation, and errors. Supports multiline text up to 2,000 characters.
 - Passive: messages containing “intbkty” get a boot reaction

@@ -219,7 +219,11 @@ describe("commands registry", () => {
       guild: message.guild,
       client: message.client,
       user: message.author,
-      options: { getString: (name) => name === "channel_id" ? targetId : "hello privately\n  world" },
+      options: {
+        getString: (name) => ({ channel_id: targetId, message: "hello privately\n  world" })[name] ?? null,
+        getBoolean: () => null,
+        getAttachment: () => null,
+      },
       reply: vi.fn(),
       deferReply: vi.fn(async () => {}),
       editReply: vi.fn(async () => {}),

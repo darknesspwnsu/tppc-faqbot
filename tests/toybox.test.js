@@ -240,7 +240,7 @@ describe("say slash command", () => {
     isAdminOrPrivileged.mockReturnValue(true);
   });
 
-  function setup({ thread = false, targetId = channelId, content = "Hello, world!" } = {}) {
+  function setup({ thread = false, targetId = channelId, content = "Hello, world!", replyTo = null, ping = null, silent = null } = {}) {
     const { register, slashHandlers, slashDefinitions } = makeRegister();
     registerToybox(register);
     const channel = {
@@ -264,7 +264,9 @@ describe("say slash command", () => {
       memberPermissions,
       client: { user: { id: "bot1" } },
       options: {
-        getString: vi.fn((name) => ({ channel_id: targetId, message: content })[name]),
+        getString: vi.fn((name) => ({ channel_id: targetId, message: content, reply_to: replyTo })[name] ?? null),
+        getBoolean: vi.fn((name) => ({ ping, silent })[name] ?? null),
+        getAttachment: vi.fn(() => null),
       },
       reply: vi.fn(async () => ({})),
       deferReply: vi.fn(async () => ({})),
@@ -278,14 +280,22 @@ describe("say slash command", () => {
     };
   }
 
-  it("registers a guild-only slash command with required ID/text options and privileged help", () => {
+  it("registers a guild-only slash command with required ID/text and optional reply controls and attachments", () => {
     const { definition } = setup();
 
     expect(definition.def).toMatchObject({ name: "say", dm_permission: false });
     expect(definition.def.options).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "channel_id", type: 3, required: true, min_length: 1, max_length: 101 }),
       expect.objectContaining({ name: "message", type: 3, required: true, min_length: 1, max_length: 2000 }),
+      expect.objectContaining({ name: "reply_to", type: 3, min_length: 17, max_length: 20 }),
+      expect.objectContaining({ name: "ping", type: 5 }),
+      expect.objectContaining({ name: "silent", type: 5 }),
+      expect.objectContaining({ name: "file", type: 11 }),
+      expect.objectContaining({ name: "file_2", type: 11 }),
     ]));
+    for (const name of ["reply_to", "ping", "silent", "file", "file_2"]) {
+      expect(definition.def.options.find((option) => option.name === name).required).not.toBe(true);
+    }
     expect(definition.opts).toMatchObject({ admin: true, adminCategory: "Fun" });
   });
 
@@ -358,7 +368,9 @@ describe("say slash command", () => {
     expect(channel.send).toHaveBeenCalledExactlyOnceWith(content);
 
     vi.clearAllMocks();
-    interaction.options.getString.mockImplementation((name) => name === "message" ? "a".repeat(2001) : channelId);
+    interaction.options.getString.mockImplementation((name) => ({
+      message: "a".repeat(2001), channel_id: channelId,
+    })[name] ?? null);
     await run();
     expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
     expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: "The message must be 2,000 characters or fewer." });
