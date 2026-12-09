@@ -7,8 +7,9 @@ and refunds are private to the invoking member. Public inventories include walle
 balances. The old `!shop`, `!points`, and `!pointsadmin`
 commands are no longer registered.
 
-Catalogue management remains `!shopadmin` (logical ID `shop.admin`); its configured
-prefix may be `?`. The public list randomizer remains `!shuffle` (logical ID
+Staff manage the catalogue with `/shopadmin` or `!shopadmin` (channel policy
+`shop.admin`). Slash replies are private. The prefix form replies in-channel
+and may use `?` depending on the server. The public list randomizer remains `!shuffle` (logical ID
 `rng.shuffle`). All commands register through the tool registry and appear in
 guild-aware help. Catalogue and wallet management require admin/privileged access.
 
@@ -21,7 +22,7 @@ command or allow operating another member's personal controls. Buttons and
 menus recheck the clicking member's access. Configure these policies under
 `shop.main` and `points.main` in `configs/command_exposure.js`.
 
-These shop-only rules do not change `/currency`, `!shopadmin`, or unrelated
+These shop-only rules do not change `/currency`, either form of `shopadmin`, or unrelated
 commands. Other servers keep their existing channel behavior until configured.
 
 ## Shuffle a list publicly
@@ -40,6 +41,25 @@ duplicates. Supports 2–200 entries. Results do not ping mentions; long results
 are attached as a text file. Uses a cryptographic Fisher–Yates shuffle.
 
 ## Staff setup
+
+Choose a subcommand under `/shopadmin`. Discord prompts for the fields shown below.
+
+| Subcommand | Fields | What it does |
+| --- | --- | --- |
+| `set` | `item_id`, `role`, `price`, `refund_percent`, `name` | Create a listing or edit its terms and display name. Select the Discord role from the picker. |
+| `list` | Optional `page` | Show eight listings per page in a card, including paused listings, IDs, roles, categories, prices, and refunds. |
+| `category` | `item_id`, `category` | Choose a category from the menu. |
+| `check` | `item_id` | Check role safety, appearance, and listing status. |
+| `pause` / `resume` | `item_id` | Hide a listing temporarily or put it back on sale. |
+| `delete` | `item_id` | Permanently remove the listing from the catalogue. |
+| `presets` / `preset` | Optional `page` for `presets`. Choose `preset` and `role` for `preset`. | Browse starter styles or bind one to a role. |
+| `help` | None | Show staff command help. |
+
+For example, `/shopadmin delete item_id:test-blue` and `!shopadmin delete test-blue`
+remove the same listing. The Discord role, member purchases, and original refund
+terms are preserved. If anyone still has a receipt, the original item ID and role
+can be relisted together. An unused test listing frees both its ID and its role
+for reuse.
 
 Deploy and restart the updated bot once to initialize the shared wallet. After
 that, catalogue changes take effect immediately without another restart.

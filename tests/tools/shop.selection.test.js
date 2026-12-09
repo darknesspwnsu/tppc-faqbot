@@ -129,7 +129,7 @@ describe("permanent cosmetic style selection", () => {
     const fixture = setup(receipts, ["123", "999"]);
     await fixture.run("buy red");
     expect([...fixture.member.roles.cache.keys()].sort()).toEqual(["456", "999"]);
-    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "red", {});
+    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "red", { roleId: "456" });
     expect(store.reservePurchase.mock.invocationCallOrder[0]).toBeLessThan(fixture.member.roles.add.mock.invocationCallOrder[0]);
     expect(store.finishPurchase).toHaveBeenCalledWith("g1", "u1", "red");
     expect(receipts).toEqual([owned(blue)]);
@@ -163,8 +163,34 @@ describe("permanent cosmetic style selection", () => {
     expect([...fixture.member.roles.cache.keys()]).toEqual(["456"]);
     expect(store.listItems).toHaveBeenCalledOnce();
     expect(store.reservePurchase).toHaveBeenCalledTimes(2);
+    expect(store.reservePurchase).toHaveBeenLastCalledWith("g1", "u1", "red", { roleId: "456", pendingOnly: true });
     expect(store.finishPurchase).toHaveBeenCalledExactlyOnceWith("g1", "u1", "red");
     expect(fixture.content()).toContain("Purchased and equipped **red**");
+  });
+
+  it("rejects a stale Buy quote before preflighting a replacement role with the same price", async () => {
+    const fixture = setup();
+    store.listItems.mockResolvedValue([{ ...blue, role_id: "456" }]);
+    await expect(purchase(fixture.message, "blue", { roleId: "123", price: 10, refundPercent: 0 })).rejects.toThrow(/changed/);
+    expect(fixture.message.guild.fetch).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+
+  it("requires the displayed pending receipt for inventory retries, even for a live listing", async () => {
+    const fixture = setup();
+    await expect(purchase(fixture.message, "blue", { roleId: "123", pendingOnly: true })).rejects.toThrow(/no longer pending/);
+    expect(store.listItems).not.toHaveBeenCalled();
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+    store.listPurchases.mockResolvedValue([{ ...blue, role_id: "456", state: "pending" }]);
+    await expect(purchase(fixture.message, "blue", { roleId: "123", pendingOnly: true })).rejects.toThrow(/changed/);
+    expect(store.reservePurchase).not.toHaveBeenCalled();
+  });
+
+  it("rejects an old Equip button after its item ID is purchased for another role", async () => {
+    const fixture = setup([owned({ ...blue, role_id: "456" })]);
+    await expect(selectStyle(fixture.message, "blue", "123")).rejects.toThrow(/changed/);
+    expect(fixture.member.roles.add).not.toHaveBeenCalled();
+    expect(fixture.member.roles.remove).not.toHaveBeenCalled();
   });
 
   it("can retry equipping after a role add succeeds but removing the previous style fails", async () => {

@@ -10,7 +10,7 @@ vi.mock("../../configs/command_exposure.js", () => ({
   DEFAULT_EXPOSURE: "bang", DEFAULT_SLASH_EXPOSURE: "on",
   COMMAND_EXPOSURE_BY_GUILD: { guild_q: { "shop.admin": "q" } },
   SLASH_EXPOSURE_BY_GUILD: {
-    guild_hidden: { shop: "off", inventory: "off", refund: "off", balance: "off", currency: "off" },
+    guild_hidden: { shop: "off", inventory: "off", refund: "off", balance: "off", currency: "off", shopadmin: "off" },
   },
   COMMAND_CHANNEL_POLICY_BY_GUILD: {},
 }));
@@ -49,10 +49,10 @@ beforeEach(() => {
 });
 
 describe("reward commands through the real command registry", () => {
-  it("registers the five slash definitions and keeps only catalogue administration on bang commands", () => {
+  it("registers catalogue administration on both slash and bang alongside the rewards commands", () => {
     const registry = buildCommandRegistry({});
-    expect(registry.slashDefs().map(def => def.name)).toEqual(["balance", "currency", "inventory", "refund", "shop"]);
-    expect(registry.listSlash()).toEqual(["balance", "currency", "inventory", "refund", "shop"]);
+    expect(registry.slashDefs().map(def => def.name)).toEqual(["balance", "currency", "inventory", "refund", "shop", "shopadmin"]);
+    expect(registry.listSlash()).toEqual(["balance", "currency", "inventory", "refund", "shop", "shopadmin"]);
     expect(registry.listBang()).toContain("!shopadmin");
     for (const name of ["!shop", "?shop", "!points", "?points", "!pointsadmin", "?pointsadmin", "!inventory", "!refund", "!balance", "!currency"]) {
       expect(registry.listBang()).not.toContain(name);
@@ -69,6 +69,7 @@ describe("reward commands through the real command registry", () => {
     }
     const lines = allLines(pages);
     expect(lines.some(line => line.startsWith("/currency — "))).toBe(false);
+    expect(lines.some(line => line.startsWith("/shopadmin — "))).toBe(false);
     expect(lines.some(line => line.startsWith("!shopadmin — "))).toBe(false);
     expect(pages.some(page => page.category === "Admin")).toBe(false);
     expect(getDb).not.toHaveBeenCalled();
@@ -80,6 +81,7 @@ describe("reward commands through the real command registry", () => {
     const pages = registry.helpModel("guild_visible", viewer("guild_visible"));
     const admin = pages.find(page => page.category === "Admin");
     expect(admin.lines.some(line => line.startsWith("/currency — "))).toBe(true);
+    expect(admin.lines.some(line => line.startsWith("/shopadmin — "))).toBe(true);
     expect(admin.lines.some(line => line.startsWith("!shopadmin — "))).toBe(true);
     for (const name of publicSlashCommands) {
       expect(allLines(pages).some(line => line.startsWith(`/${name} — `))).toBe(true);
@@ -94,6 +96,9 @@ describe("reward commands through the real command registry", () => {
       expect(hiddenLines.some(line => line.startsWith(`/${name} — `))).toBe(false);
     }
     isAdminOrPrivileged.mockReturnValue(true);
+    const hiddenStaff = allLines(registry.helpModel("guild_hidden", viewer("guild_hidden")));
+    expect(hiddenStaff.some(line => line.startsWith("/shopadmin — "))).toBe(false);
+    expect(hiddenStaff.some(line => line.startsWith("!shopadmin — "))).toBe(true);
     const qLines = allLines(registry.helpModel("guild_q", viewer("guild_q")));
     expect(qLines.some(line => line.startsWith("?shopadmin — "))).toBe(true);
     expect(qLines.some(line => line.startsWith("!shopadmin — "))).toBe(false);

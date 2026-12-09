@@ -3,13 +3,14 @@ import {
   MessageFlags, SectionBuilder, SeparatorBuilder, SeparatorSpacingSize,
   StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
 } from "discord.js";
-import { SHOP_ITEM_CATEGORIES } from "./shop_categories.js";
+import { SHOP_ITEM_CATEGORIES, shopCategoryLabel } from "./shop_categories.js";
 
 // Discord counts nested components toward a limit of 40, and all Text Display
 // content in a message toward 4,000 characters. Five concise rows leave room
 // for the heading, category picker, notice, and navigation on a narrow screen.
 export const SHOP_PAGE_SIZE = 5;
 export const REFUND_PAGE_SIZE = 25;
+const SHOP_ADMIN_PAGE_SIZE = 8;
 const SHOP_ACCENT = 0x7765e8;
 const INVENTORY_ACCENT = 0xf0ca67;
 const REFUND_ACCENT = 0xd8756a;
@@ -204,6 +205,29 @@ export function renderShop({
     button(ids, "inventory", undefined, "Inventory"), button(ids, "balance", undefined, "Balance"),
     ...(!view.total && view.category === "all" ? [button(ids, "shop", undefined, "Refresh shop")] : []),
   ]));
+}
+
+export function renderShopAdminList(items = [], pageRaw = 1) {
+  const page = Number(pageRaw ?? 1);
+  const view = paginate(items, page - 1, SHOP_ADMIN_PAGE_SIZE);
+  if (page !== view.page + 1) throw new RangeError(`Choose a page from 1 to ${view.pages}.`);
+
+  const container = new ContainerBuilder().setAccentColor(SHOP_ACCENT);
+  heading(container, "Shop listings");
+  for (const item of view.items) {
+    const id = plain(itemId(item), 32).replace(/`/g, "ˋ");
+    const category = shopCategoryLabel(categoryForItem(item));
+    container.addSeparatorComponents(divider());
+    container.addTextDisplayComponents(display([
+      `### ${text(itemName(item), 200)}`,
+      `\`${id}\` · ${roleName(item)} · ${category}`,
+      `**${points(item.price)} points** · ${points(item.refund_percent)}% refund · **${item.enabled ? "Enabled" : "Paused"}**`,
+    ].join("\n")));
+  }
+  if (!view.total) container.addTextDisplayComponents(display("No listings yet. Use `/shopadmin set` to add the first one."));
+  container.addSeparatorComponents(divider());
+  container.addTextDisplayComponents(display(`-# Page ${page} of ${view.pages} · ${view.total} ${view.total === 1 ? "listing" : "listings"}`));
+  return payload(container);
 }
 
 export function renderInventory({ purchases = [], balance = 0, equippedRoleIds = new Set(), page = 0, ids, avatarUrl, displayName, notice: message } = {}) {

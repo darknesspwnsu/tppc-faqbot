@@ -80,8 +80,14 @@ export async function purchase(message, itemId, expected = {}) {
   const receipts = await store.listPurchases(guildId, userId);
   requireSettledPurchases(receipts, itemId);
   const receipt = receipts.find(row => row.item_id === itemId);
+  if (expected.pendingOnly && receipt?.state !== "pending") {
+    throw new store.ShopError("That purchase is no longer pending. Open /inventory to see your collection.");
+  }
   const item = receipt || (await store.listItems(guildId)).find(row => row.item_id === itemId && row.enabled);
   if (!item) throw new store.ShopError("This item is unavailable.");
+  if (expected.roleId !== undefined && item.role_id !== expected.roleId) {
+    throw new store.ShopError("This style changed since you opened the panel. Open /shop or /inventory again.");
+  }
   await refreshGuild(message.guild);
   const role = await message.guild.roles.fetch(item.role_id, { force: true });
   validateCosmeticRole(role, message.guild);
@@ -89,7 +95,9 @@ export async function purchase(message, itemId, expected = {}) {
   const member = await message.guild.members.fetch({ user: userId, force: true });
   if (!receipt && member.roles.cache.has(role.id)) throw new store.ShopError("You already have this role outside the shop; you cannot buy or refund it here.");
   const removeIds = await rolesToRemove(message.guild, member, receipts, role.id);
-  const row = await store.reservePurchase(guildId, userId, itemId, expected);
+  const quote = { ...expected, roleId: role.id };
+  if (receipt) quote.pendingOnly = true;
+  const row = await store.reservePurchase(guildId, userId, itemId, quote);
   try {
     await applyStyle(member, row.role_id, removeIds);
     await store.finishPurchase(guildId, userId, itemId);
@@ -100,11 +108,14 @@ export async function purchase(message, itemId, expected = {}) {
   return `Purchased and equipped **${itemId}** permanently for **${row.price} points**. Your other styles remain owned. Refund: **${Math.floor(row.price * row.refund_percent / 100)} points**.`;
 }
 
-export async function selectStyle(message, itemId) {
+export async function selectStyle(message, itemId, expectedRoleId) {
   const receipts = await store.listPurchases(message.guildId, message.author.id);
   requireSettledPurchases(receipts);
   const receipt = itemId && receipts.find(row => row.item_id === itemId && row.state === "owned");
   if (itemId && !receipt) throw new store.ShopError("You must own this style before equipping it. Open /inventory to see your collection.");
+  if (receipt && expectedRoleId !== undefined && receipt.role_id !== expectedRoleId) {
+    throw new store.ShopError("This style changed since you opened your inventory. Open /inventory again.");
+  }
   await refreshGuild(message.guild);
   const member = await message.guild.members.fetch({ user: message.author.id, force: true });
   if (receipt) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ButtonStyle, ComponentType, MessageFlags } from "discord.js";
 import {
   categoryForItem, inventoryPage, refundablePurchases, refundAmount,
-  renderInventory, renderRefundConfirmation, renderRefundPicker, renderShop,
+  renderInventory, renderRefundConfirmation, renderRefundPicker, renderShop, renderShopAdminList,
   shopCategories, shopPage,
 } from "../../tools/shop_ui.js";
 
@@ -216,6 +216,53 @@ describe("native public shop panel", () => {
     expect(componentsOf(payload, ComponentType.Button).filter(button => button.custom_id.startsWith("test:buy:"))).toHaveLength(5);
     expect(textOf(payload)).not.toContain("@everyone");
     expect(textOf(payload)).not.toContain("<@123>");
+  });
+});
+
+describe("staff shop list", () => {
+  it("includes both enabled and paused listings with their exact terms and effective categories", () => {
+    const payload = renderShopAdminList([
+      item("swift", { name: "Swift", refund_percent: 100, category: "basic" }),
+      item("sunset", { name: "Sunset", price: 50, role_id: "456", enabled: 0 }),
+    ]);
+    expectDiscordLimits(payload);
+    expect(payload.components[0].type).toBe(ComponentType.Container);
+    const rows = componentsOf(payload, ComponentType.TextDisplay).map(row => row.content);
+    expect(rows).toContain("### Swift\n`swift` · <@&123> · Basic icons\n**10 points** · 100% refund · **Enabled**");
+    expect(rows).toContain("### Sunset\n`sunset` · <@&456> · Name colours\n**50 points** · 0% refund · **Paused**");
+    expect(rows.at(-1)).toContain("Page 1 of 1 · 2 listings");
+  });
+
+  it("keeps eight full Unicode names and IDs visible per page and accepts a one-based page number", () => {
+    const name = "😀".repeat(80);
+    const rows = Object.freeze(Array.from({ length: 9 }, (_, i) => Object.freeze(item(`${"a".repeat(31)}${i}`, {
+      name, role_id: "1234567890123456789", price: 1_000_000, refund_percent: 100,
+    }))));
+    const first = renderShopAdminList(rows);
+    const second = renderShopAdminList(rows, "2");
+    expectDiscordLimits(first);
+    expectDiscordLimits(second);
+    expect(textOf(first).isWellFormed()).toBe(true);
+    expect(textOf(first).split(name)).toHaveLength(9);
+    for (const row of rows.slice(0, 8)) expect(textOf(first)).toContain(`\`${row.item_id}\``);
+    expect(textOf(first)).not.toContain(rows[8].item_id);
+    expect(textOf(second)).toContain(rows[8].item_id);
+    expect(textOf(second)).toContain("Page 2 of 2 · 9 listings");
+    for (const page of [0, -1, 3, "oops", 1.5]) {
+      expect(() => renderShopAdminList(rows, page)).toThrow("Choose a page from 1 to 2.");
+    }
+  });
+
+  it("escapes custom listing names and provides a useful empty page", () => {
+    const panel = renderShopAdminList([item("odd", { name: "**@everyone**\n<@&789>" })]);
+    expectDiscordLimits(panel);
+    expect(textOf(panel)).not.toContain("@everyone");
+    expect(textOf(panel)).not.toContain("<@&789>");
+    expect(textOf(panel)).toContain("Other items");
+    const empty = renderShopAdminList([]);
+    expectDiscordLimits(empty);
+    expect(textOf(empty)).toContain("No listings yet");
+    expect(textOf(empty)).toContain("Page 1 of 1 · 0 listings");
   });
 });
 

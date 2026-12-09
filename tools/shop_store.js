@@ -42,8 +42,21 @@ export async function saveItem(guildId, userId, item) {
         if (err.code === "ER_DUP_ENTRY") throw new ShopError("That role already has a shop listing. Edit the existing item instead.");
         throw err;
       }
+      // The insert locks both unique listing keys. A checkout for an older
+      // binding must have committed before that old listing could be deleted.
+      const [conflicts] = await db.execute(
+        `SELECT 1 FROM shop_purchases WHERE guild_id = ? AND
+          ((item_id = ? AND role_id <> ?) OR (role_id = ? AND item_id <> ?)) LIMIT 1`,
+        [guildId, item.id, item.roleId, item.roleId, item.id]
+      );
+      if (conflicts.length) throw new ShopError("An existing purchase uses this item ID or role. Relist the original item ID and role together, or choose a new ID and role.");
     }
   });
+}
+
+export async function deleteItem(guildId, itemId) {
+  const [result] = await getDb().execute("DELETE FROM shop_items WHERE guild_id = ? AND item_id = ?", [guildId, itemId]);
+  if (!result.affectedRows) throw new ShopError("Item not found.");
 }
 
 export async function setItemEnabled(guildId, itemId, enabled, userId) {
@@ -68,14 +81,20 @@ export async function reservePurchase(guildId, userId, itemId, expected = {}) {
     const [items] = await db.execute("SELECT * FROM shop_items WHERE guild_id = ? AND item_id = ? FOR UPDATE", [guildId, itemId]);
     const [receipts] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     if (receipts.length) {
-      if (receipts[0].state === "pending") return receipts[0];
-      throw new ShopError("You already own this item or have a refund in progress. Open /inventory to view your purchases.");
+      const receipt = receipts[0];
+      if (receipt.state !== "pending") throw new ShopError("You already own this item or have a refund in progress. Open /inventory to view your purchases.");
+      if (expected.roleId !== undefined && receipt.role_id !== expected.roleId) {
+        throw new ShopError("This listing changed since you opened the shop. Open /inventory to retry your pending purchase.");
+      }
+      return receipt;
     }
+    if (expected.pendingOnly) throw new ShopError("No pending purchase to retry. Open /inventory to view your current purchases.");
     const item = items[0];
     if (!item || !item.enabled) throw new ShopError("This item is unavailable.");
-    if ((expected.price !== undefined && Number(item.price) !== expected.price) ||
+    if ((expected.roleId !== undefined && item.role_id !== expected.roleId) ||
+        (expected.price !== undefined && Number(item.price) !== expected.price) ||
         (expected.refundPercent !== undefined && Number(item.refund_percent) !== expected.refundPercent)) {
-      throw new ShopError("This listing changed since you opened the shop. Open /shop again to review its current price and refund terms.");
+      throw new ShopError("This listing changed since you opened the shop. Open /shop again to review its role, price and refund terms.");
     }
     const [result] = await db.execute("UPDATE points_wallets SET balance = balance - ? WHERE guild_id = ? AND user_id = ? AND balance >= ?", [item.price, guildId, userId, item.price]);
     if (!result.affectedRows) throw new ShopError(`You need ${item.price} points.`);
@@ -96,6 +115,9 @@ export async function beginRefund(guildId, userId, itemId, expected = {}) {
     const [rows] = await db.execute("SELECT * FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ? FOR UPDATE", [guildId, userId, itemId]);
     const row = rows[0];
     if (!row) throw new ShopError("You have no purchase to refund.");
+    if (expected.roleId !== undefined && row.role_id !== expected.roleId) {
+      throw new ShopError("This purchase changed since you reviewed the refund. Open /refund again to review the current role.");
+    }
     if (row.state === "pending") row.refund_percent = 100;
     if (!row.refund_percent) throw new ShopError("This purchase is non-refundable.");
     if (expected.amount !== undefined && Math.floor(Number(row.price) * Number(row.refund_percent) / 100) !== expected.amount) {

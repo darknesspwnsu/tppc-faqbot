@@ -163,7 +163,7 @@ describe("shop slash panels", () => {
     const second = await fixture.click(shop, "shop_page", { value: "1" });
     expect(buyItems(second)).toEqual(["a"]);
     await fixture.click(shop, "buy", { value: "f" });
-    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.anything(), "f", { price: 20, refundPercent: 50 });
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.anything(), "f", { roleId: "706", price: 20, refundPercent: 50 });
   });
 
   it("opens /inventory publicly with the caller's wallet, receipts, and equipped state", async () => {
@@ -179,6 +179,20 @@ describe("shop slash panels", () => {
     expect(actions.selectStyle).not.toHaveBeenCalled();
   });
 
+  it("uses the receipt’s role name and role ID when an owned listing was removed", async () => {
+    const fixture = setup();
+    fixture.guild.roles = { cache: new Map([["123", { name: "Blue Comet" }]]) };
+    store.listItems.mockResolvedValue([]);
+    store.listPurchases.mockResolvedValue([{ ...owned(blue), name: undefined }]);
+    const inventory = await fixture.open("inventory");
+    expect(textOf(inventory.payload)).toContain("Blue Comet");
+    await fixture.click(inventory, "equip", { value: "blue" });
+    expect(actions.selectStyle).toHaveBeenCalledWith(expect.anything(), "blue", "123");
+    const picker = await fixture.open("refund");
+    const options = flatten(picker.payload).find(row => row.custom_id?.endsWith(":refund_select")).options;
+    expect(options[0].label).toBe("Blue Comet");
+  });
+
   it("opens /refund privately with only eligible receipts and waits for explicit confirmation", async () => {
     store.listPurchases.mockResolvedValue([owned(blue, { refund_percent: 0 }), owned(red), owned(item("pending"), { state: "pending", refund_percent: 0 })]);
     const fixture = setup();
@@ -192,7 +206,7 @@ describe("shop slash panels", () => {
     expect(textOf(confirmation.payload)).toContain("You receive **12 points**");
     expect(actions.refund).not.toHaveBeenCalled();
     const done = await fixture.click(confirmation, "refund_confirm", { value: "red" });
-    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OWNER }) }), "red", { amount: 12 });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OWNER }) }), "red", { roleId: "456", amount: 12 });
     expect(textOf(done.payload)).toContain("Refunded your purchase");
   });
 
@@ -242,7 +256,7 @@ describe("public browsing and private checkout destinations", () => {
     const retried = await fixture.click(inventory, "retry", { value: "blue" });
     expect(retried.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
     expect(retried.interaction.deferUpdate).not.toHaveBeenCalled();
-    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ author: expect.objectContaining({ id: OWNER }) }), "blue");
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ author: expect.objectContaining({ id: OWNER }) }), "blue", { roleId: "123", pendingOnly: true });
     expect(inventory.interaction.editReply).toHaveBeenCalledOnce();
     expect(retried.messageId).not.toBe(inventory.messageId);
   });
@@ -252,7 +266,7 @@ describe("public browsing and private checkout destinations", () => {
     const buyer = await fixture.click(shop, "buy", { value: "blue", user: { id: OTHER, username: "Buyer", displayAvatarURL: () => avatarUrl } });
     expect(buyer.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
     expect(buyer.interaction.deferUpdate).not.toHaveBeenCalled();
-    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OTHER }) }), "blue", { price: 10, refundPercent: 50 });
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guildId: GUILD, author: expect.objectContaining({ id: OTHER }) }), "blue", { roleId: "123", price: 10, refundPercent: 50 });
     expect(store.listPurchases).toHaveBeenCalledWith(GUILD, OTHER);
     expect(shop.interaction.editReply).toHaveBeenCalledOnce();
     expect(buyer.messageId).not.toBe(shop.messageId);
@@ -284,7 +298,7 @@ describe("public browsing and private checkout destinations", () => {
     expect(shop.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(shop.interaction.deferUpdate).not.toHaveBeenCalled();
     await fixture.click(shop, "buy", { value: "red", user: { id: OTHER } });
-    expect(actions.purchase).toHaveBeenLastCalledWith(expect.objectContaining({ author: expect.objectContaining({ id: OTHER }) }), "red", { price: 25, refundPercent: 50 });
+    expect(actions.purchase).toHaveBeenLastCalledWith(expect.objectContaining({ author: expect.objectContaining({ id: OTHER }) }), "red", { roleId: "456", price: 25, refundPercent: 50 });
   });
 
   it("opens refunds privately from public inventory and returns to a public inventory", async () => {
@@ -310,13 +324,13 @@ describe("public browsing and private checkout destinations", () => {
     await fixture.click(shop, "shop_page", { value: "1" });
     release();
     await buying;
-    expect(actions.purchase).toHaveBeenCalledWith(expect.anything(), "blue", { price: 10, refundPercent: 50 });
+    expect(actions.purchase).toHaveBeenCalledWith(expect.anything(), "blue", { roleId: "123", price: 10, refundPercent: 50 });
   });
 
   it("does not replace an old visible Buy button's price while a refreshed panel is still being sent", async () => {
     const fixture = setup();
     const shop = await fixture.open("shop");
-    store.listItems.mockResolvedValue([{ ...blue, price: 30 }, red]);
+    store.listItems.mockResolvedValue([{ ...blue, price: 30, role_id: "999" }, red]);
     const navigation = fixture.clickInteraction(shop, "shop_category", { values: ["other"] });
     let release;
     navigation.editReply.mockImplementationOnce(async () => {
@@ -329,7 +343,7 @@ describe("public browsing and private checkout destinations", () => {
     try {
       const buyer = await fixture.click(shop, "buy", { value: "blue" });
       if (actions.purchase.mock.calls.length) {
-        expect(actions.purchase.mock.lastCall[2]).toEqual({ price: 10, refundPercent: 50 });
+        expect(actions.purchase.mock.lastCall[2]).toEqual({ roleId: "123", price: 10, refundPercent: 50 });
       } else {
         expect(textOf(buyer.payload)).toMatch(/expired|refresh|again|changed|page/i);
       }
@@ -480,6 +494,18 @@ describe("session ownership, context, and current policy", () => {
 });
 
 describe("refund confirmation races", () => {
+  it("requires a fresh refund selection when the role changes at the same refund amount", async () => {
+    store.listPurchases.mockResolvedValue([owned(red)]);
+    const fixture = setup();
+    const picker = await fixture.open("refund");
+    store.listPurchases.mockResolvedValue([owned(red, { role_id: "999" })]);
+    const refreshed = await fixture.click(picker, "refund_select", { values: ["red"] });
+    expect(flatten(refreshed.payload).some(row => row.custom_id?.includes(":refund_confirm:"))).toBe(false);
+    const confirmation = await fixture.click(refreshed, "refund_select", { values: ["red"] });
+    await fixture.click(confirmation, "refund_confirm", { value: "red" });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { roleId: "999", amount: 12 });
+  });
+
   it("consumes an approval before awaiting ACK so duplicate clicks cannot refund twice", async () => {
     store.listPurchases.mockResolvedValue([owned(red)]);
     const fixture = setup();
@@ -516,7 +542,7 @@ describe("refund confirmation races", () => {
     expect(textOf(result.payload)).toContain("Review the refund amount before confirming");
     expect(actions.refund).not.toHaveBeenCalled();
     await fixture.click(newConfirmation, "refund_confirm", { value: "red" });
-    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { amount: 20 });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { roleId: "456", amount: 20 });
   });
 
   it("keeps an in-flight old refund approval bound to its reviewed amount while a newer quote opens", async () => {
@@ -543,6 +569,6 @@ describe("refund confirmation races", () => {
       release();
       await approving;
     }
-    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { amount: 10 });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(expect.anything(), "red", { roleId: "456", amount: 10 });
   });
 });

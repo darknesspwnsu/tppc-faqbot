@@ -174,6 +174,87 @@ describe.skipIf(!enabled)("shared wallet and shop transactions with MySQL", () =
     expect((await shop.balances(otherGuild, "u1")).points).toBe(0);
   });
 
+  it.each(["pending", "owned", "refunding"])("deletes a listing while preserving its %s receipt and role binding", async state => {
+    await shop.reservePurchase(guild, "u1", "blue");
+    if (state !== "pending") await shop.finishPurchase(guild, "u1", "blue");
+    if (state === "refunding") await shop.beginRefund(guild, "u1", "blue");
+    const before = await shop.listPurchases(guild, "u1");
+    await shop.saveItem(otherGuild, "staff", listing);
+    await shop.deleteItem(guild, "blue");
+    await expect(shop.deleteItem(guild, "blue")).rejects.toThrow("Item not found");
+    expect(await shop.listItems(guild)).toEqual([]);
+    expect(await shop.listItems(otherGuild)).toHaveLength(1);
+    expect(await shop.listPurchases(guild, "u1")).toEqual(before);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 20 });
+    await expect(shop.reservePurchase(guild, "new-user", "blue")).rejects.toThrow("unavailable");
+    if (state === "pending") {
+      await expect(shop.reservePurchase(guild, "u1", "blue", { roleId: "456" })).rejects.toThrow("listing changed");
+      expect(await shop.reservePurchase(guild, "u1", "blue", { roleId: "123" })).toEqual(before[0]);
+    }
+    await expect(shop.saveItem(guild, "staff", { ...listing, id: "different" })).rejects.toThrow("existing purchase");
+    await expect(shop.saveItem(guild, "staff", { ...listing, roleId: "456" })).rejects.toThrow("existing purchase");
+    expect(await shop.listItems(guild)).toEqual([]);
+    await shop.saveItem(guild, "staff", { ...listing, price: 45, refundPercent: 0 });
+    expect(await shop.listPurchases(guild, "u1")).toEqual(before);
+    await shop.deleteItem(guild, "blue");
+    if (state !== "refunding") await shop.beginRefund(guild, "u1", "blue");
+    const amount = state === "pending" ? 10 : 5;
+    expect(await shop.finishRefund(guild, "u1", "blue")).toEqual({ amount, currency: "points" });
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 20 + amount });
+    await shop.saveItem(guild, "staff", { ...listing, roleId: "456" });
+    expect((await shop.listItems(guild))[0].role_id).toBe("456");
+  });
+
+  it("rejects an old Buy quote after replacing a deleted listing with a different role at the same price", async () => {
+    await shop.deleteItem(guild, "blue");
+    await shop.saveItem(guild, "staff", { ...listing, roleId: "456" });
+    const staleQuote = { roleId: "123", price: 10, refundPercent: 50 };
+    await expect(shop.reservePurchase(guild, "u1", "blue", staleQuote)).rejects.toThrow("listing changed");
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+    expect(await shop.listPurchases(guild, "u1")).toEqual([]);
+  });
+
+  it("keeps a stale inventory retry from charging again after a pending purchase was cancelled", async () => {
+    const expected = { pendingOnly: true, roleId: "123" };
+    await shop.reservePurchase(guild, "u1", "blue");
+    expect(await shop.reservePurchase(guild, "u1", "blue", expected)).toMatchObject({ state: "pending" });
+    await shop.beginRefund(guild, "u1", "blue");
+    await shop.finishRefund(guild, "u1", "blue");
+    await expect(shop.reservePurchase(guild, "u1", "blue", expected)).rejects.toThrow("No pending purchase");
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+    expect(await shop.listPurchases(guild, "u1")).toEqual([]);
+  });
+
+  it("rejects a stale refund confirmation for a replacement role at the same refund amount", async () => {
+    await shop.reservePurchase(guild, "u1", "blue");
+    await shop.finishPurchase(guild, "u1", "blue");
+    await shop.beginRefund(guild, "u1", "blue", { roleId: "123", amount: 5 });
+    await shop.finishRefund(guild, "u1", "blue");
+    await shop.deleteItem(guild, "blue");
+    await shop.saveItem(guild, "staff", { ...listing, roleId: "456" });
+    await shop.reservePurchase(guild, "u1", "blue");
+    await shop.finishPurchase(guild, "u1", "blue");
+    await expect(shop.beginRefund(guild, "u1", "blue", { roleId: "123", amount: 5 })).rejects.toThrow("purchase changed");
+    expect(await shop.listPurchases(guild, "u1")).toMatchObject([{ role_id: "456", state: "owned" }]);
+    expect(await shop.balances(guild, "u1")).toEqual({ points: 15 });
+  });
+
+  it("serializes checkout against deletion and keeps every paid receipt", async () => {
+    const [buy, deletion] = await Promise.allSettled([
+      shop.reservePurchase(guild, "u1", "blue"), shop.deleteItem(guild, "blue"),
+    ]);
+    expect(deletion.status).toBe("fulfilled");
+    expect(await shop.listItems(guild)).toEqual([]);
+    if (buy.status === "fulfilled") {
+      expect(await shop.balances(guild, "u1")).toEqual({ points: 20 });
+      expect(await shop.listPurchases(guild, "u1")).toMatchObject([{ role_id: "123", state: "pending" }]);
+    } else {
+      expect(buy.reason.message).toContain("unavailable");
+      expect(await shop.balances(guild, "u1")).toEqual({ points: 30 });
+      expect(await shop.listPurchases(guild, "u1")).toEqual([]);
+    }
+  });
+
   it("pools mixed-source awards and keeps source scores through spending and resets", async () => {
     const winners = [{ userId: "u1", displayName: "User" }];
     await awardPoints({ guildId: guild, source: "trivia", winners, points: 10 });

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MessageFlags } from "discord.js";
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPrivilegedRole: vi.fn(() => false) }));
 vi.mock("../../tools/shop_store.js", async importOriginal => {
   const original = await importOriginal();
   return { ...original, listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(), saveItem: vi.fn(),
-    setItemEnabled: vi.fn(), setItemCategory: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
+    setItemEnabled: vi.fn(), setItemCategory: vi.fn(), deleteItem: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
 });
 import { registerShop, parseListing, validateCosmeticRole } from "../../tools/shop.js";
 import * as store from "../../tools/shop_store.js";
@@ -13,7 +14,8 @@ import { purchase, refund, selectStyle, withShopActionLock } from "../../tools/s
 
 function setup() {
   const handlers = {};
-  registerShop({ expose: def => { handlers[def.name] = def.handler; }, slash: vi.fn(), component: vi.fn() });
+  const slash = {};
+  registerShop({ expose: def => { handlers[def.name] = def.handler; }, slash: (def, handler) => { slash[def.name] = handler; }, component: vi.fn() });
   const role = { id: "123", managed: false, editable: true, permissions: { bitfield: 0n } };
   const member = { roles: { cache: new Map(), add: vi.fn(), remove: vi.fn() } };
   const message = {
@@ -36,7 +38,16 @@ function setup() {
       await message.reply({ content: err.message });
     }
   };
-  return { handlers, message, role, member, run };
+  const runSlashAdmin = async (sub, options = {}) => {
+    const interaction = {
+      guildId: message.guildId, guild: message.guild, user: message.author,
+      options: { getSubcommand: () => sub, getInteger: key => options[key], getString: key => options[key], getRole: key => options[key] },
+      deferReply: vi.fn(async () => { interaction.deferred = true; }), editReply: vi.fn(), reply: vi.fn(),
+    };
+    await slash.shopadmin({ interaction });
+    return interaction;
+  };
+  return { handlers, message, role, member, run, runSlashAdmin };
 }
 const item = { item_id: "blue", role_id: "123", enabled: 1, price: 10, currency: "points", refund_percent: 50, name: "Blue badge" };
 
@@ -87,8 +98,10 @@ describe("shop configuration and permissions", () => {
 
     await handlers.shopadmin({ message, rest: "list", cmd: "!shopadmin" });
 
-    const content = message.reply.mock.lastCall[0].content;
-    expect(content.length).toBeLessThanOrEqual(2000);
+    const panel = message.reply.mock.lastCall[0];
+    const content = panel.components[0].components.map(component => component.content || "").join("\n");
+    expect(panel.flags).toBe(MessageFlags.IsComponentsV2);
+    expect(content.length).toBeLessThanOrEqual(4000);
     expect(content.isWellFormed()).toBe(true);
     for (const row of rows) {
       expect(content).toContain(`\`${row.item_id}\``);
@@ -100,16 +113,47 @@ describe("shop configuration and permissions", () => {
       expect(write).not.toHaveBeenCalled();
     }
   });
-  it("keeps ordinary ASCII staff listing output unchanged", async () => {
-    const { handlers, message } = setup();
+  it("delivers the same boxed admin list through bang and slash", async () => {
+    const { handlers, message, runSlashAdmin } = setup();
     isAdminOrPrivileged.mockReturnValue(true);
 
     await handlers.shopadmin({ message, rest: "list", cmd: "!shopadmin" });
 
-    expect(message.reply).toHaveBeenCalledExactlyOnceWith({
-      content: "**Shop configuration (1/1)**\n`blue` — Blue badge — 10 points, 50% refund — enabled",
-      allowedMentions: { parse: [], repliedUser: false },
+    const panel = message.reply.mock.lastCall[0];
+    expect(panel.flags).toBe(MessageFlags.IsComponentsV2);
+    const interaction = await runSlashAdmin("list");
+    expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(panel);
+  });
+  it("saves named slash fields with the same role safety and input checks as bang", async () => {
+    const { role, runSlashAdmin } = setup();
+    isAdminOrPrivileged.mockReturnValue(true);
+    const fields = { item_id: "blue", role, price: 25, refund_percent: 100, name: "Blue Badge" };
+    await runSlashAdmin("set", { ...fields, item_id: "blue 123 1" });
+    expect(store.saveItem).not.toHaveBeenCalled();
+    role.managed = true;
+    await runSlashAdmin("set", fields);
+    expect(store.saveItem).not.toHaveBeenCalled();
+    role.managed = false;
+    await runSlashAdmin("set", fields);
+    expect(store.saveItem).toHaveBeenCalledExactlyOnceWith("g1", "u1", {
+      id: "blue", roleId: "123", price: 25, refundPercent: 100, name: "Blue Badge",
     });
+  });
+  it("deletes the exact guild listing through both staff commands", async () => {
+    const { handlers, message, runSlashAdmin } = setup();
+    await runSlashAdmin("delete", { item_id: "blue" });
+    await handlers.shopadmin({ message, rest: "delete blue", cmd: "!shopadmin" });
+    expect(store.deleteItem).not.toHaveBeenCalled();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await handlers.shopadmin({ message, rest: "delete blue extra", cmd: "!shopadmin" });
+    expect(store.deleteItem).not.toHaveBeenCalled();
+    await handlers.shopadmin({ message, rest: "delete blue", cmd: "!shopadmin" });
+    expect(store.deleteItem).toHaveBeenCalledExactlyOnceWith("g1", "blue");
+    await runSlashAdmin("delete", { item_id: "red" });
+    expect(store.deleteItem).toHaveBeenLastCalledWith("g1", "red");
+    expect(store.setItemEnabled).not.toHaveBeenCalled();
+    expect(message.guild.roles.fetch).not.toHaveBeenCalled();
   });
   it("rejects privileged, managed, everyone, inaccessible, and channel-granting roles", () => {
     const { role, message } = setup();
@@ -270,7 +314,7 @@ describe("shop role delivery and recovery", () => {
   it("reserves points before delivery and records a completed purchase", async () => {
     const { run, member } = setup();
     await run("buy blue");
-    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "blue", {});
+    expect(store.reservePurchase).toHaveBeenCalledWith("g1", "u1", "blue", { roleId: "123" });
     expect(member.roles.add).toHaveBeenCalledWith("123", expect.any(String));
     expect(store.finishPurchase).toHaveBeenCalledWith("g1", "u1", "blue");
   });
