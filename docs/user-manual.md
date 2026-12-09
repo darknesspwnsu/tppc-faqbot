@@ -93,7 +93,10 @@ Create and view “is trading” and “is looking for” lists.
 
 **Invalid input:**
 - Missing list text on add → usage hint
+- Saving or appending a list that would exceed 25 lines (including blank lines) → asks you to shorten your list and try again; your saved list stays unchanged
 - Clearing when empty → “Nothing to clear!”
+
+Existing lists over 25 lines remain viewable and can be cleared or replaced with a list of 25 lines or fewer.
 
 ---
 

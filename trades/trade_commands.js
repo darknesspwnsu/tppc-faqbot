@@ -13,6 +13,12 @@ import { getMentionedUsers } from "../shared/mentions.js";
 
 /* --------------------------------- helpers -------------------------------- */
 
+const MAX_TEXT_LIST_LINES = 25;
+
+function exceedsTextListLineLimit(text) {
+  return text.split(/\r\n|\r|\n/).length > MAX_TEXT_LIST_LINES;
+}
+
 function mention(id) {
   return `<@${id}>`;
 }
@@ -51,6 +57,7 @@ function makeTextListHandler(kind, label, opts = {}) {
   // - shortcutAdd: boolean
   // - shortcutDel: boolean
   const pretty = kind === "ft" ? "Trading" : "Looking-for";
+  const lineLimitMessage = `${pretty} lists can have at most ${MAX_TEXT_LIST_LINES} lines. Please shorten your list and try again.`;
   const helpLine =
     kind === "ft"
       ? "!ft add <list> | !ft append <list> | !ft del | !ft [@user...] — is trading list"
@@ -127,6 +134,11 @@ function makeTextListHandler(kind, label, opts = {}) {
       });
 
       const nextText = appendListText(existing, text);
+      if (exceedsTextListLineLimit(nextText)) {
+        await message.reply(lineLimitMessage);
+        return;
+      }
+
       await setUserText({
         guildId: message.guild.id,
         userId: message.author.id,
@@ -145,6 +157,11 @@ function makeTextListHandler(kind, label, opts = {}) {
 
       if (!text) {
         await message.reply(`Usage: \`${baseCmd} add <list>\``);
+        return;
+      }
+
+      if (exceedsTextListLineLimit(text)) {
+        await message.reply(lineLimitMessage);
         return;
       }
 

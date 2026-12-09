@@ -153,4 +153,131 @@ describe("trade_commands.js", () => {
       })
     );
   });
+
+  describe.each(["ft", "lf"])("%s line limit", (kind) => {
+    function makeList(lineCount, separator = "\n") {
+      return Array.from({ length: lineCount }, (_, i) => `pokemon ${i + 1}`).join(separator);
+    }
+
+    function setup(command = kind) {
+      const register = makeRegister();
+      registerTradeCommands(register);
+      return { handler: getHandler(register, command), message: makeMessage() };
+    }
+
+    function expectLimitReply(message) {
+      expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("25 lines"));
+      expect(message.reply).toHaveBeenCalledWith(expect.stringMatching(/shorten.*try again/i));
+      expect(dbMocks.setUserText).not.toHaveBeenCalled();
+      expect(dbMocks.deleteUserText).not.toHaveBeenCalled();
+    }
+
+    it.each([kind, `${kind}add`])("accepts exactly 25 lines through %s", async (command) => {
+      const { handler, message } = setup(command);
+      const text = makeList(25, "\r\n");
+      const rest = command === kind ? `add ${text}` : text;
+
+      await handler({ message, rest, cmd: `?${command}` });
+
+      expect(dbMocks.setUserText).toHaveBeenCalledWith({
+        guildId: "g1", userId: "u1", kind, text,
+      });
+    });
+
+    it.each([kind, `${kind}add`])("rejects 26 lines through %s without replacing the list", async (command) => {
+      const { handler, message } = setup(command);
+      const text = makeList(26);
+      const rest = command === kind ? `add ${text}` : text;
+
+      await handler({ message, rest, cmd: `?${command}` });
+
+      expectLimitReply(message);
+    });
+
+    it("counts interior blank lines toward the limit", async () => {
+      const { handler, message } = setup();
+      const text = `${makeList(24)}\n\npikachu`;
+
+      await handler({ message, rest: `add ${text}`, cmd: `?${kind}` });
+
+      expectLimitReply(message);
+    });
+
+    it("accepts an append whose resulting list has exactly 25 lines", async () => {
+      const { handler, message } = setup();
+      const existing = makeList(24);
+      dbMocks.getUserText.mockResolvedValueOnce(existing);
+
+      await handler({ message, rest: "append pikachu", cmd: `?${kind}` });
+
+      expect(dbMocks.setUserText).toHaveBeenCalledWith({
+        guildId: "g1", userId: "u1", kind, text: `${existing}\npikachu`,
+      });
+    });
+
+    it("rejects an append that makes the resulting list exceed 25 lines", async () => {
+      const { handler, message } = setup();
+      dbMocks.getUserText.mockResolvedValueOnce(makeList(25));
+
+      await handler({ message, rest: "append pikachu", cmd: `?${kind}` });
+
+      expectLimitReply(message);
+    });
+
+    it("rejects more than 25 lines when appending to an empty list", async () => {
+      const { handler, message } = setup();
+      dbMocks.getUserText.mockResolvedValueOnce(null);
+
+      await handler({ message, rest: `append ${makeList(26)}`, cmd: `?${kind}` });
+
+      expectLimitReply(message);
+    });
+
+    it("keeps oversized existing lists readable without changing them", async () => {
+      const { handler, message } = setup();
+      const existing = makeList(26);
+      dbMocks.getUserText.mockResolvedValueOnce(existing);
+
+      await handler({ message, rest: "", cmd: `?${kind}` });
+
+      expect(message.channel.send).toHaveBeenCalledWith(expect.objectContaining({
+        content: `<@u1> ${kind === "ft" ? "is trading" : "is looking for"}: ${existing}`,
+      }));
+      expect(dbMocks.setUserText).not.toHaveBeenCalled();
+      expect(dbMocks.deleteUserText).not.toHaveBeenCalled();
+    });
+
+    it("rejects appending to an oversized existing list", async () => {
+      const { handler, message } = setup();
+      dbMocks.getUserText.mockResolvedValueOnce(makeList(26));
+
+      await handler({ message, rest: "append pikachu", cmd: `?${kind}` });
+
+      expectLimitReply(message);
+    });
+
+    it("allows replacing an oversized existing list with a shorter list", async () => {
+      const { handler, message } = setup();
+      dbMocks.getUserText.mockResolvedValueOnce(makeList(26));
+      const text = makeList(25);
+
+      await handler({ message, rest: `add ${text}`, cmd: `?${kind}` });
+
+      expect(dbMocks.setUserText).toHaveBeenCalledWith({
+        guildId: "g1", userId: "u1", kind, text,
+      });
+    });
+
+    it("allows deleting an oversized existing list", async () => {
+      const { handler, message } = setup();
+      dbMocks.getUserText.mockResolvedValueOnce(makeList(26));
+
+      await handler({ message, rest: "del", cmd: `?${kind}` });
+
+      expect(dbMocks.deleteUserText).toHaveBeenCalledWith({
+        guildId: "g1", userId: "u1", kind,
+      });
+      expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("list cleared"));
+    });
+  });
 });

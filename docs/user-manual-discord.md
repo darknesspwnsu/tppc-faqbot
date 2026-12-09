@@ -2,9 +2,9 @@
 _Core, high-frequency commands._
 
 - **!ft add|append <list>** - save/append trading list  
-  Example: `!ft append GS M5, GD 5`
+  Example: `!ft append GS M5, GD 5` — resulting list must be 25 lines or fewer
 - **!lf add|append <list>** - save/append looking-for list  
-  Example: `!lf append GDratini 5`
+  Example: `!lf append GDratini 5` — resulting list must be 25 lines or fewer
 - **!id add <number>** - save your TPPC ID  
   Example: `!id add 123456`
 - **!rarity <pokemon>** - quick rarity lookup  
