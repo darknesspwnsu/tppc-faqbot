@@ -77,14 +77,18 @@ export function registerShopInteractions(register) {
   async function render(session, interaction, notice) {
     const common = { ids: ids(session), notice };
     if (session.kind === "shop") {
-      const items = await store.listItems(session.guildId);
-      const view = shopPage(items, session.category, session.page);
+      const listings = await store.listItems(session.guildId);
+      const items = listings.map(item => ({
+        ...item, roleName: interaction.guild.roles?.cache.get(item.role_id)?.name,
+      }));
+      const categories = shopCategories(items);
+      const view = shopPage(items, session.category, session.page, categories);
       session.page = view.page;
       session.pages = view.pages;
       session.category = view.category;
-      session.categories = new Set(shopCategories(items).map(category => category.id));
+      session.categories = new Set(categories.map(category => category.id));
       session.shown = new Map(view.items.map(item => [item.item_id, { price: Number(item.price), refundPercent: Number(item.refund_percent) }]));
-      return renderShop({ ...common, items, page: session.page, category: session.category,
+      return renderShop({ ...common, categories, view,
         avatarUrl: interaction.client?.user?.displayAvatarURL?.({ size: 128, extension: "png" }) });
     }
     const data = await inventoryData(interaction);

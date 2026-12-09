@@ -145,9 +145,11 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | `/refund` | Private refundable-item picker, refund amount, and confirmation |
 | `/balance [user]` | Private shared-wallet balance; another member's balance requires admin/privileged access |
 
-The shop shows five items per page. All styles lists Basic icons first, followed
-by Premium icons, Name colours, and Other cosmetics. Within each category,
-items appear alphabetically by shop item ID. Buy buttons
+The shop shows five items per page. The category menu and All styles put the
+category with the cheapest active listing first. Ties follow the default order
+of Basic icons, Premium icons, Name colours, then Other cosmetics. Roles appear
+alphabetically by Discord role name within each category. If the role name is
+unavailable, the shop uses the listing name. Buy buttons
 show the price beside the item. Purchase results and recovery messages stay
 private. Open `/inventory` to equip a purchased style, hide shop styles, or
 finish a pending purchase. Open `/refund` to select an eligible purchase and

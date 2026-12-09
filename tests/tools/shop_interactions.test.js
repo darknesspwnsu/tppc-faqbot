@@ -141,6 +141,31 @@ describe("shop slash panels", () => {
     expect(textOf(premium.payload)).toContain("Page 1 of 1");
   });
 
+  it("sorts by the Discord role's current name and accepts the Buy buttons on that sorted page", async () => {
+    const listings = [
+      item("a", { role_id: "701", name: "Ant" }),
+      item("b", { role_id: "702", name: "Echo" }),
+      item("c", { role_id: "703", name: "Cat" }),
+      item("d", { role_id: "704", name: "Dog" }),
+      item("e", { role_id: "705", name: "Emu" }),
+      item("f", { role_id: "706", name: "Fox", price: 20 }),
+    ];
+    store.listItems.mockResolvedValue(listings);
+    const fixture = setup();
+    fixture.guild.roles = { cache: new Map([
+      ["701", { name: "Zulu" }], ["703", { name: "Bravo" }], ["704", { name: "Delta" }],
+      ["705", { name: "Charlie" }], ["706", { name: "Álpha" }],
+    ]) };
+    const shop = await fixture.open("shop");
+    const buyItems = panel => flatten(panel.payload).filter(row => row.custom_id?.includes(":buy:"))
+      .map(row => row.custom_id.split(":").at(-1));
+    expect(buyItems(shop)).toEqual(["f", "c", "e", "d", "b"]);
+    const second = await fixture.click(shop, "shop_page", { value: "1" });
+    expect(buyItems(second)).toEqual(["a"]);
+    await fixture.click(shop, "buy", { value: "f" });
+    expect(actions.purchase).toHaveBeenCalledExactlyOnceWith(expect.anything(), "f", { price: 20, refundPercent: 50 });
+  });
+
   it("opens /inventory publicly with the caller's wallet, receipts, and equipped state", async () => {
     store.listPurchases.mockResolvedValue([owned(blue), owned(red)]);
     const fixture = setup({ equipped: ["123"] });

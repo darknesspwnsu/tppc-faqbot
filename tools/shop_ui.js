@@ -13,6 +13,7 @@ export const REFUND_PAGE_SIZE = 25;
 const SHOP_ACCENT = 0x7765e8;
 const INVENTORY_ACCENT = 0xf0ca67;
 const REFUND_ACCENT = 0xd8756a;
+const nameOrder = new Intl.Collator("en", { sensitivity: "base" });
 const CATEGORIES = Object.freeze([
   { id: "all", label: "All styles", emoji: "🛍️" },
   ...SHOP_ITEM_CATEGORIES,
@@ -119,15 +120,31 @@ function activeItems(items) { return items.filter(item => item.enabled !== 0 && 
 
 export function shopCategories(items = []) {
   const active = activeItems(items);
-  return CATEGORIES.map(category => ({ ...category, count: category.id === "all" ? active.length : active.filter(item => categoryForItem(item) === category.id).length }))
-    .filter(category => category.id === "all" || category.count);
+  const groups = new Map(SHOP_ITEM_CATEGORIES.map(category => [
+    category.id, { category, count: 0, lowestPrice: Infinity },
+  ]));
+  for (const item of active) {
+    const group = groups.get(categoryForItem(item));
+    group.count++;
+    group.lowestPrice = Math.min(group.lowestPrice, Number(item.price));
+  }
+  const categories = [...groups.values()]
+    .filter(group => group.count > 0)
+    .sort((a, b) => a.lowestPrice - b.lowestPrice)
+    .map(({ category, count }) => ({ ...category, count }));
+  return [{ ...CATEGORIES[0], count: active.length }, ...categories];
 }
 
-export function shopPage(items = [], category = "all", page = 0) {
+function compareRoleNames(a, b) {
+  return nameOrder.compare(a.roleName || itemName(a), b.roleName || itemName(b))
+    || itemId(a).localeCompare(itemId(b), "en");
+}
+
+export function shopPage(items = [], category = "all", page = 0, categories = shopCategories(items)) {
   const selected = CATEGORIES.some(row => row.id === category) ? category : "all";
   const active = activeItems(items);
-  const categoryIds = selected === "all" ? SHOP_ITEM_CATEGORIES.map(row => row.id) : [selected];
-  const ordered = categoryIds.flatMap(id => active.filter(item => categoryForItem(item) === id));
+  const categoryIds = selected === "all" ? categories.slice(1).map(row => row.id) : [selected];
+  const ordered = categoryIds.flatMap(id => active.filter(item => categoryForItem(item) === id).sort(compareRoleNames));
   return { ...paginate(ordered, page, SHOP_PAGE_SIZE), category: selected };
 }
 
@@ -153,9 +170,10 @@ function pagination(ids, action, page, pages, extra = []) {
   );
 }
 
-export function renderShop({ items = [], page = 0, category = "all", ids, avatarUrl, notice: message } = {}) {
-  const view = shopPage(items, category, page);
-  const categories = shopCategories(items);
+export function renderShop({
+  items = [], page = 0, category = "all", categories = shopCategories(items),
+  view = shopPage(items, category, page, categories), ids, avatarUrl, notice: message,
+} = {}) {
   const selected = CATEGORIES.find(row => row.id === view.category) || CATEGORIES[0];
   const container = new ContainerBuilder().setAccentColor(SHOP_ACCENT);
   heading(container, "Spectreon’s cosmetic shop 🛍️", "Collect permanent styles. Switch between your purchases for free.", avatarUrl);

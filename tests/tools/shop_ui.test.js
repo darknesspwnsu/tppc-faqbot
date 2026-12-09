@@ -80,7 +80,7 @@ describe("cosmetic catalogue categories and pagination", () => {
     expect(componentsOf(payload, ComponentType.Button).find(button => button.custom_id === "test:buy:team-tppc").label).toBe("Buy · 25 points");
   });
 
-  it("clamps pages and filters categories while preserving catalogue order", () => {
+  it("clamps pages and filters categories", () => {
     const items = Array.from({ length: 13 }, (_, index) => item(`test-${index}`));
     expect(shopPage(items, "all", 0).items).toHaveLength(5);
     expect(shopPage(items, "all", 900)).toMatchObject({ page: 2, pages: 3, total: 13 });
@@ -89,16 +89,40 @@ describe("cosmetic catalogue categories and pagination", () => {
     expect(inventoryPage([], 10)).toEqual({ items: [], page: 0, pages: 1, total: 0 });
   });
 
-  it("groups All styles in menu order across pages, keeping item ID order within each category", () => {
+  it("orders categories by their cheapest active style and uses menu order for ties", () => {
     const items = Object.freeze([
-      item("aurora"), item("custom"), item("hidden", { category: "basic", enabled: 0 }),
-      item("pokeball"), item("royal-purple"), item("swift", { category: "basic" }),
-      item("team-tppc", { category: "premium" }), item("zing-zap", { category: "basic" }),
+      item("team-tppc", { category: "premium", price: 25 }),
+      item("custom", { price: 2 }),
+      item("sunset", { name: "Sunset", price: 5 }),
+      item("royal-purple", { name: "Royal Purple", price: 50 }),
+      item("aurora", { name: "Aurora", price: 60 }),
+      item("swift", { name: "Swift", category: "basic", price: 25 }),
+      item("pokeball", { name: "Poké Ball", price: 30 }),
+      item("hidden", { category: "premium", enabled: 0, price: 1 }),
+    ]);
+    expect(shopCategories(items).map(category => category.id)).toEqual([
+      "all", "other", "gradient", "basic", "premium",
     ]);
     expect(shopPage(items, "all", 0).items.map(row => row.item_id)).toEqual([
-      "pokeball", "swift", "zing-zap", "team-tppc", "aurora",
+      "custom", "aurora", "royal-purple", "sunset", "pokeball",
     ]);
-    expect(shopPage(items, "all", 1).items.map(row => row.item_id)).toEqual(["royal-purple", "custom"]);
+    expect(shopPage(items, "all", 1).items.map(row => row.item_id)).toEqual(["swift", "team-tppc"]);
+  });
+
+  it("alphabetizes filtered styles by listing name when role names are unavailable and breaks name ties by item ID", () => {
+    const items = [
+      item("swift-b", { category: "basic", name: "swift" }),
+      item("poke", { category: "basic", name: "Poké Ball" }),
+      item("swift-a", { category: "basic", name: "Swíft" }),
+      item("zap", { category: "basic", name: "Zing Zap" }),
+      item("blink", { category: "basic", name: "Blink" }),
+      item("thunder", { category: "basic", name: "Thunder" }),
+      item("crown", { name: "A Crown" }),
+    ];
+    expect(shopPage(items, "basic", 0).items.map(row => row.item_id)).toEqual([
+      "blink", "poke", "swift-a", "swift-b", "thunder",
+    ]);
+    expect(shopPage(items, "basic", 1).items.map(row => row.item_id)).toEqual(["zap"]);
   });
 
   it("filters stored categories before pagination and keeps the rendered menu consistent", () => {
