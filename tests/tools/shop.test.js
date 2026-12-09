@@ -150,7 +150,7 @@ describe("shop configuration and permissions", () => {
   });
   it.each([
     ["basic", "Basic icons"], ["premium", "Premium icons"],
-    ["gradient", "Name colours"], ["other", "Other cosmetics"],
+    ["gradient", "Name colours"], ["other", "Other items"],
   ])("assigns the %s category without rewriting a listing or changing its role", async (category, label) => {
     const { handlers, message } = setup();
     isAdminOrPrivileged.mockReturnValue(true);

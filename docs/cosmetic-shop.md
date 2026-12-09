@@ -120,14 +120,14 @@ For example, if the item IDs are `swift` and `zing-zap`:
 
 Use `!shopadmin list` to find the saved item IDs, then reopen `/shop` after
 changing categories. `basic` displays Basic icons, `premium` displays Premium
-icons, `gradient` displays Name colours, and `other` displays Other cosmetics.
+icons, `gradient` displays Name colours, and `other` displays Other items.
 `!shopadmin check <item-id>` also shows the effective category.
 
 Categories are staff choices, independent of role names, icons, prices, or refund
 policies. An explicit category overrides the built-in preset mapping and survives
 restarts and later `set` edits. Legacy listings without an explicit category keep
 their preset mapping: recognized IDs such as `pokeball` appear under Basic icons,
-while unrecognized custom IDs appear under Other cosmetics. Category edits update
+while unrecognized custom IDs appear under Other items. Category edits update
 only the catalogue grouping and the staff editor recorded on that listing.
 
 Refund 100 returns the full purchase price, 50 returns half (rounded down),
@@ -147,7 +147,7 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 
 The shop shows five items per page. The category menu and All styles put the
 category with the cheapest active listing first. Ties follow the default order
-of Basic icons, Premium icons, Name colours, then Other cosmetics. Roles appear
+of Basic icons, Premium icons, Name colours, then Other items. Roles appear
 alphabetically by Discord role name within each category. If the role name is
 unavailable, the shop uses the listing name. Buy buttons
 show the price beside the item. Purchase results and recovery messages stay
