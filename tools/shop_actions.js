@@ -88,6 +88,7 @@ export async function purchase(message, itemId, expected = {}) {
   if (expected.roleId !== undefined && item.role_id !== expected.roleId) {
     throw new store.ShopError("This style changed since you opened the panel. Open /shop or /inventory again.");
   }
+  if (item.role_id === null) throw new store.ShopError("Open /shop to buy this inventory item.");
   await refreshGuild(message.guild);
   const role = await message.guild.roles.fetch(item.role_id, { force: true });
   validateCosmeticRole(role, message.guild);

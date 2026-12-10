@@ -61,12 +61,14 @@ export function registerShopInteractions(register) {
     return (action, value) => `${PREFIX}${session.id}:${action}${value === undefined ? "" : `:${value}`}`;
   }
 
-  async function inventoryData(interaction) {
-    const [receipts, items, balance, member] = await Promise.all([
+  async function inventoryData(interaction, kind) {
+    const [receipts, items, balance, holdings] = await Promise.all([
       store.listPurchases(interaction.guildId, interaction.user.id), store.listItems(interaction.guildId),
       store.balances(interaction.guildId, interaction.user.id),
-      interaction.guild.members.fetch({ user: interaction.user.id, force: true }),
+      store.listInventoryItems(interaction.guildId, interaction.user.id),
     ]);
+    const member = kind === "inventory" && receipts.length
+      ? await interaction.guild.members.fetch({ user: interaction.user.id, force: true }) : null;
     const listings = new Map(items.map(item => [item.item_id, item]));
     return {
       purchases: receipts.map(receipt => {
@@ -74,8 +76,8 @@ export function registerShopInteractions(register) {
         if (listing?.role_id === receipt.role_id) return { ...listing, ...receipt };
         const name = interaction.guild.roles?.cache.get(receipt.role_id)?.name;
         return { ...receipt, name: name || receipt.name || receipt.item_id };
-      }),
-      balance: balance.points, equippedRoleIds: new Set(member.roles.cache.keys()),
+      }).concat(holdings),
+      balance: balance.points, equippedRoleIds: new Set(member?.roles.cache.keys()),
     };
   }
 
@@ -83,9 +85,9 @@ export function registerShopInteractions(register) {
     const common = { ids: ids(session), notice };
     if (session.kind === "shop") {
       const listings = await store.listItems(session.guildId);
-      const items = listings.map(item => ({
+      const items = listings.map(item => item.role_id === null ? item : {
         ...item, roleName: interaction.guild.roles?.cache.get(item.role_id)?.name,
-      }));
+      });
       const categories = shopCategories(items);
       const view = shopPage(items, session.category, session.page, categories);
       session.page = view.page;
@@ -94,11 +96,12 @@ export function registerShopInteractions(register) {
       session.categories = new Set(categories.map(category => category.id));
       session.shown = new Map(view.items.map(item => [item.item_id, {
         roleId: item.role_id, price: Number(item.price), refundPercent: Number(item.refund_percent),
+        ...(item.role_id === null && { name: item.name }),
       }]));
       return renderShop({ ...common, categories, view,
         avatarUrl: interaction.client?.user?.displayAvatarURL?.({ size: 128, extension: "png" }) });
     }
-    const data = await inventoryData(interaction);
+    const data = await inventoryData(interaction, session.kind);
     const avatarUrl = interaction.user.displayAvatarURL?.({ size: 128, extension: "png" });
     if (session.kind === "inventory") {
       const view = inventoryPage(data.purchases, session.page);
@@ -111,7 +114,8 @@ export function registerShopInteractions(register) {
     const eligible = refundablePurchases(data.purchases);
     if (session.confirmation) {
       const row = eligible.find(purchase => purchase.item_id === session.confirmation.itemId);
-      if (row && row.role_id === session.confirmation.roleId && refundAmount(row) === session.confirmation.amount) {
+      if (row && row.role_id === session.confirmation.roleId && row.lot_id === session.confirmation.lotId
+          && refundAmount(row) === session.confirmation.amount) {
         session.shown = new Map([[row.item_id, row]]);
         return renderRefundConfirmation({ ...common, purchase: row, avatarUrl });
       }
@@ -153,8 +157,8 @@ export function registerShopInteractions(register) {
   }
 
   for (const [name, description] of [
-    ["shop", "Browse cosmetic styles, choose a category, and buy with points"],
-    ["inventory", "Show your cosmetics and switch or hide your active style"],
+    ["shop", "Browse items and cosmetic roles and buy them with points"],
+    ["inventory", "View owned items and quantities, and switch or hide your cosmetic role"],
     ["refund", "Privately choose a purchase and confirm its saved refund amount"],
   ]) {
     register.slash({ name, description, dm_permission: false }, async ({ interaction }) => {
@@ -211,14 +215,17 @@ export function registerShopInteractions(register) {
       if (action === "buy" || action === "retry") {
         if (!ITEM_ID.test(rawValue || "") || !session.shown.has(rawValue)) throw new store.ShopError("That item is not on this page. Open /shop again.");
         const displayed = session.shown.get(rawValue);
-        if (action === "retry" && displayed.state !== "pending") throw new store.ShopError("Choose a pending purchase from /inventory.");
+        if (action === "retry" && (displayed.role_id === null || displayed.state !== "pending")) throw new store.ShopError("Choose a pending purchase from /inventory.");
         const quote = action === "buy" ? displayed : { roleId: displayed.role_id, pendingOnly: true };
         mode = "reply";
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         let notice;
         try {
-          notice = await withShopActionLock(session.guildId, interaction.user.id,
-            () => purchase(messageLike(interaction), rawValue, quote));
+          notice = await withShopActionLock(session.guildId, interaction.user.id, async () => {
+            if (quote.roleId !== null) return purchase(messageLike(interaction), rawValue, quote);
+            const { amount } = await store.buyInventoryItem(session.guildId, interaction.user.id, rawValue, quote, interaction.id);
+            return `Purchased one copy of ${quote.name} for ${amount} points.`;
+          });
         } catch (err) {
           if (!(err instanceof store.ShopError)) throw err;
           notice = err.message;
@@ -241,7 +248,7 @@ export function registerShopInteractions(register) {
         if (!row) throw new store.ShopError("Choose a purchase from this refund menu.");
         // A new token binds each confirmation to the amount reviewed. An older
         // button cannot pick up a newer quote while an interaction is awaiting ACK.
-        session = { ...session, confirmation: { itemId, roleId: row.role_id, amount: refundAmount(row) } };
+        session = { ...session, confirmation: { itemId, roleId: row.role_id, lotId: row.lot_id, amount: refundAmount(row) } };
       } else if (action === "refund_cancel") {
         session.confirmation = null;
       }
@@ -250,7 +257,7 @@ export function registerShopInteractions(register) {
       let equipRoleId;
       if (action === "equip") {
         const row = session.shown.get(rawValue);
-        if (!ITEM_ID.test(rawValue || "") || row?.state !== "owned") throw new store.ShopError("Choose an owned style from /inventory.");
+        if (!ITEM_ID.test(rawValue || "") || row?.state !== "owned" || row.role_id === null) throw new store.ShopError("Choose an owned style from /inventory.");
         equipRoleId = row.role_id;
       }
       if (action === "refund_confirm") {
@@ -266,11 +273,15 @@ export function registerShopInteractions(register) {
       if (["equip", "clear", "refund_confirm"].includes(action)) {
         session.confirmation = null;
         try {
-          notice = await withShopActionLock(session.guildId, interaction.user.id, () => {
-            if (action === "refund_confirm") return refund(messageLike(interaction), rawValue, {
+          notice = await withShopActionLock(session.guildId, interaction.user.id, async () => {
+            if (action !== "refund_confirm") return selectStyle(messageLike(interaction), action === "clear" ? undefined : rawValue, equipRoleId);
+            if (approvedRefund.roleId !== null) return refund(messageLike(interaction), rawValue, {
               amount: approvedRefund.amount, roleId: approvedRefund.roleId,
             });
-            return selectStyle(messageLike(interaction), action === "clear" ? undefined : rawValue, equipRoleId);
+            const { amount } = await store.refundInventoryItem(session.guildId, interaction.user.id, rawValue, {
+              lotId: approvedRefund.lotId, amount: approvedRefund.amount,
+            }, interaction.id);
+            return `Refunded one copy for ${amount} points.`;
           });
         } catch (err) {
           if (!(err instanceof store.ShopError)) throw err;

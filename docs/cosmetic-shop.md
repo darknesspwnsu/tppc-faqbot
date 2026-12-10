@@ -1,4 +1,4 @@
-# Public list shuffle and cosmetic points shop
+# Public list shuffle and points shop
 
 Members use the slash commands `/shop`, `/inventory`, `/refund`, and `/balance`.
 Staff manage wallet points through `/currency`. Shop browsing, inventory views,
@@ -47,6 +47,8 @@ Choose a subcommand under `/shopadmin`. Discord prompts for the fields shown bel
 | Subcommand | Fields | What it does |
 | --- | --- | --- |
 | `set` | `item_id`, `role`, `price`, `refund_percent`, `name` | Create a listing or edit its terms and display name. Select the Discord role from the picker. |
+| `item` | `item_id`, `price`, `refund_percent`, `name` | Create or update an inventory item, such as a ticket. Each purchase adds one copy. |
+| `redeem` | `item_id`, `user`, `quantity` | Consume that many copies from a member’s inventory when staff fulfil a reward. |
 | `list` | Optional `page` | Show eight listings per page in a card, including paused listings, IDs, roles, categories, prices, and refunds. |
 | `category` | `item_id`, `category` | Choose a category from the menu. |
 | `check` | `item_id` | Check role safety, appearance, and listing status. |
@@ -60,6 +62,32 @@ remove the same listing. The Discord role, member purchases, and original refund
 terms are preserved. If anyone still has a receipt, the original item ID and role
 can be relisted together. An unused test listing frees both its ID and its role
 for reuse.
+
+### Tickets and other inventory items
+
+For a raffle, give each event its own item ID. This example sells December
+tickets for 10 points each with a full refund on unused tickets.
+
+```text
+/shopadmin item item_id:dec-raffle price:10 refund_percent:100 name:December raffle ticket
+```
+
+The prefix equivalent is `!shopadmin item dec-raffle 10 100 December raffle ticket`.
+The listing appears under **Other items** by default. Each Buy click spends
+points from the shared wallet and adds one ticket to the member’s `/inventory`.
+Members can buy multiple copies. Each confirmed `/refund` returns one unused,
+refundable copy at its original terms, even after a price change. If the member
+holds copies bought on different terms, the refund preview shows the oldest
+refundable purchase terms still in their inventory.
+
+When you accept two entries from a member, record them with
+`/shopadmin redeem item_id:dec-raffle user:@Member quantity:2` or
+`!shopadmin redeem dec-raffle @Member 2`. Redemption consumes nonrefundable
+copies first and records who redeemed them. Staff handle the draw. To close sales, use
+`/shopadmin pause item_id:dec-raffle`. Members can still redeem through staff
+or refund eligible tickets after sales close.
+
+### Cosmetic roles
 
 Deploy and restart the updated bot once to initialize the shared wallet. After
 that, catalogue changes take effect immediately without another restart.
@@ -161,11 +189,11 @@ refund follows the saved policy. Purchases have no expiry or renewal charge.
 | Command | Result |
 | --- | --- |
 | `/shop` | Public catalogue with category selection, item prices, Buy buttons, and pagination |
-| `/inventory` | Public collection with wallet balance, ownership, equipped state, purchase/refund amounts, and owner-only style controls |
+| `/inventory` | Public collection with wallet balance, item quantities, equipped roles, purchase/refund amounts, and owner-only style controls |
 | `/refund` | Private refundable-item picker, refund amount, and confirmation |
 | `/balance [user]` | Private shared-wallet balance; another member's balance requires admin/privileged access |
 
-The shop shows five items per page. The category menu and All styles put the
+The shop shows five items per page. The category menu and the full catalogue put the
 category with the cheapest active listing first. Ties follow the default order
 of Basic icons, Premium icons, Name colours, then Other items. Roles appear
 alphabetically by Discord role name within each category. If the role name is
@@ -280,10 +308,14 @@ roles on the member's profile.
 ## Persistence and failure recovery
 
 `initDb()` creates `points_wallets`, `points_migrations`, and `points_adjustments`
-alongside `shop_items`, `shop_purchases`, and `shop_events`. Wallets, activity scores, and
+alongside `shop_items`, `shop_purchases`, `shop_events`, `shop_inventory_lots`,
+and `shop_inventory_events`. Wallets, activity scores, and
 shop records are scoped by server. Prices and receipts are read live, without a
 stale catalogue cache. Back up these tables and the activity score tables
-together.
+together. Inventory lots track remaining quantities by item and purchase terms.
+Item purchases, refunds, and redemptions each commit their inventory change and
+audit entry together with the associated wallet change, if any. Repeated delivery
+of the same Discord request applies it once.
 
 Staff adds, removes, sets, transfers, and their audit entries commit together.
 A transfer debits its source and credits its destination in the same transaction,
@@ -368,3 +400,7 @@ empty test database and set `SHOP_TEST_MYSQL=1`, `DB_HOST`, `DB_PORT`, `DB_USER`
 `npm run test:run -- tests/tools/shop_store.mysql.test.js tests/tools/currency.mysql.test.js --maxWorkers=1`. The database name must
 end in `_test`. The test initializes the schema and cleans only its fixture guild
 rows in that dedicated database; never use production.
+
+Run `tests/tools/shop_inventory.mysql.test.js` by itself against a separate
+empty test database to check the role-column migration, concurrent purchases,
+refunds, and staff redemption.

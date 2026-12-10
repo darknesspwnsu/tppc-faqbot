@@ -65,7 +65,7 @@ describe("db.js", () => {
   });
 
   it("initDb creates tables", async () => {
-    const execute = vi.fn(async () => []);
+    const execute = vi.fn(async () => [[]]);
     const pool = { execute };
     const { initDb } = await loadDbModule({
       env: { DB_HOST: "127.0.0.1", DB_USER: "bot", DB_NAME: "tppc" },
@@ -101,6 +101,8 @@ describe("db.js", () => {
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_wallets/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_migrations/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS points_adjustments/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS shop_inventory_lots/),
+        expect.stringMatching(/CREATE TABLE IF NOT EXISTS shop_inventory_events/),
         expect.stringMatching(/ALTER TABLE goldmarket_poll_runs[\s\S]*score_mode/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS notify_me/),
         expect.stringMatching(/CREATE TABLE IF NOT EXISTS forum_thread_subscriptions/),

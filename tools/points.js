@@ -130,7 +130,7 @@ export function registerPoints(register) {
       if (!isOwnWallet && !isAdminOrPrivileged(interaction)) throw new PointsError("You can only view your own balance. Run /balance without a user, or select yourself.");
       const balance = await walletBalance(interaction.guildId, targetId);
       return respond(card(isOwnWallet ? "Your wallet" : "Member wallet", isOwnWallet
-        ? `**${displayAmount(balance)} points**\n\nEarn points through loot, trivia, and scramble. Spend them on permanent cosmetics in /shop.`
+        ? `**${displayAmount(balance)} points**\n\nEarn points through loot, trivia, and scramble. Spend them on roles and items in /shop.`
         : `<@${targetId}>\n**${displayAmount(balance)} points**`));
     }), { category: "Tools" }
   );

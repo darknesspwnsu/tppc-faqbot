@@ -4,7 +4,8 @@ import { ComponentType, MessageFlags, escapeMarkdown } from "discord.js";
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPrivilegedRole: vi.fn(() => false) }));
 vi.mock("../../shared/logger.js", () => ({ logger: { error: vi.fn(), serializeError: err => ({ message: err.message }) } }));
 vi.mock("../../tools/shop_store.js", async importOriginal => ({
-  ...await importOriginal(), listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(),
+  ...await importOriginal(), listItems: vi.fn(), listPurchases: vi.fn(), listInventoryItems: vi.fn(),
+  buyInventoryItem: vi.fn(), refundInventoryItem: vi.fn(), balances: vi.fn(),
 }));
 vi.mock("../../tools/shop_actions.js", () => ({
   purchase: vi.fn(), refund: vi.fn(), selectStyle: vi.fn(), withShopActionLock: vi.fn(),
@@ -24,6 +25,8 @@ const originalAllowedChannels = process.env.ALLOWED_CHANNEL_IDS;
 const item = (id, changes = {}) => ({ item_id: id, role_id: "123", name: `${id} style`, price: 10, refund_percent: 50, enabled: 1, ...changes });
 const blue = item("blue");
 const red = item("red", { role_id: "456", price: 25 });
+const ticket = item("raffle-ticket", { role_id: null, name: "Raffle Ticket" });
+const ticketHolding = { ...ticket, state: "owned", lot_id: "318", quantity: 3, refundable_quantity: 2 };
 const owned = (listing, changes = {}) => ({ ...listing, state: "owned", ...changes });
 const avatarUrl = "https://cdn.discordapp.com/avatars/123/avatar.png";
 
@@ -103,6 +106,9 @@ beforeEach(() => {
   delete process.env.ALLOWED_CHANNEL_IDS;
   store.listItems.mockResolvedValue([blue, red]);
   store.listPurchases.mockResolvedValue([]);
+  store.listInventoryItems.mockResolvedValue([]);
+  store.buyInventoryItem.mockResolvedValue({ amount: 10, currency: "points" });
+  store.refundInventoryItem.mockResolvedValue({ amount: 5, currency: "points" });
   store.balances.mockResolvedValue({ points: 60 });
   actions.purchase.mockResolvedValue("Purchased and equipped blue.");
   actions.selectStyle.mockResolvedValue("Equipped blue.");
@@ -119,6 +125,46 @@ afterEach(() => {
 });
 
 describe("shop slash panels", () => {
+  it("buys a copy for the member clicking Buy and privately shows their quantity without role access", async () => {
+    store.listItems.mockResolvedValue([ticket]);
+    const fixture = setup();
+    const shop = await fixture.open("shop");
+    store.listInventoryItems.mockResolvedValue([ticketHolding]);
+    const bought = await fixture.click(shop, "buy", { value: ticket.item_id, id: "7891", user: { id: OTHER } });
+    expect(store.buyInventoryItem).toHaveBeenCalledExactlyOnceWith(GUILD, OTHER, ticket.item_id, {
+      roleId: null, name: "Raffle Ticket", price: 10, refundPercent: 50,
+    }, "7891");
+    expect(bought.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(textOf(bought.payload)).toContain("Purchased one copy of Raffle Ticket for 10 points.");
+    expect(textOf(bought.payload)).toContain("Quantity: **3**");
+    expect(fixture.guild.members.fetch).not.toHaveBeenCalled();
+    expect(actions.purchase).not.toHaveBeenCalled();
+    for (const action of ["equip", "retry"]) {
+      const forged = fixture.interaction({ user: { id: OTHER }, customId: replaceControl(bought, action, ticket.item_id), message: { id: bought.messageId } });
+      await fixture.dispatch(forged);
+    }
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(actions.purchase).not.toHaveBeenCalled();
+    expect(store.buyInventoryItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms the saved terms of one copy, rechecks changed lots, and consumes each approval once", async () => {
+    store.listInventoryItems.mockResolvedValue([ticketHolding]);
+    const fixture = setup();
+    const picker = await fixture.open("refund");
+    expect(picker.interaction.deferReply).toHaveBeenCalledWith({ flags: MessageFlags.Ephemeral });
+    store.listInventoryItems.mockResolvedValue([{ ...ticketHolding, lot_id: "322" }]);
+    const stale = await fixture.click(picker, "refund_select", { values: [ticket.item_id] });
+    expect(flatten(stale.payload).some(row => row.custom_id?.includes(":refund_confirm:"))).toBe(false);
+    const confirm = await fixture.click(stale, "refund_select", { values: [ticket.item_id] });
+    expect(textOf(confirm.payload)).toContain("Refund one copy?");
+    await fixture.click(confirm, "refund_confirm", { value: ticket.item_id, id: "7892" });
+    await fixture.click(confirm, "refund_confirm", { value: ticket.item_id, id: "7893" });
+    expect(store.refundInventoryItem).toHaveBeenCalledExactlyOnceWith(GUILD, OWNER, ticket.item_id, { lotId: "322", amount: 5 }, "7892");
+    expect(fixture.guild.members.fetch).not.toHaveBeenCalled();
+    expect(actions.refund).not.toHaveBeenCalled();
+  });
+
   it("exposes public /shop and refreshes categories and five-row pages from live listings", async () => {
     const items = [blue, item("crown"), item("green"), item("orange"), item("pink"), red, item("sunset")];
     store.listItems.mockResolvedValue(items);

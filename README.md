@@ -299,10 +299,12 @@ register(
 * Clean UX for both casual users and power users
 * Easily extensible without rewriting core systems
 
-## Cosmetic shop and list randomizer
+## Points shop and list randomizer
 
-Use `!shuffle` to randomize a public list and `/shop` to collect permanent
-cosmetic roles with points. Loot, trivia, and scramble rewards feed one shared
+Use `!shuffle` to randomize a public list and `/shop` to buy cosmetic roles and
+inventory items with points. Staff can list raffle tickets with `/shopadmin item`
+and consume entries with `/shopadmin redeem`. Members see how many tickets they
+hold in `/inventory`. Loot, trivia, and scramble rewards feed one shared
 wallet per member and server; shop spending leaves activity leaderboards
 unchanged. The shop has categories, Buy buttons, and pagination. Members can
 check `/balance` privately (staff can use `/balance user:@Member` to check someone else), show and manage purchased styles publicly with `/inventory`, and use `/refund`

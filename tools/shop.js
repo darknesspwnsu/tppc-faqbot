@@ -1,5 +1,6 @@
 import { isAdminOrPrivileged } from "../auth.js";
 import { logger } from "../shared/logger.js";
+import { parseMentionToken } from "../shared/mentions.js";
 import * as store from "./shop_store.js";
 import { SHOP_PRESETS, listingFromPreset } from "./shop_catalogue.js";
 import { refreshGuild, validateCosmeticRole, validateAppearance } from "./shop_actions.js";
@@ -20,9 +21,10 @@ export function parseListing(raw) {
   return validateListing(item);
 }
 
-function validateListing(item) {
+function validateListing(item, inventoryItem = false) {
   const { id, roleId, price, refundPercent, name } = item;
-  if (!ID.test(id || "") || !/^\d+$/.test(roleId || "") || !Number.isSafeInteger(price) ||
+  const validRole = inventoryItem ? roleId === null : /^\d+$/.test(roleId || "");
+  if (!ID.test(id || "") || !validRole || !Number.isSafeInteger(price) ||
       price < 1 || price > 1_000_000 || !Number.isSafeInteger(refundPercent) || refundPercent < 0 ||
       refundPercent > 100 || typeof name !== "string" || !name.trim() || Array.from(name).length > 80) {
     throw new store.ShopError("Use a lowercase item ID (1–32 letters/digits/_/-), a price of 1–1,000,000, a refund percentage of 0–100, and a name up to 80 characters.");
@@ -37,7 +39,7 @@ function pageOf(lines, pageRaw, title) {
   return `**${title} (${page}/${pages})**\n${lines.slice((page - 1) * 8, page * 8).join("\n") || "No items yet."}`;
 }
 
-async function runAdmin({ guildId, guild, author, sub, args, cmd, listing }) {
+async function runAdmin({ guildId, guild, author, sub, args, cmd, listing, requestId }) {
   if (sub === "presets") {
     const bind = cmd === "/shopadmin" ? "/shopadmin preset" : `${cmd} preset <id> <@role|role_id>`;
     return `${pageOf(SHOP_PRESETS.map(item => `\`${item.id}\` — ${item.name} — **${item.price} points**, permanent, 0% refund`), args[0], "Approved starter catalogue")}\nBind an admin-created role with \`${bind}\`. All items use the shared wallet.`;
@@ -53,6 +55,29 @@ async function runAdmin({ guildId, guild, author, sub, args, cmd, listing }) {
     await store.saveItem(guildId, author.id, item);
     return `Saved **${item.id}** for **${item.price} points** from the shared wallet. Changes are live for new purchases; existing receipts keep their original price and refund policy.${item.legacyCurrency ? " The legacy currency argument was ignored." : ""}`;
   }
+  if (sub === "item") {
+    let item = listing;
+    if (!item) {
+      const [id, price, refund, ...name] = args;
+      if (!/^\d+$/.test(price || "") || !/^\d+$/.test(refund || "") || !name.length) {
+        throw new store.ShopError(`Usage: ${cmd} item <id> <price> <refund_percent> <name>`);
+      }
+      item = { id, roleId: null, price: Number(price), refundPercent: Number(refund), name: name.join(" ") };
+    }
+    await store.saveItem(guildId, author.id, validateListing(item, true));
+    return `Saved inventory item **${item.id}** for **${item.price} points** per copy with a **${item.refundPercent}%** refund. Members can buy multiple copies.`;
+  }
+  if (sub === "redeem") {
+    const [id, target, rawQuantity] = args;
+    const userId = parseMentionToken(target) || target;
+    const quantity = Number(rawQuantity);
+    if (args.length !== 3 || !ID.test(id || "") || !/^\d{1,32}$/.test(userId || "") ||
+        !/^\d+$/.test(rawQuantity) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > store.MAX_INVENTORY_QUANTITY) {
+      throw new store.ShopError(`Usage: ${cmd} redeem <id> <@member|user_id> <quantity>. Choose a positive whole quantity up to ${store.MAX_INVENTORY_QUANTITY.toLocaleString("en-US")}.`);
+    }
+    const result = await store.redeemInventoryItem(guildId, userId, id, quantity, author.id, requestId);
+    return `Redeemed **${result.quantity}** × **${id}** from <@${userId}>’s inventory.`;
+  }
   if (sub === "category") {
     const [id, rawCategory] = args;
     const category = String(rawCategory || "").toLowerCase();
@@ -66,6 +91,13 @@ async function runAdmin({ guildId, guild, author, sub, args, cmd, listing }) {
     if (!ID.test(args[0] || "") || args.length !== 1) throw new store.ShopError(`Usage: ${cmd} check <id>`);
     const item = (await store.listItems(guildId)).find(row => row.item_id === args[0]);
     if (!item) throw new store.ShopError("Item not found.");
+    if (item.role_id === null) {
+      return [
+        `**${item.item_id}** · Inventory item · **${item.enabled ? "Enabled" : "Paused"}**`,
+        `**${item.price} points** per copy · **${item.refund_percent}%** refund · ${shopCategoryLabel(categoryForItem(item))}`,
+        "Each purchase adds one copy to the member’s inventory.",
+      ].join("\n");
+    }
     await refreshGuild(guild);
     const role = await guild.roles.fetch(item.role_id, { force: true });
     validateCosmeticRole(role, guild);
@@ -100,14 +132,16 @@ async function runAdmin({ guildId, guild, author, sub, args, cmd, listing }) {
   if (cmd === "/shopadmin") {
     return [
       "**Shop administration**",
-      "Use `/shopadmin set` to create or update a listing, or `/shopadmin preset` to bind a starter style.",
-      "Browse with `/shopadmin list` or `/shopadmin presets`. Use `/shopadmin check` to inspect a role.",
+      "Use `/shopadmin set` to list a role, `/shopadmin preset` to bind a starter style, or `/shopadmin item` to sell inventory items by the copy.",
+      "Use `/shopadmin redeem` to use a quantity of an item from a member’s inventory.",
+      "Browse with `/shopadmin list` or `/shopadmin presets`. Use `/shopadmin check` to inspect a listing.",
       "Use `/shopadmin category` to move a listing, `/shopadmin pause` to hide it, `/shopadmin resume` to reopen it, or `/shopadmin delete` to remove it permanently.",
     ].join("\n");
   }
   return [
     `\`${cmd} presets [page]\` / \`${cmd} preset <id> <@role|role_id>\``,
     `\`${cmd} set <id> <@role|role_id> <price> <refund_percent> <name>\``,
+    `\`${cmd} item <id> <price> <refund_percent> <name>\` / \`${cmd} redeem <id> <@member|user_id> <quantity>\``,
     `\`${cmd} category <id> <basic|premium|gradient|other>\``,
     `\`${cmd} pause <id>\` / \`${cmd} resume <id>\` / \`${cmd} list [page]\` / \`${cmd} check <id>\``,
     `\`${cmd} delete <id>\``,
@@ -120,7 +154,7 @@ export function registerShop(register) {
   registerShopAdminSlash(register, runAdmin);
   register.expose({
     logicalId: "shop.admin", name: "shopadmin",
-    help: "!shopadmin — configure live cosmetic shop listings",
+    help: "!shopadmin — manage shop listings and redeem inventory items",
     opts: { admin: true },
     handler: async ({ message, rest, cmd }) => {
       const reply = result => message.reply(typeof result === "string"
@@ -131,7 +165,7 @@ export function registerShop(register) {
       const [sub, ...args] = String(rest || "").trim().split(/\s+/);
       try {
         const { guildId, guild, author } = message;
-        return await reply(await runAdmin({ guildId, guild, author, sub, args, cmd }));
+        return await reply(await runAdmin({ guildId, guild, author, sub, args, cmd, requestId: message.id }));
       } catch (err) {
         if (err instanceof store.ShopError) return reply(err.message);
         logger.error("shop.command.failed", { guildId: message.guildId, error: logger.serializeError(err) });

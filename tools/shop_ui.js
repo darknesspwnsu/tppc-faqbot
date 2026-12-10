@@ -16,7 +16,7 @@ const INVENTORY_ACCENT = 0xf0ca67;
 const REFUND_ACCENT = 0xd8756a;
 const nameOrder = new Intl.Collator("en", { sensitivity: "base" });
 const CATEGORIES = Object.freeze([
-  { id: "all", label: "All styles", emoji: "🛍️" },
+  { id: "all", label: "All items", emoji: "🛍️" },
   ...SHOP_ITEM_CATEGORIES,
 ]);
 const PRESET_CATEGORIES = Object.freeze({
@@ -52,12 +52,12 @@ function points(value) {
 }
 
 function itemId(item) { return String(item.item_id ?? item.id ?? ""); }
-function itemName(item) { return item.name || item.item_name || itemId(item) || "Cosmetic style"; }
+function itemName(item) { return item.name || item.item_name || itemId(item) || "Shop item"; }
 function emojiFor(item) {
   const emoji = typeof item.emoji === "string" ? item.emoji : "";
   if (/^<a?:[A-Za-z0-9_]{2,32}:\d{1,32}>$/.test(emoji) ||
       (emoji.length > 0 && emoji.length <= 12 && /^[\p{Extended_Pictographic}\p{Emoji_Component}\u200D\uFE0F\u20E3]+$/u.test(emoji))) return emoji;
-  return PRESET_EMOJI[itemId(item)] || "✦";
+  return item.role_id === null ? "📦" : PRESET_EMOJI[itemId(item)] || "✦";
 }
 function roleName(item) { return /^\d{1,32}$/.test(String(item.role_id || "")) ? `<@&${item.role_id}>` : "Cosmetic role"; }
 
@@ -114,6 +114,7 @@ function paginate(rows, page, pageSize) {
 
 export function categoryForItem(item) {
   if (CATEGORIES.some(category => category.id !== "all" && category.id === item.category)) return item.category;
+  if (item.role_id === null) return "other";
   return Object.hasOwn(PRESET_CATEGORIES, itemId(item)) ? PRESET_CATEGORIES[itemId(item)] : "other";
 }
 
@@ -159,8 +160,11 @@ export function refundAmount(purchase) {
 }
 
 export function refundablePurchases(purchases = []) {
-  return purchases.filter(purchase => purchase.state === "pending" ||
-    ((purchase.state === "owned" || purchase.state === "refunding") && Number(purchase.refund_percent) > 0));
+  return purchases.filter(purchase => {
+    if (purchase.role_id === null) return purchase.lot_id != null && purchase.refundable_quantity > 0;
+    return purchase.state === "pending" ||
+      ((purchase.state === "owned" || purchase.state === "refunding") && Number(purchase.refund_percent) > 0);
+  });
 }
 
 function pagination(ids, action, page, pages, extra = []) {
@@ -177,12 +181,12 @@ export function renderShop({
 } = {}) {
   const selected = CATEGORIES.find(row => row.id === view.category) || CATEGORIES[0];
   const container = new ContainerBuilder().setAccentColor(SHOP_ACCENT);
-  heading(container, "Spectreon’s cosmetic shop 🛍️", "Collect permanent styles. Switch between your purchases for free.", avatarUrl);
+  heading(container, "Spectreon’s shop 🛍️", "Spend your points on items and cosmetic roles.", avatarUrl);
   notice(container, message);
   container.addSeparatorComponents(divider());
   const menu = new StringSelectMenuBuilder().setCustomId(componentId(ids, "shop_category"))
     .setPlaceholder("Jump to a category").addOptions(categories.map(row => ({
-      label: row.label, value: row.id, description: `${row.count} ${row.count === 1 ? "style" : "styles"}`,
+      label: row.label, value: row.id, description: `${row.count} ${row.count === 1 ? "item" : "items"}`,
       default: row.id === view.category,
     })));
   container.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
@@ -190,17 +194,18 @@ export function renderShop({
   container.addTextDisplayComponents(display(`### ${selected.emoji} ${selected.label}`));
   for (const [index, item] of view.items.entries()) {
     if (index) container.addSeparatorComponents(divider());
-    const refund = Number(item.refund_percent) > 0 ? `${item.refund_percent}% refund after purchase` : "Permanent · non-refundable after purchase";
-    const description = item.description ? text(item.description, 180) : `${roleName(item)} · One active shop style at a time`;
+    const refund = Number(item.refund_percent) > 0 ? `${item.refund_percent}% refund after purchase` : "Non-refundable";
+    const delivery = item.role_id === null ? "Adds one copy to your inventory." : `${roleName(item)} · One active shop style at a time`;
+    const description = item.description ? text(item.description, 180) : delivery;
     const content = `### ${emojiFor(item)} ${text(itemName(item), 120)}\n**Price: ${points(item.price)} points**\n> ${description}\n-# ${refund}`;
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(display(content))
-      .setButtonAccessory(button(ids, "buy", itemId(item), `Buy · ${points(item.price)} points`, ButtonStyle.Success)));
+      .setButtonAccessory(button(ids, "buy", itemId(item), `${item.role_id === null ? "Buy 1" : "Buy"} · ${points(item.price)} points`, ButtonStyle.Success)));
   }
   if (!view.items.length) container.addTextDisplayComponents(display(view.category === "all"
-    ? "There are no styles here yet. Staff can add the first cosmetic with `!shopadmin`, then refresh this shop."
-    : "There are no styles in this category. Choose All styles from the category menu to browse the rest of the shop."));
+    ? "There are no items here yet. Staff can add a listing with `/shopadmin`."
+    : "There are no items in this category. Choose All items to browse the rest of the shop."));
   container.addSeparatorComponents(divider());
-  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "style" : "styles"}\n-# Purchases and balance checks are private.`));
+  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "item" : "items"}\n-# Purchases and balance checks are private.`));
   return payload(container, pagination(ids, "shop_page", view.page, view.pages, [
     button(ids, "inventory", undefined, "Inventory"), button(ids, "balance", undefined, "Balance"),
     ...(!view.total && view.category === "all" ? [button(ids, "shop", undefined, "Refresh shop")] : []),
@@ -220,11 +225,11 @@ export function renderShopAdminList(items = [], pageRaw = 1) {
     container.addSeparatorComponents(divider());
     container.addTextDisplayComponents(display([
       `### ${text(itemName(item), 200)}`,
-      `\`${id}\` · ${roleName(item)} · ${category}`,
+      `\`${id}\` · ${item.role_id === null ? "Inventory item" : roleName(item)} · ${category}`,
       `**${points(item.price)} points** · ${points(item.refund_percent)}% refund · **${item.enabled ? "Enabled" : "Paused"}**`,
     ].join("\n")));
   }
-  if (!view.total) container.addTextDisplayComponents(display("No listings yet. Use `/shopadmin set` to add the first one."));
+  if (!view.total) container.addTextDisplayComponents(display("No listings yet. Use `/shopadmin` to add the first one."));
   container.addSeparatorComponents(divider());
   container.addTextDisplayComponents(display(`-# Page ${page} of ${view.pages} · ${view.total} ${view.total === 1 ? "listing" : "listings"}`));
   return payload(container);
@@ -234,12 +239,19 @@ export function renderInventory({ purchases = [], balance = 0, equippedRoleIds =
   const view = inventoryPage(purchases, page);
   const equipped = equippedRoleIds instanceof Set ? equippedRoleIds : new Set(equippedRoleIds);
   const container = new ContainerBuilder().setAccentColor(INVENTORY_ACCENT);
-  heading(container, displayName ? `${text(displayName, 50)}’s inventory 🎒` : "Your cosmetic collection 🎒",
-    `Wallet balance: **${points(balance)} points**\nYour purchases stay yours when you switch or hide a style.`, avatarUrl);
+  heading(container, displayName ? `${text(displayName, 50)}’s inventory 🎒` : "Your inventory 🎒",
+    `Wallet balance: **${points(balance)} points**`, avatarUrl);
   notice(container, message);
   container.addSeparatorComponents(divider());
   for (const [index, purchase] of view.items.entries()) {
     if (index) container.addSeparatorComponents(divider());
+    if (purchase.role_id === null) {
+      const refund = purchase.refundable_quantity > 0
+        ? `${points(purchase.refundable_quantity)} refundable · Next copy refunds **${points(refundAmount(purchase))} points**`
+        : "No refundable copies.";
+      container.addTextDisplayComponents(display(`### ${emojiFor(purchase)} ${text(itemName(purchase), 120)}\nQuantity: **${points(purchase.quantity)}**\n${refund}`));
+      continue;
+    }
     const isEquipped = purchase.state === "owned" && equipped.has(purchase.role_id);
     const state = purchase.state === "pending" ? "Purchase pending" : purchase.state === "refunding" ? "Refund pending" : isEquipped ? "Equipped" : "Ready to equip";
     const policy = purchase.state === "pending" ? "Full cancellation available" : Number(purchase.refund_percent) > 0 ? `${purchase.refund_percent}% of your purchase price` : "Non-refundable";
@@ -251,9 +263,9 @@ export function renderInventory({ purchases = [], balance = 0, equippedRoleIds =
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(display(content))
       .setButtonAccessory(button(ids, action, itemId(purchase), label, disabled ? ButtonStyle.Secondary : ButtonStyle.Primary, disabled)));
   }
-  if (!view.items.length) container.addTextDisplayComponents(display("Your collection is empty. Open the shop and choose your first style."));
+  if (!view.items.length) container.addTextDisplayComponents(display("Your collection is empty. Open the shop to browse items."));
   container.addSeparatorComponents(divider());
-  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "purchase" : "purchases"}\n-# Refund amounts use your original purchase terms.`));
+  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "item" : "items"}\n-# Refund amounts use your original purchase terms.`));
   return payload(container, pagination(ids, "inventory_page", view.page, view.pages, [
     button(ids, "clear", undefined, "Hide style", ButtonStyle.Secondary, !purchases.some(row => row.state === "owned" && equipped.has(row.role_id))),
     button(ids, "refund", undefined, "Refunds", ButtonStyle.Secondary, !refundablePurchases(purchases).length),
@@ -264,18 +276,19 @@ export function renderInventory({ purchases = [], balance = 0, equippedRoleIds =
 export function renderRefundPicker({ purchases = [], page = 0, ids, avatarUrl, notice: message } = {}) {
   const view = paginate(refundablePurchases(purchases), page, REFUND_PAGE_SIZE);
   const container = new ContainerBuilder().setAccentColor(REFUND_ACCENT);
-  heading(container, "Refund a cosmetic", "Choose a purchase to review its refund. Only you can see this panel.", avatarUrl);
+  heading(container, "Refund an item", "Choose a purchase to review its refund. Only you can see this panel.", avatarUrl);
   notice(container, message);
   container.addSeparatorComponents(divider());
   if (view.items.length) {
     const menu = new StringSelectMenuBuilder().setCustomId(componentId(ids, "refund_select"))
       .setPlaceholder("Select an item to refund").addOptions(view.items.map(purchase => ({
         label: plain(itemName(purchase), 100), value: itemId(purchase),
-        description: clipped(`${points(refundAmount(purchase))} points back · ${purchase.state === "pending" ? "Full pending-purchase cancellation" : `${purchase.refund_percent}% of your purchase price`}`, 100),
+        description: purchase.role_id === null
+          ? `1 copy · ${points(refundAmount(purchase))} points back · ${points(purchase.refundable_quantity)} refundable`
+          : clipped(`${points(refundAmount(purchase))} points back · ${purchase.state === "pending" ? "Full pending-purchase cancellation" : `${purchase.refund_percent}% of your purchase price`}`, 100),
       })));
     container.addActionRowComponents(new ActionRowBuilder().addComponents(menu));
-    container.addTextDisplayComponents(display("Refunding removes the purchase from your collection and removes its cosmetic role. You will confirm the amount before anything changes."));
-  } else container.addTextDisplayComponents(display("You have no refundable purchases. Completed non-refundable styles stay in your collection; pending purchases can always be cancelled for a full refund."));
+  } else container.addTextDisplayComponents(display("You have no refundable purchases. Pending role purchases can be cancelled for a full refund."));
   container.addSeparatorComponents(divider());
   container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "eligible purchase" : "eligible purchases"}`));
   return payload(container, pagination(ids, "refund_page", view.page, view.pages, [button(ids, "inventory", undefined, "Inventory")]));
@@ -287,11 +300,14 @@ export function renderRefundConfirmation({ purchase, ids, avatarUrl, notice: mes
   const amount = refundAmount(purchase);
   const eligible = refundablePurchases([purchase]).length > 0;
   const container = new ContainerBuilder().setAccentColor(REFUND_ACCENT);
-  heading(container, pending ? "Cancel your pending purchase?" : "Refund this cosmetic?", "Only you can see this confirmation.", avatarUrl);
+  const title = purchase.role_id === null ? "Refund one copy?" : pending ? "Cancel your pending purchase?" : "Refund this cosmetic?";
+  heading(container, title, "Only you can see this confirmation.", avatarUrl);
   notice(container, message);
   container.addSeparatorComponents(divider());
   container.addTextDisplayComponents(display(`### ${emojiFor(purchase)} ${text(itemName(purchase), 120)}\nYou receive **${points(amount)} points** in your wallet.\nPaid: **${points(purchase.price)} points**\n${pending ? "Pending purchases cancel for a **100% refund**." : `Your saved refund policy: **${points(purchase.refund_percent)}%**.`}`));
-  container.addTextDisplayComponents(display(`This removes ${roleName(purchase)} and this purchase from your collection. Your other purchases and leaderboard scores stay unchanged.`));
+  container.addTextDisplayComponents(display(purchase.role_id === null
+    ? "This removes one copy from your inventory."
+    : `This removes ${roleName(purchase)} and this purchase from your collection.`));
   if (!eligible) container.addTextDisplayComponents(display("This purchase is not refundable."));
   return payload(container, new ActionRowBuilder().addComponents(
     button(ids, "refund_cancel", undefined, "Cancel"),

@@ -18,12 +18,12 @@ function setup(sub, values = {}) {
   registerShopAdminSlash({ slash }, runAdmin);
   const [def, handler, meta] = slash.mock.calls[0];
   const interaction = {
-    guild: { id: guildId }, guildId, channelId: "c1", user: { id: "u1" },
+    id: "interaction1", guild: { id: guildId }, guildId, channelId: "c1", user: { id: "u1" },
     reply: vi.fn(), editReply: vi.fn(),
     deferReply: vi.fn(async () => { interaction.deferred = true; }),
     options: {
       getSubcommand: vi.fn(() => sub),
-      getString: key => values[key], getInteger: key => values[key] ?? null, getRole: key => values[key],
+      getString: key => values[key], getInteger: key => values[key] ?? null, getRole: key => values[key], getUser: key => values[key],
     },
   };
   return { def, meta, interaction, runAdmin, run: () => handler({ interaction }) };
@@ -46,7 +46,7 @@ describe("/shopadmin", () => {
     expect(meta.admin).toBe(true);
     expect(def.default_member_permissions).toBeUndefined();
     const subs = Object.fromEntries(def.options.map(sub => [sub.name, sub.options]));
-    expect(Object.keys(subs).sort()).toEqual(["category", "check", "delete", "help", "list", "pause", "preset", "presets", "resume", "set"]);
+    expect(Object.keys(subs).sort()).toEqual(["category", "check", "delete", "help", "item", "list", "pause", "preset", "presets", "redeem", "resume", "set"]);
     expect(subs.set).toMatchObject([
       { name: "item_id", type: Type.String, min_length: 1, max_length: 32, required: true },
       { name: "role", type: Type.Role, required: true },
@@ -55,6 +55,12 @@ describe("/shopadmin", () => {
       { name: "name", type: Type.String, min_length: 1, max_length: 80, required: true },
     ]);
     expect(subs.category[1].choices).toEqual(SHOP_ITEM_CATEGORIES.map(({ id, label }) => ({ name: label, value: id })));
+    expect(subs.item).toEqual(subs.set.filter(option => option.name !== "role"));
+    expect(subs.redeem).toMatchObject([
+      { name: "item_id", type: Type.String, required: true },
+      { name: "user", type: Type.User, required: true },
+      { name: "quantity", type: Type.Integer, min_value: 1, max_value: 4_294_967_295, required: true },
+    ]);
     expect(subs.preset[0].choices).toEqual(SHOP_PRESETS.map(({ id, name }) => ({ name, value: id })));
     for (const sub of ["list", "presets"]) expect(subs[sub][0]).toMatchObject({ name: "page", type: Type.Integer, min_value: 1, required: false });
   });
@@ -87,7 +93,7 @@ describe("/shopadmin", () => {
     });
     await run();
     expect(runAdmin).toHaveBeenCalledExactlyOnceWith({
-      guildId, guild: interaction.guild, author: interaction.user, cmd: "/shopadmin", sub: "set", args: [],
+      guildId, guild: interaction.guild, author: interaction.user, cmd: "/shopadmin", sub: "set", args: [], requestId: "interaction1",
       listing: { id: "blue", roleId: "123", price: 10, refundPercent: 0, name: "Team Aqua  🌊" },
     });
     expect(interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
@@ -99,6 +105,7 @@ describe("/shopadmin", () => {
     ["preset", { preset: "sunset", role: { id: "123" } }, ["sunset", "123"]],
     ["category", { item_id: "swift", category: "basic" }, ["swift", "basic"]],
     ["check", { item_id: "swift" }, ["swift"]],
+    ["redeem", { item_id: "ticket", user: { id: "501" }, quantity: 2 }, ["ticket", "501", 2]],
     ["pause", { item_id: "swift" }, ["swift"]],
     ["resume", { item_id: "swift" }, ["swift"]],
     ["delete", { item_id: "swift" }, ["swift"]],

@@ -140,9 +140,9 @@ describe("cosmetic catalogue categories and pagination", () => {
     const payload = renderShop({ items, category: "basic", page: 1, ids });
     expectDiscordLimits(payload);
     expect(componentsOf(payload, ComponentType.StringSelect)[0].options.map(option => [option.value, option.description, option.default])).toEqual([
-      ["all", "9 styles", false], ["basic", "7 styles", true], ["premium", "1 style", false], ["other", "1 style", false],
+      ["all", "9 items", false], ["basic", "7 items", true], ["premium", "1 item", false], ["other", "1 item", false],
     ]);
-    expect(textOf(payload)).toContain("Page 2 of 2 · 7 styles");
+    expect(textOf(payload)).toContain("Page 2 of 2 · 7 items");
     expect(textOf(payload)).toContain("<@&1005>");
     expect(textOf(payload)).toContain("<@&1006>");
     expect(componentsOf(payload, ComponentType.Button).filter(button => button.custom_id.startsWith("test:buy:")).map(button => [button.custom_id, button.label])).toEqual([
@@ -164,7 +164,7 @@ describe("native public shop panel", () => {
     const payload = renderShop({ items, category: "basic", ids });
     expectDiscordLimits(payload);
     expect(componentsOf(payload, ComponentType.StringSelect)[0].options.map(option => [option.value, option.description, option.default])).toEqual([
-      ["all", "3 styles", false], ["basic", "3 styles", true],
+      ["all", "3 items", false], ["basic", "3 items", true],
     ]);
     for (const row of items) {
       expect(textOf(payload)).toContain(row.name);
@@ -179,7 +179,7 @@ describe("native public shop panel", () => {
     const payload = renderShop({ items: [item(), item("crown", { name: "Crown icon", price: 25 })], ids, avatarUrl });
     expectDiscordLimits(payload);
     expect(payload.components[0].accent_color).toBe(0x7765e8);
-    expect(textOf(payload)).toContain("Spectreon’s cosmetic shop");
+    expect(textOf(payload)).toContain("Spectreon’s shop");
     expect(textOf(payload)).toContain("**Price: 10 points**");
     expect(textOf(payload)).toContain("**Price: 25 points**");
     expect(textOf(payload)).not.toContain("Wallet balance");
@@ -195,7 +195,7 @@ describe("native public shop panel", () => {
   it("has usable empty states, unique disabled navigation IDs, and no unknown image URLs", () => {
     const payload = renderShop({ items: [], ids, avatarUrl: "https://example.com/not-a-discord-avatar.png" });
     expectDiscordLimits(payload);
-    expect(textOf(payload)).toContain("no styles here yet");
+    expect(textOf(payload)).toContain("no items here yet");
     expect(componentsOf(payload, ComponentType.Thumbnail)).toEqual([]);
     expect(componentsOf(payload, ComponentType.Button).slice(0, 2).every(button => button.disabled)).toBe(true);
   });
@@ -267,6 +267,30 @@ describe("staff shop list", () => {
 });
 
 describe("public collection panels", () => {
+  it("shows stackable goods as inventory items with quantities and one-copy refund terms", () => {
+    const listing = item("sunset", { name: "Raffle Ticket", role_id: null, price: 10, refund_percent: 50 });
+    const held = { ...listing, state: "owned", quantity: 4, refundable_quantity: 2, lot_id: "321" };
+    expect(categoryForItem(listing)).toBe("other");
+    expect(categoryForItem({ ...listing, category: "premium" })).toBe("premium");
+    const shop = renderShop({ items: [listing], ids });
+    expect(textOf(shop)).toContain("Adds one copy to your inventory");
+    expect(componentsOf(shop, ComponentType.Button).find(b => b.custom_id === "test:buy:sunset").label).toBe("Buy 1 · 10 points");
+    expect(textOf(renderShopAdminList([listing]))).toContain("Inventory item · Other items");
+    const inv = renderInventory({ purchases: [purchase(), held], ids });
+    expectDiscordLimits(inv);
+    expect(textOf(inv)).toContain("Quantity: **4**");
+    expect(textOf(inv)).toContain("2 refundable · Next copy refunds **5 points**");
+    const buttons = componentsOf(inv, ComponentType.Button);
+    expect(buttons.some(b => b.custom_id === "test:equip:lightning")).toBe(true);
+    expect(buttons.some(b => b.custom_id === "test:equip:sunset" || b.custom_id === "test:retry:sunset")).toBe(false);
+    expect(refundablePurchases([{ ...held, lot_id: null, refundable_quantity: 0 }])).toEqual([]);
+    const picker = renderRefundPicker({ purchases: [held], ids });
+    expect(componentsOf(picker, ComponentType.StringSelect)[0].options[0].description).toBe("1 copy · 5 points back · 2 refundable");
+    const confirm = renderRefundConfirmation({ purchase: held, ids });
+    expect(textOf(confirm)).toContain("removes one copy");
+    expect(textOf(confirm)).not.toContain("cosmetic role");
+  });
+
   it("shows wallet balance, worn style, pending delivery, and original refund terms", () => {
     const purchases = [purchase(), purchase("crown", { name: "Crown", role_id: "456", price: 25, refund_percent: 50 }), purchase("sparkle", { state: "pending", price: 10 })];
     const payload = renderInventory({ purchases, balance: 125, equippedRoleIds: new Set(["123"]), displayName: ".dkns", ids, avatarUrl });

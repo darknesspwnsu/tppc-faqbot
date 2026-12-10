@@ -2,7 +2,7 @@ export const SHOP_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS shop_items (
     guild_id VARCHAR(32) NOT NULL,
     item_id VARCHAR(32) NOT NULL,
-    role_id VARCHAR(32) NOT NULL,
+    role_id VARCHAR(32) NULL,
     name VARCHAR(80) NOT NULL,
     price INT UNSIGNED NOT NULL,
     currency VARCHAR(16) NOT NULL,
@@ -36,7 +36,40 @@ export const SHOP_SCHEMA = [
     amount INT UNSIGNED NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS shop_inventory_lots (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    guild_id VARCHAR(32) NOT NULL,
+    user_id VARCHAR(32) NOT NULL,
+    item_id VARCHAR(32) NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    price INT UNSIGNED NOT NULL,
+    refund_percent INT UNSIGNED NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    UNIQUE KEY inventory_terms (guild_id, user_id, item_id, price, refund_percent),
+    KEY inventory_listing (guild_id, item_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS shop_inventory_events (
+    guild_id VARCHAR(32) NOT NULL,
+    request_id VARCHAR(64) NOT NULL,
+    user_id VARCHAR(32) NOT NULL,
+    actor_id VARCHAR(32) NOT NULL,
+    item_id VARCHAR(32) NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    amount INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (guild_id, request_id),
+    KEY inventory_user_events (guild_id, user_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
+
+export async function ensureOptionalShopRole(db) {
+  const [rows] = await db.execute(`SELECT IS_NULLABLE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shop_items' AND COLUMN_NAME = 'role_id'`);
+  if (rows[0]?.IS_NULLABLE === "NO") {
+    await db.execute("ALTER TABLE shop_items MODIFY role_id VARCHAR(32) NULL");
+  }
+}
 
 // Existing listings keep NULL so the catalogue can retain its preset fallback.
 export async function ensureShopItemCategoryColumn(db) {

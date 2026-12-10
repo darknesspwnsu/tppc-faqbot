@@ -4,7 +4,7 @@ vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: vi.fn(() => false), isPri
 vi.mock("../../tools/shop_store.js", async importOriginal => {
   const original = await importOriginal();
   return { ...original, listItems: vi.fn(), listPurchases: vi.fn(), balances: vi.fn(), saveItem: vi.fn(),
-    setItemEnabled: vi.fn(), setItemCategory: vi.fn(), deleteItem: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
+    setItemEnabled: vi.fn(), setItemCategory: vi.fn(), deleteItem: vi.fn(), redeemInventoryItem: vi.fn(), reservePurchase: vi.fn(), finishPurchase: vi.fn(), beginRefund: vi.fn(), finishRefund: vi.fn() };
 });
 import { registerShop, parseListing, validateCosmeticRole } from "../../tools/shop.js";
 import * as store from "../../tools/shop_store.js";
@@ -19,7 +19,7 @@ function setup() {
   const role = { id: "123", managed: false, editable: true, permissions: { bitfield: 0n } };
   const member = { roles: { cache: new Map(), add: vi.fn(), remove: vi.fn() } };
   const message = {
-    guildId: "g1", author: { id: "u1", username: "User" }, reply: vi.fn(),
+    id: "message1", guildId: "g1", author: { id: "u1", username: "User" }, reply: vi.fn(),
     guild: { id: "g1", fetch: vi.fn(), features: ["ROLE_ICONS", "ENHANCED_ROLE_COLORS"], roles: { fetch: vi.fn(async () => role) },
       channels: { fetch: vi.fn(), cache: { some: () => false } },
       members: { me: { permissions: { has: () => true } }, fetchMe: vi.fn(), fetch: vi.fn(async () => member) } },
@@ -40,8 +40,8 @@ function setup() {
   };
   const runSlashAdmin = async (sub, options = {}) => {
     const interaction = {
-      guildId: message.guildId, guild: message.guild, user: message.author,
-      options: { getSubcommand: () => sub, getInteger: key => options[key], getString: key => options[key], getRole: key => options[key] },
+      id: "interaction1", guildId: message.guildId, guild: message.guild, user: message.author,
+      options: { getSubcommand: () => sub, getInteger: key => options[key], getString: key => options[key], getRole: key => options[key], getUser: key => options[key] },
       deferReply: vi.fn(async () => { interaction.deferred = true; }), editReply: vi.fn(), reply: vi.fn(),
     };
     await slash.shopadmin({ interaction });
@@ -154,6 +154,47 @@ describe("shop configuration and permissions", () => {
     expect(store.deleteItem).toHaveBeenLastCalledWith("g1", "red");
     expect(store.setItemEnabled).not.toHaveBeenCalled();
     expect(message.guild.roles.fetch).not.toHaveBeenCalled();
+  });
+  it("creates role-free items through both staff commands and checks their terms without a Discord role lookup", async () => {
+    const { handlers, message, runSlashAdmin } = setup();
+    const fields = { item_id: "raffle", price: 50, refund_percent: 90, name: "Winter Raffle Ticket" };
+    await runSlashAdmin("item", fields);
+    expect(store.saveItem).not.toHaveBeenCalled();
+    isAdminOrPrivileged.mockReturnValue(true);
+    await runSlashAdmin("item", { ...fields, price: -1 });
+    await handlers.shopadmin({ message, rest: "item raffle 10 -5 Name", cmd: "!shopadmin" });
+    expect(store.saveItem).not.toHaveBeenCalled();
+    await runSlashAdmin("item", fields);
+    const expected = { id: "raffle", roleId: null, price: 50, refundPercent: 90, name: fields.name };
+    expect(store.saveItem).toHaveBeenCalledExactlyOnceWith("g1", "u1", expected);
+    await handlers.shopadmin({ message, rest: "item raffle 50 90 Winter Raffle Ticket", cmd: "!shopadmin" });
+    expect(store.saveItem).toHaveBeenCalledTimes(2);
+    expect(store.saveItem).toHaveBeenLastCalledWith("g1", "u1", expected);
+    store.listItems.mockResolvedValue([{ item_id: "raffle", role_id: null, enabled: 1, price: 50, refund_percent: 90 }]);
+    const check = await runSlashAdmin("check", { item_id: "raffle" });
+    expect(check.editReply.mock.lastCall[0].content).toContain("Inventory item");
+    expect(check.editReply.mock.lastCall[0].content).toContain("90%");
+    expect(message.guild.fetch).not.toHaveBeenCalled();
+    expect(message.guild.roles.fetch).not.toHaveBeenCalled();
+  });
+  it("redeems only valid staff requests with the recipient, actor and original Discord request ID", async () => {
+    const { handlers, message, runSlashAdmin } = setup();
+    const fields = { item_id: "raffle", user: { id: "500" }, quantity: 2 };
+    await runSlashAdmin("redeem", fields);
+    await handlers.shopadmin({ message, rest: "redeem raffle <@500> 2", cmd: "!shopadmin" });
+    expect(store.redeemInventoryItem).not.toHaveBeenCalled();
+    isAdminOrPrivileged.mockReturnValue(true);
+    for (const rest of ["redeem raffle <@&500> 2", "redeem raffle 500 0", "redeem raffle 500 1.5", "redeem raffle 500 4294967296"]) {
+      await handlers.shopadmin({ message, rest, cmd: "!shopadmin" });
+    }
+    expect(store.redeemInventoryItem).not.toHaveBeenCalled();
+    store.redeemInventoryItem.mockResolvedValue({ quantity: 2 });
+    const slash = await runSlashAdmin("redeem", fields);
+    expect(store.redeemInventoryItem).toHaveBeenCalledExactlyOnceWith("g1", "500", "raffle", 2, "u1", "interaction1");
+    expect(slash.editReply.mock.lastCall[0].content).toContain("Redeemed **2**");
+    await handlers.shopadmin({ message, rest: "redeem raffle <@!500> 2", cmd: "?shopadmin" });
+    expect(store.redeemInventoryItem).toHaveBeenLastCalledWith("g1", "500", "raffle", 2, "u1", "message1");
+    expect(message.reply.mock.lastCall[0].allowedMentions.parse).toEqual([]);
   });
   it("rejects privileged, managed, everyone, inaccessible, and channel-granting roles", () => {
     const { role, message } = setup();
