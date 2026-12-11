@@ -186,12 +186,15 @@ export function registerShopInteractions(register) {
         throw new store.ShopError("These controls belong to another panel. Open the slash command again.");
       }
       if (!ACTIONS[session.kind].has(action)) throw new store.ShopError("This control is unavailable. Open the slash command again.");
-      const sharedAction = session.kind === "shop" && !session.private && ["buy", "inventory", "balance", "shop"].includes(action);
-      if (!sharedAction && interaction.user.id !== session.ownerId) {
+      const isOtherMember = interaction.user.id !== session.ownerId;
+      if (isOtherMember && session.private) {
         throw new store.ShopError("Open /shop to browse your own panel, or use a Buy button to purchase privately.");
       }
       assertShopMemberAccess(interaction, commandFor(session.kind));
-      const destination = action === "balance" ? "balance" : action === "inventory" ? "inventory" : action === "refund" ? "refund" : action === "shop" ? "shop" : null;
+      let destination = ["balance", "inventory", "refund", "shop"].includes(action) ? action : null;
+      // Other members get fresh controls instead of changing the source panel
+      // or acting on its owner's selections. Public Buy keeps its own checkout.
+      if (isOtherMember && action !== "buy") destination ||= session.kind;
       if (destination) assertShopMemberAccess(interaction, destination);
 
       if (destination) {

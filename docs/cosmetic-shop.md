@@ -204,14 +204,20 @@ finish a pending purchase. Open `/refund` to select an eligible purchase and
 confirm the refund before any role or point change.
 Retry purchase opens a new private checkout result even from a public inventory.
 
-Only the member who opened a public shop can change its category or page;
-other members may use its Buy buttons for their own purchases or its Inventory
-and Balance shortcuts to open their own views: inventory is public, balance is
-private. Opening Shop from an inventory or checkout panel opens a public shop.
-Inventory, refund, and checkout controls are bound to their owner. Views expire
-after 15 minutes and after a bot restart; open the slash command again to refresh
-them. A stale listing cannot silently charge a newly changed price: refresh the
-shop and review the new price before purchasing.
+Only the member who opened a panel can change that panel. Other members clicking
+controls on a public Shop or Inventory panel open a fresh panel of their own,
+without changing the original message or carrying over its owner's item selection.
+Shop and Inventory open publicly; Refunds and Balance open privately, following
+the corresponding command's default visibility. Opening Shop from an inventory
+or checkout panel also opens a public shop.
+
+Public Shop Buy buttons still purchase for the member clicking and return a
+private checkout result. Other members clicking personal style or retry controls
+open their own Inventory without executing the action; they must choose it again
+from their own controls. Private refund and checkout panels remain owner-only.
+Views expire after 15 minutes and after a bot restart; open the slash command
+again to refresh them. A stale listing cannot silently charge a newly changed
+price: refresh the shop and review the new price before purchasing.
 
 Loot, trivia, and scramble all earn the **same points currency**. Each member
 has one wallet per server, and rewards from all three activities add to it.
@@ -389,8 +395,11 @@ Before launch, use a test member to confirm:
   `/refund`, checkout, and `/balance` remain private. Refund selection requires
   confirmation before changes. Shop and Inventory navigation opens public panels
   even when the source panel is private.
-- A second member cannot navigate someone else's shop or operate their personal
-  controls, but can make their own purchase from the public shop.
+- A second member's clicks on public Shop or Inventory controls open their own
+  panel with the command's default visibility, leaving the original panel and its
+  owner's items unchanged. Personal style and retry actions require a new click
+  on that member's own controls. Public Shop Buy still purchases for the clicker;
+  private refund and checkout controls remain owner-only.
 - Old controls expire cleanly after 15 minutes or a restart. Reopening the
   command restores the view without changing purchases or points.
 

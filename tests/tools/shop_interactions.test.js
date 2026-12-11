@@ -89,7 +89,8 @@ function setup({ equipped = [] } = {}) {
     return panelOf(value);
   }
   function clickInteraction(panel, action, { value, values, ...changes } = {}) {
-    const isReply = ["buy", "retry", "inventory", "balance", "shop"].includes(action);
+    const isOtherMember = (changes.user?.id || OWNER) !== panel.interaction.user.id;
+    const isReply = isOtherMember || ["buy", "retry", "inventory", "balance", "shop", "refund"].includes(action);
     return interaction({
       customId: controlId(panel, action, value), message: { id: panel.messageId }, values,
       ...(isReply ? {} : { replyId: panel.messageId }), ...changes,
@@ -401,24 +402,145 @@ describe("public browsing and private checkout destinations", () => {
 });
 
 describe("session ownership, context, and current policy", () => {
-  it("rejects another member navigating the owner's public shop", async () => {
+  it.each([
+    ["shop_page", { value: "1" }],
+    ["shop_category", { values: ["premium"] }],
+  ])("opens a fresh public shop for another member clicking %s without changing the owner's view", async (action, options) => {
     store.listItems.mockResolvedValue([blue, red, item("green"), item("pink"), item("orange"), item("sixth")]);
     const fixture = setup();
     const shop = await fixture.open("shop");
-    const result = await fixture.click(shop, "shop_page", { value: "1", user: { id: OTHER } });
+    const visitor = { id: OTHER, username: "Visitor" };
+    const result = await fixture.click(shop, action, { ...options, user: visitor });
+
+    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
     expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
-    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
-    expect(textOf(result.payload)).toContain("your own panel");
+    expect(result.messageId).not.toBe(shop.messageId);
+    expect(textOf(result.payload)).toContain("All items");
+    expect(textOf(result.payload)).toContain("Page 1 of 2");
+    expect(shop.interaction.editReply).toHaveBeenCalledOnce();
+    expect(actions.withShopActionLock).not.toHaveBeenCalled();
+
+    const visitorPage = await fixture.click(result, "shop_page", { value: "1", user: visitor });
+    expect(visitorPage.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(textOf(visitorPage.payload)).toContain("Page 2 of 2");
+    expect(shop.interaction.editReply).toHaveBeenCalledOnce();
+
+    const ownerPage = await fixture.click(shop, "shop_page", { value: "1" });
+    expect(ownerPage.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(textOf(ownerPage.payload)).toContain("Page 2 of 2");
   });
 
-  it("rejects another member using public inventory controls", async () => {
+  it.each([
+    ["equip", { value: "blue" }],
+    ["clear", {}],
+    ["retry", { value: "blue" }],
+    ["inventory_page", { value: "1" }],
+  ])("opens another member's own public inventory for %s without performing the owner's action", async (action, options) => {
+    const purchases = [owned(blue, { state: action === "retry" ? "pending" : "owned" }),
+      ...Array.from({ length: 5 }, (_, index) => owned(item(`owner-${index}`)))];
+    store.listPurchases.mockImplementation(async (_guildId, userId) => userId === OWNER ? purchases : [owned(red)]);
+    store.balances.mockImplementation(async (_guildId, userId) => ({ points: userId === OWNER ? 1000 : 7 }));
+    const fixture = setup({ equipped: action === "clear" ? ["123"] : [] });
+    const inventory = await fixture.open("inventory");
+    const visitor = { id: OTHER, username: "Visitor" };
+    const result = await fixture.click(inventory, action, { ...options, user: visitor, member: { displayName: "Visitor" } });
+
+    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({});
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(result.messageId).not.toBe(inventory.messageId);
+    expect(inventory.interaction.editReply).toHaveBeenCalledOnce();
+    expect(store.listPurchases).toHaveBeenLastCalledWith(GUILD, OTHER);
+    expect(store.listInventoryItems).toHaveBeenLastCalledWith(GUILD, OTHER);
+    expect(store.balances).toHaveBeenLastCalledWith(GUILD, OTHER);
+    expect(textOf(result.payload)).toContain("Visitor’s inventory");
+    expect(textOf(result.payload)).toContain("Wallet balance: **7 points**");
+    expect(textOf(result.payload)).toContain("red style");
+    expect(textOf(result.payload)).not.toContain("blue style");
+    expect(textOf(result.payload)).toContain("Page 1 of 1");
+    expect(actions.withShopActionLock).not.toHaveBeenCalled();
+    expect(actions.purchase).not.toHaveBeenCalled();
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(actions.refund).not.toHaveBeenCalled();
+    expect(store.buyInventoryItem).not.toHaveBeenCalled();
+    expect(store.refundInventoryItem).not.toHaveBeenCalled();
+
+    await fixture.click(result, "equip", { value: "red", user: visitor });
+    expect(actions.selectStyle).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ author: visitor }), "red", "456"
+    );
+    expect(inventory.interaction.editReply).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["shop", {}],
+    ["refund", { flags: MessageFlags.Ephemeral }],
+  ])("opens another member's %s from public inventory using command-default visibility", async (action, acknowledgement) => {
+    store.listPurchases.mockImplementation(async (_guildId, userId) => [owned(userId === OWNER ? blue : red)]);
+    const fixture = setup();
+    const inventory = await fixture.open("inventory");
+    const result = await fixture.click(inventory, action, { user: { id: OTHER } });
+
+    expect(result.interaction.deferReply).toHaveBeenCalledExactlyOnceWith(acknowledgement);
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(result.messageId).not.toBe(inventory.messageId);
+    expect(inventory.interaction.editReply).toHaveBeenCalledOnce();
+    expect(actions.withShopActionLock).not.toHaveBeenCalled();
+    if (action === "refund") {
+      expect(store.listPurchases).toHaveBeenLastCalledWith(GUILD, OTHER);
+      const menu = flatten(result.payload).find(row => row.type === ComponentType.StringSelect);
+      expect(menu.options.map(row => row.value)).toEqual(["red"]);
+      expect(flatten(result.payload).some(row => row.custom_id?.includes(":refund_confirm:"))).toBe(false);
+    } else {
+      expect(textOf(result.payload)).toContain("Spectreon’s shop");
+      const ownCategory = await fixture.click(result, "shop_category", { values: ["other"], user: { id: OTHER } });
+      expect(ownCategory.interaction.deferUpdate).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("keeps a private checkout owner-only", async () => {
+    const fixture = setup();
+    const checkout = await fixture.click(await fixture.open("shop"), "buy", { value: "blue" });
+    const result = await fixture.click(checkout, "shop", { user: { id: OTHER } });
+
+    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(result.interaction.deferReply).not.toHaveBeenCalled();
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(checkout.interaction.editReply).toHaveBeenCalledOnce();
+    expect(actions.purchase).toHaveBeenCalledOnce();
+  });
+
+  it("rejects another member's private refund approval without consuming the owner's confirmation", async () => {
+    store.listPurchases.mockResolvedValue([owned(red)]);
+    const fixture = setup();
+    const picker = await fixture.open("refund");
+    const confirmation = await fixture.click(picker, "refund_select", { values: ["red"] });
+    const blocked = await fixture.click(confirmation, "refund_confirm", { value: "red", user: { id: OTHER } });
+
+    expect(blocked.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
+    expect(blocked.interaction.deferReply).not.toHaveBeenCalled();
+    expect(blocked.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(actions.refund).not.toHaveBeenCalled();
+
+    await fixture.click(confirmation, "refund_confirm", { value: "red" });
+    expect(actions.refund).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ author: expect.objectContaining({ id: OWNER }) }), "red", { roleId: "456", amount: 12 }
+    );
+  });
+
+  it.each(["shop", "refund"])("checks /%s exposure before redirecting another member from inventory", async destination => {
     store.listPurchases.mockResolvedValue([owned(blue)]);
     const fixture = setup();
     const inventory = await fixture.open("inventory");
-    const result = await fixture.click(inventory, "equip", { value: "blue", user: { id: OTHER } });
-    expect(result.interaction.reply.mock.lastCall[0].flags & MessageFlags.Ephemeral).toBeTruthy();
-    expect(actions.selectStyle).not.toHaveBeenCalled();
-    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    SLASH_EXPOSURE_BY_GUILD[GUILD] = { [destination]: "off" };
+    store.listPurchases.mockClear();
+    store.listItems.mockClear();
+
+    const result = await fixture.click(inventory, destination, { user: { id: OTHER } });
+
+    expect(textOf(result.payload)).toContain("not available in this server");
+    expect(result.interaction.deferReply).not.toHaveBeenCalled();
+    expect(store.listPurchases).not.toHaveBeenCalled();
+    expect(store.listItems).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -491,13 +613,17 @@ describe("session ownership, context, and current policy", () => {
     expect(store.listItems).toHaveBeenCalled();
   });
 
-  it("checks the clicking member's privilege when staff open a shop outside the allowed channel", async () => {
+  it.each(["buy", "shop_category", "inventory"])("checks the clicking member's privilege for %s on a staff-only shop", async action => {
     COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { allow: ["shop-only"], allowAdminBypass: true } };
     isAdminOrPrivileged.mockImplementation(interaction => interaction.user.id === OWNER);
     const fixture = setup();
     const shop = await fixture.open("shop");
-    const blocked = await fixture.click(shop, "buy", { value: "blue", user: { id: OTHER } });
+    const blocked = await fixture.click(shop, action, {
+      ...(action === "buy" ? { value: "blue" } : action === "shop_category" ? { values: ["other"] } : {}),
+      user: { id: OTHER },
+    });
     expect(textOf(blocked.payload)).toContain("not available in this channel");
+    expect(blocked.interaction.deferReply).not.toHaveBeenCalled();
     expect(actions.purchase).not.toHaveBeenCalled();
     await fixture.click(shop, "buy", { value: "blue" });
     expect(actions.purchase).toHaveBeenCalledOnce();
