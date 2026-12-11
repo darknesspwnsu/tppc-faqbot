@@ -1,5 +1,6 @@
 import "dotenv/config";
 import process from "node:process";
+import { readFile } from "node:fs/promises";
 import { Client, GatewayIntentBits, Partials, Events } from "discord.js";
 import { buildCommandRegistry } from "./commands.js";
 import { initDb } from "./db.js";
@@ -103,6 +104,20 @@ client.once(Events.ClientReady, async () => {
 
   startSchedulers({ client });
   startAvatarRotation({ client });
+
+  try {
+    const description = (await readFile(new URL("./configs/bot_profile.txt", import.meta.url), "utf8")).trim();
+    if (!description || description.length > 400) {
+      throw new Error("Bot profile description must contain 1–400 characters.");
+    }
+    const application = await client.application.fetch();
+    if (application.description !== description) {
+      await application.edit({ description });
+      console.log("Bot profile description synced ✅");
+    }
+  } catch (err) {
+    console.warn("Bot profile description sync failed:", err?.message ?? err);
+  }
 });
 
 client.on("messageCreate", async (message) => {

@@ -196,6 +196,14 @@ TypeScript config, so the existing Node requirements and start commands stay the
 same. If the config cannot be loaded or has an invalid shape, configured user
 and role privileges are disabled while native administrator checks remain active.
 
+The bot's Discord profile description is loaded from `configs/bot_profile.txt`
+at startup. The bot uses its own token to update the application description if
+it differs, including the artwork credit and profile link. Edit the text file
+and restart the bot to change it; Developer Portal access is not required.
+The description must contain 1–400 characters after trimming outer whitespace.
+A missing or invalid file or a failed profile update logs a warning while the
+bot continues running.
+
 ---
 
 ## 🌱 Environment Variables

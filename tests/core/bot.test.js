@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 const originalEnv = { ...process.env };
+const expectedProfileDescription = "type /help or !help to see what I can do\n\nProfile picture artwork by Darkness\n\nhttps://tenor.com/view/ralph-wiggum-simpsons-hi-bye-gif-16529059407582436389";
+const profileFileUrl = new URL("../../configs/bot_profile.txt", import.meta.url);
 
 async function loadBotModule({
   allowedChannels = "",
   slashGuildId = "",
+  applicationDescription = "old description",
+  profileText,
 } = {}) {
   vi.resetModules();
 
@@ -34,6 +38,17 @@ async function loadBotModule({
   }));
 
   const initDb = vi.fn(async () => {});
+  const startSchedulers = vi.fn();
+  const startAvatarRotation = vi.fn();
+  const actualFs = await vi.importActual("node:fs/promises");
+  const readProfileFile = vi.fn(async (...args) => profileText ?? actualFs.readFile(...args));
+
+  vi.doMock("node:fs/promises", () => ({
+    ...actualFs,
+    readFile: (file, ...args) => String(file) === profileFileUrl.href
+      ? readProfileFile(file, ...args)
+      : actualFs.readFile(file, ...args),
+  }));
 
   let clients = [];
 
@@ -41,7 +56,12 @@ async function loadBotModule({
     class Client {
       constructor() {
         this.user = { id: "user1", tag: "bot#0001" };
-        this.application = { id: "app1" };
+        this.application = {
+          id: "app1",
+          description: applicationDescription,
+          fetch: vi.fn(async () => this.application),
+          edit: vi.fn(async () => this.application),
+        };
         this._events = { once: new Map(), on: new Map() };
         clients.push(this);
       }
@@ -69,9 +89,10 @@ async function loadBotModule({
     getDb: () => ({ execute: vi.fn(async () => [[]]) }),
   }));
   vi.doMock("../../avatar_rotation.js", () => ({
-    startAvatarRotation: vi.fn(),
+    startAvatarRotation,
     stopAvatarRotation: vi.fn(),
   }));
+  vi.doMock("../../schedulers.js", () => ({ startSchedulers }));
 
   await import("../../bot.js");
   const { __clients } = await import("discord.js");
@@ -85,6 +106,9 @@ async function loadBotModule({
     listBang,
     listSlash,
     initDb,
+    startSchedulers,
+    startAvatarRotation,
+    readProfileFile,
     client: __clients[0],
   };
 }
@@ -92,6 +116,7 @@ async function loadBotModule({
 afterEach(() => {
   process.env = { ...originalEnv };
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("bot.js", () => {
@@ -111,6 +136,79 @@ describe("bot.js", () => {
       appId: "app1",
       guildId: "g1",
     });
+  });
+
+  it("syncs the exact profile description after starting schedulers and avatar rotation", async () => {
+    const { client, startSchedulers, startAvatarRotation, readProfileFile } = await loadBotModule();
+
+    expect(readProfileFile).not.toHaveBeenCalled();
+
+    await client._events.once.get("ready")();
+
+    expect(readProfileFile).toHaveBeenCalledExactlyOnceWith(profileFileUrl, "utf8");
+    expect(client.application.fetch).toHaveBeenCalledExactlyOnceWith();
+    expect(client.application.edit).toHaveBeenCalledExactlyOnceWith({ description: expectedProfileDescription });
+    expect(startSchedulers).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startAvatarRotation).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startSchedulers.mock.invocationCallOrder[0]).toBeLessThan(readProfileFile.mock.invocationCallOrder[0]);
+    expect(startAvatarRotation.mock.invocationCallOrder[0]).toBeLessThan(readProfileFile.mock.invocationCallOrder[0]);
+    expect(readProfileFile.mock.invocationCallOrder[0]).toBeLessThan(client.application.fetch.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    ["updated content", "Updated profile text"],
+    ["400 characters", "a".repeat(400)],
+  ])("loads current trimmed profile text from the file at ready (%s)", async (_kind, description) => {
+    const { client, readProfileFile } = await loadBotModule();
+    readProfileFile.mockResolvedValueOnce(` \n${description}\n `);
+
+    await client._events.once.get("ready")();
+
+    expect(client.application.edit).toHaveBeenCalledExactlyOnceWith({ description });
+  });
+
+  it.each([
+    ["missing", null],
+    ["empty", " \n\t "],
+    ["too long", "a".repeat(401)],
+  ])("keeps startup running without touching Discord when the profile file is %s", async (kind, profileText) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { client, startSchedulers, startAvatarRotation, readProfileFile } = await loadBotModule({ profileText });
+    if (kind === "missing") readProfileFile.mockRejectedValueOnce(new Error("ENOENT: missing profile file"));
+
+    await expect(client._events.once.get("ready")()).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledWith("Bot profile description sync failed:", expect.any(String));
+    expect(client.application.fetch).not.toHaveBeenCalled();
+    expect(client.application.edit).not.toHaveBeenCalled();
+    expect(startSchedulers).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startAvatarRotation).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startSchedulers.mock.invocationCallOrder[0]).toBeLessThan(readProfileFile.mock.invocationCallOrder[0]);
+    expect(startAvatarRotation.mock.invocationCallOrder[0]).toBeLessThan(readProfileFile.mock.invocationCallOrder[0]);
+  });
+
+  it("leaves the profile unchanged when its description already matches", async () => {
+    const { client } = await loadBotModule({ applicationDescription: expectedProfileDescription });
+
+    await client._events.once.get("ready")();
+
+    expect(client.application.fetch).toHaveBeenCalledExactlyOnceWith();
+    expect(client.application.edit).not.toHaveBeenCalled();
+  });
+
+  it.each(["fetch", "edit"])("keeps startup running when profile %s fails", async (operation) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { client, startSchedulers, startAvatarRotation } = await loadBotModule();
+    client.application[operation].mockRejectedValueOnce(new Error("Discord unavailable"));
+
+    await expect(client._events.once.get("ready")()).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledWith("Bot profile description sync failed:", "Discord unavailable");
+    expect(startSchedulers).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startAvatarRotation).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(startSchedulers.mock.invocationCallOrder[0]).toBeLessThan(client.application.fetch.mock.invocationCallOrder[0]);
+    expect(startAvatarRotation.mock.invocationCallOrder[0]).toBeLessThan(client.application.fetch.mock.invocationCallOrder[0]);
+    if (operation === "fetch") expect(client.application.edit).not.toHaveBeenCalled();
   });
 
   it("dispatches messages only when they pass guards", async () => {
