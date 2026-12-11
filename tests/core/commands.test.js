@@ -181,6 +181,35 @@ describe("commands registry", () => {
     expect(hook).toHaveBeenCalledWith(expect.objectContaining({ message, isCommand: true, commandName: "!say" }));
   });
 
+  it.each(["listener", "onMessage"])("routes other bots only to opted-in %s hooks while preserving human and own-bot hooks", async (method) => {
+    const regularHook = vi.fn();
+    const botHook = vi.fn();
+    const command = vi.fn();
+    registerTools.mockImplementation((register) => {
+      register.listener(regularHook);
+      register[method](botHook, { allowExternalBots: true });
+      register("!giveaway", command);
+    });
+    const reg = buildCommandRegistry({ client: { user: { id: "spec" } } });
+    const message = { ...makeMessage({ content: "!giveaway" }), author: { id: "giveaway-bot", bot: true } };
+
+    await reg.dispatchMessageHooks(message);
+
+    expect(botHook).toHaveBeenCalledExactlyOnceWith({ message });
+    expect(regularHook).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+
+    for (const author of [{ id: "spec", bot: true }, { id: "human", bot: false }]) {
+      const nextMessage = { ...message, author };
+      await reg.dispatchMessageHooks(nextMessage);
+      expect(regularHook).toHaveBeenLastCalledWith({ message: nextMessage });
+      expect(botHook).toHaveBeenLastCalledWith({ message: nextMessage });
+    }
+    expect(regularHook).toHaveBeenCalledTimes(2);
+    expect(botHook).toHaveBeenCalledTimes(3);
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it("integrates Toybox say authorization, help, and multiline delivery outside allowed channels", async () => {
     const actualToybox = await vi.importActual("../../toybox.js");
     registerToybox.mockImplementation(actualToybox.registerToybox);

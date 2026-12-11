@@ -13,8 +13,8 @@
  *   register("!foo", handler, help, opts)
  *   register.slash({ name, description, options? }, handler)
  *   register.component("prefix:", handler)
- *   register.onMessage(handler)   // passive listener
- *   register.listener(handler)    // alias of onMessage
+ *   register.onMessage(handler, { allowExternalBots: false }) // passive listener
+ *   register.listener(handler, opts) // alias of onMessage
  *   register.expose({ logicalId, name, handler, help?, opts? }) // !/? exposure per guild
  *
  * Handlers:
@@ -84,24 +84,26 @@ export function buildCommandRegistry({ client } = {}) {
   const components = []; // { prefix, handler }
 
   // Message hooks (passive listeners for normal chat input, games, triggers, etc.)
-  const messageHooks = []; // handler({ message })
+  const messageHooks = []; // { handler({ message }), allowExternalBots }
 
-  function registerOnMessage(handler) {
+  function registerOnMessage(handler, { allowExternalBots = false } = {}) {
     if (typeof handler !== "function") {
       throw new Error("register.onMessage requires a function");
     }
-    messageHooks.push(handler);
+    messageHooks.push({ handler, allowExternalBots });
   }
 
-  function registerListener(handler) {
-    return registerOnMessage(handler);
+  function registerListener(handler, opts) {
+    return registerOnMessage(handler, opts);
   }
 
   async function dispatchMessageHooks(message, extra = {}) {
     if (!messageHooks.length) return;
-    for (const h of messageHooks) {
+    const isExternalBot = message?.author?.bot && message.author.id !== client?.user?.id;
+    for (const { handler, allowExternalBots } of messageHooks) {
+      if (isExternalBot && !allowExternalBots) continue;
       try {
-        await h({ message, ...extra });
+        await handler({ message, ...extra });
       } catch (err) {
         logger.error("command.message_hook.error", {
           error: logger.serializeError(err),

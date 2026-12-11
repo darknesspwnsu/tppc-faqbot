@@ -6,14 +6,22 @@ const dbMocks = vi.hoisted(() => ({
 
 vi.mock("../../db.js", () => dbMocks);
 vi.mock("../../shared/metrics.js", () => ({ metrics: { increment: vi.fn(), incrementExternalFetch: vi.fn(), incrementSchedulerRun: vi.fn() } }));
+vi.mock("tsx/esm/api", () => ({
+  tsImport: vi.fn(async () => ({
+    default: { g1: { users: ["privileged-user"], roles: ["privileged-role"] } },
+  })),
+}));
 
 import { registerReminders, __testables } from "../../tools/reminders.js";
 
 function makeRegister() {
-  const calls = { slash: [], listener: [] };
+  const calls = { slash: [], listener: [], listenerOptions: [] };
   return {
     slash: (config, handler, opts) => calls.slash.push({ config, handler, opts }),
-    listener: (handler) => calls.listener.push(handler),
+    listener: (handler, opts) => {
+      calls.listener.push(handler);
+      calls.listenerOptions.push(opts);
+    },
     calls,
   };
 }
@@ -26,6 +34,7 @@ function makeInteraction({
   users,
   ignoreUsers,
   fromUserId = null,
+  fromUserIsBot = false,
   messageId,
   time,
   at,
@@ -59,7 +68,7 @@ function makeInteraction({
       getUser: (key) => {
         if (key !== "from_user") return null;
         if (!fromUserId) return null;
-        return { id: fromUserId };
+        return { id: fromUserId, bot: fromUserIsBot };
       },
       getFocused: () => phrase || "",
     },
@@ -70,6 +79,28 @@ function makeInteraction({
       guilds: { cache: { has: vi.fn(() => true) } },
     },
   };
+}
+
+function makeNotifyMember({ userId = "u1", guildId = "g1", isAdmin = false, roles = [] } = {}) {
+  return {
+    id: userId,
+    user: { id: userId },
+    guild: { id: guildId },
+    permissions: { has: vi.fn(() => isAdmin) },
+    roles: { cache: new Map(roles.map(id => [id, {}])) },
+  };
+}
+
+function makeNotifyBotMessage({ authorId = "b1", content = "giveaway starts now", member = makeNotifyMember() } = {}) {
+  const send = vi.fn(async () => {});
+  const fetchMember = vi.fn(async () => member);
+  const message = {
+    guildId: "g1", guild: { id: "g1", members: { fetch: fetchMember } },
+    channelId: "c1", id: "bot-message", content,
+    author: { id: authorId, bot: true },
+    client: { user: { id: "spec" }, users: { fetch: vi.fn(async () => ({ send })) } },
+  };
+  return { message, send, fetchMember };
 }
 
 function expectReminderSetReply(reply, unix, assumeTz = false) {
@@ -150,6 +181,45 @@ describe("tools/reminders", () => {
         content: expect.stringContaining("✅ I’ll notify you when I see: any message (from <@44444>)"),
       })
     );
+  });
+
+  it("rejects a new explicit bot watch for an ordinary member before testing DMs or saving", async () => {
+    const execute = vi.fn(async () => [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const notifySlash = register.calls.slash.find(c => c.config.name === "notifyme");
+    const interaction = makeInteraction({ sub: "set", fromUserId: "44444", fromUserIsBot: true });
+
+    await notifySlash.handler({ interaction });
+
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({
+      content: "Bot message notifications are available only to admins and configured privileged members.",
+    }));
+    expect(interaction.user.send).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalledWith(expect.stringContaining("INSERT INTO notify_me"), expect.anything());
+  });
+
+  it.each([
+    ["admin", { isAdmin: true }],
+    ["configured privileged user", { userId: "privileged-user" }],
+  ])("allows an %s to create an explicit bot watch", async (_label, recipient) => {
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("INSERT INTO notify_me")) return [{ insertId: 44 }];
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const notifySlash = register.calls.slash.find(c => c.config.name === "notifyme");
+    const interaction = makeInteraction({ sub: "set", fromUserId: "44444", fromUserIsBot: true, ...recipient });
+
+    await notifySlash.handler({ interaction });
+
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO notify_me"), expect.anything());
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({
+      content: expect.stringContaining("I’ll notify you"),
+    }));
   });
 
   it("rejects notifyme set without phrase and without from_user", async () => {
@@ -465,6 +535,7 @@ describe("tools/reminders", () => {
     const send = vi.fn(async () => {});
     const message = {
       guildId: "g1",
+      guild: { id: "g1", members: { fetch: vi.fn() } },
       channelId: "c1",
       id: "m1",
       content: "hello magic there",
@@ -476,6 +547,7 @@ describe("tools/reminders", () => {
     const payload = send.mock.calls[0][0];
     expect(payload).toContain("> hello magic there");
     expect(payload).toContain("/notifyme unset");
+    expect(message.guild.members.fetch).not.toHaveBeenCalled();
   });
 
   it("truncates long notifyme snippets with ellipses", async () => {
@@ -543,10 +615,13 @@ describe("tools/reminders", () => {
     expect(payload).toContain('• "hello"');
   });
 
-  it("allows notifyme for bot messages when target user matches", async () => {
+  it.each([
+    ["admin", "u1", { isAdmin: true }],
+    ["configured privileged user", "privileged-user", {}],
+  ])("allows an %s recipient's saved targeted bot watch", async (_label, userId, access) => {
     const execute = vi.fn(async (sql) => {
       if (sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")) {
-        return [[{ id: 4, user_id: "u1", phrase: "rocket", target_user_id: "b1" }]];
+        return [[{ id: 4, user_id: userId, phrase: "rocket", target_user_id: "b1" }]];
       }
       return [[]];
     });
@@ -554,20 +629,16 @@ describe("tools/reminders", () => {
 
     const register = makeRegister();
     registerReminders(register);
+    expect(register.calls.listenerOptions[0]).toEqual({ allowExternalBots: true });
     const listener = register.calls.listener[0];
 
-    const send = vi.fn(async () => {});
-    const message = {
-      guildId: "g1",
-      channelId: "c1",
-      id: "m2",
-      content: "team rocket takeover",
-      author: { id: "b1", bot: true },
-      client: { users: { fetch: vi.fn(async () => ({ send })) } },
-    };
+    const { message, send, fetchMember } = makeNotifyBotMessage({
+      content: "team rocket takeover", member: makeNotifyMember({ userId, ...access }),
+    });
 
     await listener({ message });
-    expect(send).toHaveBeenCalled();
+    expect(fetchMember).toHaveBeenCalledExactlyOnceWith({ user: userId, force: true });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("matches any message when notifyme uses from_user without phrase", async () => {
@@ -583,20 +654,147 @@ describe("tools/reminders", () => {
     registerReminders(register);
     const listener = register.calls.listener[0];
 
-    const send = vi.fn(async () => {});
-    const message = {
-      guildId: "g1",
-      channelId: "c1",
-      id: "m20",
-      content: "",
-      author: { id: "b1", bot: true },
-      client: { users: { fetch: vi.fn(async () => ({ send })) } },
-    };
+    const { message, send } = makeNotifyBotMessage({ content: "", member: makeNotifyMember({ isAdmin: true }) });
+    message.embeds = [{ title: "Giveaway", description: "Enter to win!" }];
 
     await listener({ message });
     expect(send).toHaveBeenCalled();
     const payload = send.mock.calls[0][0];
     expect(payload).toContain("NotifyMe**: Message by <@b1>");
+  });
+
+  it.each([
+    ["admin", "u1", { isAdmin: true }],
+    ["configured privileged user", "privileged-user", {}],
+    ["configured privileged role", "role-user", { roles: ["privileged-role"] }],
+  ])("automatically includes future bot posts in an %s's existing phrase watch", async (_label, userId, access) => {
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")) {
+        return [[{ id: 50, user_id: userId, phrase: "giveaway" }]];
+      }
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const { message, send, fetchMember } = makeNotifyBotMessage({ member: makeNotifyMember({ userId, ...access }) });
+
+    await register.calls.listener[0]({ message });
+
+    expect(fetchMember).toHaveBeenCalledExactlyOnceWith({ user: userId, force: true });
+    expect(message.client.users.fetch).toHaveBeenCalledExactlyOnceWith(userId);
+    expect(send).toHaveBeenCalledOnce();
+    expect(execute).not.toHaveBeenCalledWith(expect.stringContaining("INSERT INTO notify_me"), expect.anything());
+    expect(execute).not.toHaveBeenCalledWith(expect.stringContaining("UPDATE notify_me"), expect.anything());
+  });
+
+  it.each([
+    ["external bot", "b1", false],
+    ["external bot with from_user", "b1", true],
+    ["Spec", "spec", false],
+    ["Spec with from_user", "spec", true],
+  ])("does not send ordinary members bot notifications for %s", async (_label, authorId, targeted) => {
+    const execute = vi.fn(async (sql) => {
+      if (sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")) {
+        return [[{ id: 51, user_id: "u1", phrase: "giveaway", target_user_id: targeted ? authorId : null }]];
+      }
+      return [[]];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const { message, send, fetchMember } = makeNotifyBotMessage({ authorId });
+    // The originating bot's member permissions must never authorize the recipient.
+    message.member = makeNotifyMember({ userId: authorId, isAdmin: true });
+    message.memberPermissions = { has: () => true };
+
+    await register.calls.listener[0]({ message });
+
+    expect(fetchMember).toHaveBeenCalledExactlyOnceWith({ user: "u1", force: true });
+    expect(message.client.users.fetch).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["admin permission", { isAdmin: true }],
+    ["configured privileged role", { roles: ["privileged-role"] }],
+  ])("stops bot notifications immediately after a recipient loses their %s", async (_label, access) => {
+    const execute = vi.fn(async (sql) => sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")
+      ? [[{ id: 52, user_id: "u1", phrase: "giveaway" }]] : [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const { message, send, fetchMember } = makeNotifyBotMessage();
+    fetchMember.mockResolvedValueOnce(makeNotifyMember(access));
+
+    await register.calls.listener[0]({ message });
+    await register.calls.listener[0]({ message: { ...message, id: "next-bot-message" } });
+
+    expect(fetchMember).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each(["missing guild", "missing fetch", "departed", "fetch failure", "missing member", "wrong member", "wrong guild"])(
+    "denies bot notifications when recipient membership cannot be verified: %s", async (failure) => {
+      const execute = vi.fn(async (sql) => sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")
+        ? [[{ id: 53, user_id: "privileged-user", phrase: "giveaway" }]] : [[]]);
+      dbMocks.getDb.mockReturnValue({ execute });
+      const register = makeRegister();
+      registerReminders(register);
+      const { message, send, fetchMember } = makeNotifyBotMessage({ member: makeNotifyMember({ userId: "privileged-user" }) });
+      if (failure === "missing guild") delete message.guild;
+      if (failure === "missing fetch") message.guild.members = {};
+      if (failure === "departed") fetchMember.mockRejectedValueOnce(Object.assign(new Error("Unknown Member"), { code: 10007 }));
+      if (failure === "fetch failure") fetchMember.mockRejectedValueOnce(new Error("Discord unavailable"));
+      if (failure === "missing member") fetchMember.mockResolvedValueOnce(null);
+      if (failure === "wrong member") fetchMember.mockResolvedValueOnce(makeNotifyMember({ userId: "someone-else", isAdmin: true }));
+      if (failure === "wrong guild") fetchMember.mockResolvedValueOnce(makeNotifyMember({ userId: "privileged-user", guildId: "elsewhere", isAdmin: true }));
+
+      await register.calls.listener[0]({ message });
+
+      expect(message.client.users.fetch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("checks each matching recipient once and coalesces multiple bot phrase matches", async () => {
+    const execute = vi.fn(async (sql) => sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")
+      ? [[
+        { id: 54, user_id: "u1", phrase: "giveaway" },
+        { id: 55, user_id: "u1", phrase: "starts" },
+        { id: 56, user_id: "ordinary-user", phrase: "giveaway" },
+      ]] : [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const { message, send, fetchMember } = makeNotifyBotMessage();
+    fetchMember.mockImplementation(async ({ user }) => makeNotifyMember({ userId: user, isAdmin: user === "u1" }));
+
+    await register.calls.listener[0]({ message });
+
+    expect(fetchMember).toHaveBeenCalledTimes(2);
+    expect(fetchMember).toHaveBeenNthCalledWith(1, { user: "u1", force: true });
+    expect(fetchMember).toHaveBeenNthCalledWith(2, { user: "ordinary-user", force: true });
+    expect(message.client.users.fetch).toHaveBeenCalledExactlyOnceWith("u1");
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0]).toContain("2 phrases mentioned");
+  });
+
+  it.each([
+    ["a different target", { target_user_id: "another-bot" }],
+    ["an ignored author", { ignore_user_ids: '["20000"]' }],
+  ])("retains bot watch filtering for %s before recipient lookup", async (_label, filter) => {
+    const execute = vi.fn(async (sql) => sql.includes("SELECT id, user_id, phrase, target_user_id, ignore_user_ids FROM notify_me")
+      ? [[{ id: 57, user_id: "u1", phrase: "giveaway", ...filter }]] : [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const { message, send, fetchMember } = makeNotifyBotMessage({ authorId: "20000", member: makeNotifyMember({ isAdmin: true }) });
+
+    await register.calls.listener[0]({ message });
+
+    expect(fetchMember).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("does not notify when author is in phrase ignore list", async () => {

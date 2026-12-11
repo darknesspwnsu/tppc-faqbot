@@ -736,7 +736,8 @@ export function registerReminders(register) {
    * - Guild-scoped phrase watcher: triggers only for messages in the same server.
    * - Case-insensitive whole-phrase matching.
    * - Phrase is optional when targeting a specific user (matches any message by that user).
-   * - Optional target user to match only messages from that user (including bots).
+   * - Optional target user to match only messages from that user.
+   * - Bot messages notify only current admins or configured privileged members.
    * - Limit: 10 notifications per user across all servers (admin/privileged exempt).
    * - /notifyme clear removes all notifications for the current server only.
    */
@@ -753,7 +754,6 @@ export function registerReminders(register) {
     const matches = state.items.filter((item) => {
       if (item.targetUserId && item.targetUserId !== authorId) return false;
       if (item.ignoredUserIds?.includes(authorId)) return false;
-      if (isBot && !item.targetUserId) return false;
       const phrase = norm(item.phrase);
       if (!phrase) return true;
       if (normalized === null) normalized = normalizeForMatch(message.content || "");
@@ -771,6 +771,18 @@ export function registerReminders(register) {
 
     for (const [userId, items] of matchesByUser.entries()) {
       try {
+        if (isBot) {
+          const guild = message.guild;
+          if (guild?.id !== message.guildId || typeof guild.members?.fetch !== "function") continue;
+          let member;
+          try {
+            member = await guild.members.fetch({ user: userId, force: true });
+          } catch {
+            continue;
+          }
+          if (!member || member.id !== userId || member.guild?.id !== message.guildId) continue;
+          if (!isAdminOrPrivileged({ guildId: message.guildId, guild, user: { id: userId }, member })) continue;
+        }
         const user = await message.client.users.fetch(userId);
         if (!user) continue;
         const link = formatLink({
@@ -824,7 +836,7 @@ export function registerReminders(register) {
         console.warn("[notifyme] DM failed:", err);
       }
     }
-  });
+  }, { allowExternalBots: true });
 
   register.slash(
     {
@@ -944,6 +956,15 @@ export function registerReminders(register) {
           return;
         }
 
+        const isExempt = isAdminOrPrivileged(interaction);
+        if (targetUser?.bot && !isExempt) {
+          await interaction.reply({
+            content: "Bot message notifications are available only to admins and configured privileged members.",
+            flags: MessageFlags.Ephemeral,
+          });
+          return;
+        }
+
         const dmOk = await ensureDmAvailable(interaction.user, "notifyme");
         if (!dmOk) {
           await interaction.reply({
@@ -954,7 +975,6 @@ export function registerReminders(register) {
         }
 
         const state = await loadNotifyGuild(interaction.guildId);
-        const isExempt = isAdminOrPrivileged(interaction);
         const totalForUser = await countNotifyEntries({ userId });
         if (!isExempt && totalForUser >= MAX_NOTIFY_PER_USER) {
           await interaction.reply({

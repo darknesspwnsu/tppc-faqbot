@@ -417,6 +417,15 @@ Tracks message counts in configured channels (may include forum threads if your 
 - `/notifyme unset <number from /notifyme list>`
 - `/notifyme clear` — clear all for this server
 
+Bot posts are included only for recipients who are currently administrators or
+configured privileged members in that server. Their existing phrase watches
+automatically include future bot posts; old posts are not scanned. Membership and
+privilege are checked again when triggering, so losing access stops bot alerts.
+Ordinary members' watches ignore bot posts even when `from_user` selects a bot.
+For eligible members, `from_user` optionally narrows a watch to a chosen bot or
+user; `/notifyme set from_user:@GiveawayBot` without a phrase watches every post,
+including embed-only posts. Phrase matching searches message text, not embed text.
+
 - `/remindme set phrase:<phrase> <time>`
 - `/remindme set messageID:<id> <time>`
 - `/remindme set phrase:<phrase> at:<datetime>`

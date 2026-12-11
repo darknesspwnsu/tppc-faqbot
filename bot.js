@@ -124,7 +124,8 @@ client.on("messageCreate", async (message) => {
   try {
     if (!message.guild) return;
     if (message.author?.bot) {
-      if (message.author.id === client.user?.id && inAllowedChannel(message.channelId)) {
+      // Other bots reach only passive listeners that explicitly opt in.
+      if (inAllowedChannel(message.channelId)) {
         await commands.dispatchMessageHooks?.(message);
       }
       return;

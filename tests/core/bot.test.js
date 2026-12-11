@@ -230,7 +230,7 @@ describe("bot.js", () => {
   });
 
   it("dispatches message hooks for the bot's own messages", async () => {
-    const { client, dispatchMessageHooks } = await loadBotModule({
+    const { client, dispatchMessage, dispatchMessageHooks } = await loadBotModule({
       allowedChannels: "c1",
     });
 
@@ -239,6 +239,23 @@ describe("bot.js", () => {
 
     await handler({ guild: {}, author: { bot: true, id: "user1" }, channelId: "c1" });
     expect(dispatchMessageHooks).toHaveBeenCalledTimes(1);
+    expect(dispatchMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(["c1", ""])("passes other bots to passive hooks without running commands (allowlist: %s)", async (allowedChannels) => {
+    const { client, dispatchMessage, dispatchMessageHooks, canBypassChannelAllowlist } = await loadBotModule({
+      allowedChannels,
+    });
+    const message = {
+      guild: { id: "g1" }, guildId: "g1", channelId: "c1",
+      author: { id: "giveaway-bot", bot: true }, content: "!say 123 giveaway starting",
+    };
+
+    await client._events.on.get("messageCreate")(message);
+
+    expect(dispatchMessageHooks).toHaveBeenCalledExactlyOnceWith(message);
+    expect(dispatchMessage).not.toHaveBeenCalled();
+    expect(canBypassChannelAllowlist).not.toHaveBeenCalled();
   });
 
   it("dispatches approved commands outside allowed channels without passive hooks", async () => {
