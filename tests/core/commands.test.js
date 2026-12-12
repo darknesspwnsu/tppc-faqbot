@@ -14,7 +14,7 @@ vi.mock("../../configs/command_exposure.js", () => ({
   DEFAULT_SLASH_EXPOSURE: "on",
   COMMAND_EXPOSURE_BY_GUILD: {
     g1: { ping: "q", bangoff: "off" },
-    g2: { ping: "off" },
+    g2: { ping: "off", clam: "off" },
   },
   SLASH_EXPOSURE_BY_GUILD: {
     g1: { slashoff: "off" },
@@ -88,6 +88,27 @@ describe("commands registry", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+  });
+
+  it("dispatches !clam only as a whole word at the start of the message", async () => {
+    const { registerToybox: realToybox } = await vi.importActual("../../toybox.js");
+    registerToybox.mockImplementation(realToybox);
+    const registry = buildCommandRegistry({});
+    const send = vi.fn();
+    const message = content => ({ ...makeMessage({ guildId: "g0", content }), channel: { send } });
+
+    for (const content of ["!clam", "!CLAM now", "!clam?", "!clam, please", "!clam🐚", "!clam\nplease"]) {
+      send.mockClear();
+      await registry.dispatchMessage(message(content));
+      expect(send).toHaveBeenCalledExactlyOnceWith("clam chowder?");
+    }
+    send.mockClear();
+    for (const content of ["!claim", "!clams", "!clam2", "!clam_chowder", "!clamé", "hey !clam", " !clam", "!!clam", "!rig?"]) {
+      await registry.dispatchMessage(message(content));
+    }
+    await registry.dispatchMessage({ ...message("!clam!"), __dryRun: true });
+    await registry.dispatchMessage({ ...message("!clam!"), guildId: "g2" });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("allows only opted-in registered commands to bypass the channel allowlist", () => {

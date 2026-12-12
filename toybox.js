@@ -401,6 +401,13 @@ export function registerToybox(register) {
     );
   }
 
+  register(
+    "!clam",
+    ({ message }) => message.channel.send("clam chowder?"),
+    "!clam — serve up some clam chowder",
+    { matchInitialWord: true }
+  );
+
   // ------------------------------- Bang: rig --------------------------------
   register(
     "!rig",

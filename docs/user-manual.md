@@ -750,6 +750,7 @@ Game commands generally follow a `!game` and `!game help` pattern. Many support 
 ## 10) Fun Commands
 
 Lightweight utilities or fun responses.
+- `!clam` — start a message with this word to get “clam chowder?”
 - `!rig` — bless someone with RNG
 - `!curse @user` — curse someone with anti‑RNG
 - `!slap @user` — playful slap command

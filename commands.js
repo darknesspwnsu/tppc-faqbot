@@ -125,6 +125,7 @@ export function buildCommandRegistry({ client } = {}) {
       admin: Boolean(opts.admin),
       adminCategory: opts.adminCategory || null,
       allowOutsideAllowedChannels: Boolean(opts.allowOutsideAllowedChannels),
+      matchInitialWord: Boolean(opts.matchInitialWord),
       canonical: true,
       canonicalName: key,
       category: opts.category || "Other",
@@ -674,7 +675,8 @@ export function buildCommandRegistry({ client } = {}) {
   }
 
   function parseMessageCommand(message) {
-    const content = (message.content ?? "").trim();
+    const raw = message.content ?? "";
+    const content = raw.trim();
     const isDevPrefix = content.startsWith("!!") || content.startsWith("??");
     const isDevEnv = String(process.env.ENV || "").toLowerCase() === "dev";
     const aprilFoolsBypass = parseAprilFoolsBypassContent(content, message);
@@ -708,6 +710,18 @@ export function buildCommandRegistry({ client } = {}) {
       cmd = (spaceIdx === -1 ? content : content.slice(0, spaceIdx)).toLowerCase();
       rest = spaceIdx === -1 ? "" : content.slice(spaceIdx + 1);
       entry = bang.get(cmd);
+    }
+
+    // Opt-in meme commands match the first word of the original message, even
+    // with attached punctuation. An exact registered command takes precedence.
+    if (entry?.matchInitialWord || (!entry && isBang)) {
+      const word = raw.match(/^![\p{L}\p{M}\p{N}\p{Pc}]+/u)?.[0];
+      const candidate = word && bang.get(word.toLowerCase());
+      entry = candidate?.matchInitialWord ? candidate : null;
+      if (entry) {
+        cmd = word.toLowerCase();
+        rest = raw.slice(word.length).trimStart();
+      }
     }
 
     return { isBang, isQ, cmd, rest, entry, aprilFoolsBypass: Boolean(aprilFoolsBypass) };
