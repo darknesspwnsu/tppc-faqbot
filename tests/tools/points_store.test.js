@@ -21,6 +21,8 @@ function database() {
       const query = sql.replace(/\s+/g, " ").trim();
       if (fail?.(query, params)) throw new Error("injected database failure");
       if (query.startsWith("CREATE TABLE")) return [{}];
+      if (query.includes("FROM information_schema")) return [[{}]];
+      if (query.startsWith("INSERT INTO richard_role_settings") || query.startsWith("UPDATE points_wallets SET reached_order")) return [{ affectedRows: 1 }];
       if (query.startsWith("INSERT IGNORE INTO points_migrations")) {
         if (state.migrated) return [{ affectedRows: 0 }];
         state.migrated = true;

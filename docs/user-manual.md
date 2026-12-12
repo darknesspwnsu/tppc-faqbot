@@ -784,6 +784,31 @@ These commands are hidden from public help and only visible in the private admin
 - `!exportmetrics` / `!export` — export metrics snapshot
 - `/resetcount` — reset message counts (confirmation required)
 
+#### Richard role
+
+The Richard role goes to the current server member with the highest wallet
+balance above 50 points. On a tie, whoever reached that balance first wins.
+For example, if Alex reaches 60 before Sam, Alex wins their tie. If Alex spends
+10 points and later returns to 60 while Sam stays at 60, Sam wins the new tie.
+Game rewards, staff adjustments, transfers, purchases, and refunds all count.
+If nobody qualifies, the role stays vacant.
+
+The feature starts disabled in each server. These slash commands give private
+replies and require Discord Administrator or a configured privileged user or role.
+
+| Command | Effect |
+| --- | --- |
+| `/richardrole enable role:@Richard` | Bind a dedicated role and check the wallets. Place it below Spectreon’s highest role and give the bot Manage Roles. |
+| `/richardrole status` | Check the saved role, holder, and any pending assignment or error. |
+| `/richardrole disable` | Remove the title and save the selected role for later. |
+| `/richardrole enable` | Resume using the saved role. If staff deleted it, select a replacement. |
+
+Choose a role that grants no permissions and is outside the shop. Spectreon
+removes extra holders before assigning the winner and checks again after a
+restart. For balances that predate tracking, the bot uses the wallet’s last
+recorded change. If two old records have the same timestamp, or two members
+reach the same balance in one transaction, the lower Discord user ID breaks the tie.
+
 ---
 
 ## 12) Troubleshooting & Common Errors

@@ -1,6 +1,7 @@
 import { getDb } from "../db.js";
 import { SCORE_TABLES, walletBalance, withPointsTransaction } from "./points_store.js";
 import { isShopItemCategory } from "./shop_categories.js";
+import { assertShopRoleAvailable, recordBalanceChanges, RichardRoleError } from "./richard_role_store.js";
 
 // Retained as a source-table alias for integrations; these are leaderboard scores.
 export const POINT_TABLES = SCORE_TABLES;
@@ -55,6 +56,13 @@ export async function saveItem(guildId, userId, item) {
         if (lots.length) throw new ShopError("Members own inventory items with this ID. Choose a different ID for the role.");
       }
     }
+    if (item.roleId) {
+      try { await assertShopRoleAvailable(db, guildId, item.roleId); }
+      catch (error) {
+        if (error instanceof RichardRoleError) throw new ShopError(error.message);
+        throw error;
+      }
+    }
   });
 }
 
@@ -106,6 +114,7 @@ export async function reservePurchase(guildId, userId, itemId, expected = {}) {
     await db.execute(`INSERT INTO shop_purchases (guild_id, user_id, item_id, role_id, price, currency, refund_percent, state)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`, [guildId, userId, itemId, item.role_id, item.price, "points", item.refund_percent]);
     await event(db, row, "reserve", item.price);
+    await recordBalanceChanges(db, guildId, [userId]);
     return row;
   });
 }
@@ -142,6 +151,7 @@ export async function finishRefund(guildId, userId, itemId) {
       VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)`, [guildId, userId, amount]);
     await event(db, row, "refund", amount);
     await db.execute("DELETE FROM shop_purchases WHERE guild_id = ? AND user_id = ? AND item_id = ?", [guildId, userId, itemId]);
+    if (amount) await recordBalanceChanges(db, guildId, [userId]);
     return { amount, currency: "points" };
   });
 }
@@ -214,6 +224,7 @@ export async function buyInventoryItem(guildId, userId, itemId, expected, reques
     const [debit] = await db.execute(`UPDATE points_wallets SET balance = balance - ?
       WHERE guild_id = ? AND user_id = ? AND balance >= ?`, [item.price, guildId, userId, item.price]);
     if (!debit.affectedRows) throw new ShopError(`You need ${item.price} points.`);
+    await recordBalanceChanges(db, guildId, [userId]);
     return { amount: item.price, currency: "points" };
   });
 }
@@ -243,6 +254,7 @@ export async function refundInventoryItem(guildId, userId, itemId, expected, req
     await removeInventoryUnits(db, lot, 1);
     await db.execute(`INSERT INTO points_wallets (guild_id, user_id, balance)
       VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)`, [guildId, userId, amount]);
+    if (amount) await recordBalanceChanges(db, guildId, [userId]);
     return { amount, currency: "points" };
   });
 }

@@ -1,5 +1,6 @@
 import { getDb } from "../db.js";
-import { POINTS_SCHEMA } from "./points_schema.js";
+import { ensureWalletRanking, POINTS_SCHEMA } from "./points_schema.js";
+import { recordBalanceChanges } from "./richard_role_store.js";
 
 // Only these source identifiers may be interpolated as leaderboard table names.
 export const SCORE_TABLES = Object.freeze({
@@ -31,6 +32,7 @@ export async function withPointsTransaction(fn, pool = getDb()) {
 // The marker and seed commit together, so a retry after failure cannot mint points.
 export async function initializePoints(pool = getDb()) {
   for (const sql of POINTS_SCHEMA) await pool.execute(sql);
+  await ensureWalletRanking(pool);
   return withPointsTransaction(async connection => {
     const [marker] = await connection.execute(
       "INSERT IGNORE INTO points_migrations (migration_id) VALUES (?)", [WALLET_MIGRATION]
@@ -84,6 +86,7 @@ export async function awardPoints({ guildId, source, winners, points = 1 }) {
         VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)`,
       [String(guildId), userId, points]);
     }
+    await recordBalanceChanges(connection, String(guildId), entries.map(([userId]) => userId));
   });
 }
 
@@ -131,6 +134,7 @@ export async function adjustPoints({ guildId, actorId, userId, amount, action, r
     if (!Number.isSafeInteger(balance)) throw new PointsError("This wallet would exceed the supported points limit.");
     await connection.execute("UPDATE points_wallets SET balance = ? WHERE guild_id = ? AND user_id = ?", [balance, guildId, userId]);
     await recordAdjustment(connection, { guildId, actorId, userId, amount, action, reason: note });
+    await recordBalanceChanges(connection, guildId, [userId]);
     return { balance };
   });
 }
@@ -149,6 +153,7 @@ export async function setPoints({ guildId, actorId, userId, amount, reason }) {
     const action = delta > 0 ? "set_credit" : delta < 0 ? "set_debit" : "set_unchanged";
     await connection.execute("UPDATE points_wallets SET balance = ? WHERE guild_id = ? AND user_id = ?", [amount, guildId, userId]);
     await recordAdjustment(connection, { guildId, actorId, userId, amount: Math.abs(delta), action, reason: note });
+    if (delta) await recordBalanceChanges(connection, guildId, [userId]);
     return { balance: amount, previousBalance, delta };
   });
 }
@@ -172,6 +177,7 @@ export async function transferPoints({ guildId, actorId, fromUserId, toUserId, a
     await connection.execute("UPDATE points_wallets SET balance = ? WHERE guild_id = ? AND user_id = ?", [toBalance, guildId, toUserId]);
     await recordAdjustment(connection, { guildId, actorId, userId: fromUserId, action: "transfer_out", counterpartyId: toUserId, amount: transferred, reason: note });
     await recordAdjustment(connection, { guildId, actorId, userId: toUserId, action: "transfer_in", counterpartyId: fromUserId, amount: transferred, reason: note });
+    await recordBalanceChanges(connection, guildId, [fromUserId, toUserId]);
     return { amount: transferred, fromBalance, toBalance };
   });
 }

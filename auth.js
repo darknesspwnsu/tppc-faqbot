@@ -23,7 +23,7 @@ try {
   PRIVILEGED_ACCESS = {};
 }
 
-function isAdmin(message, administratorOnly) {
+function isAdmin(message, allowManageGuild) {
   const permissions = message.memberPermissions ?? message.member?.permissions;
   if (permissions == null) return false;
   try {
@@ -31,7 +31,7 @@ function isAdmin(message, administratorOnly) {
     const perms = typeof permissions.has === "function"
       ? permissions : new PermissionsBitField(permissions);
     return perms.has(PermissionsBitField.Flags.Administrator) ||
-      (!administratorOnly && perms.has(PermissionsBitField.Flags.ManageGuild));
+      (allowManageGuild && perms.has(PermissionsBitField.Flags.ManageGuild));
   } catch {
     return false;
   }
@@ -52,8 +52,8 @@ function isPrivileged(message) {
   return false;
 }
 
-export function isAdminOrPrivileged(message, { administratorOnly = false } = {}) {
-  return isAdmin(message, administratorOnly) || (!administratorOnly && isPrivileged(message));
+export function isAdminOrPrivileged(message, { administratorOnly = false, allowManageGuild = true } = {}) {
+  return isAdmin(message, !administratorOnly && allowManageGuild) || (!administratorOnly && isPrivileged(message));
 }
 
 // A permissionless Discord role may still grant privileged bot access.

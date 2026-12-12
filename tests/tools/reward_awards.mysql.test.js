@@ -7,12 +7,12 @@ vi.mock("../../db.js", () => ({ getDb: () => fixture.pool }));
 
 import { getDb } from "../../db.js";
 import { awardPoints, SCORE_TABLES } from "../../tools/points_store.js";
-import { ensureRewardScoreStorage, POINTS_SCHEMA } from "../../tools/points_schema.js";
+import { ensureRewardScoreStorage, POINTS_SCHEMA, RICHARD_ROLE_SCHEMA } from "../../tools/points_schema.js";
 
 // Explicit opt-in: this suite owns its tables in an EMPTY dedicated *_test DB.
 // It never connects to Discord or runs the bot, and refuses pre-existing tables.
 const enabled = process.env.REWARDS_TEST_MYSQL === "1";
-const tables = [...Object.values(SCORE_TABLES), "points_wallets"];
+const tables = [...Object.values(SCORE_TABLES), "points_wallets", "richard_role_settings"];
 const guildId = "reward_regression";
 const winners = [
   { userId: "01", displayName: "Commander MatTR" },
@@ -72,6 +72,7 @@ describe.skipIf(!enabled)("Unicode and multiple-winner rewards with MySQL", () =
     fixture.pool = createPool();
     await dropTables();
     await getDb().execute(POINTS_SCHEMA[0]);
+    await getDb().execute(RICHARD_ROLE_SCHEMA);
     for (const table of Object.values(SCORE_TABLES)) {
       await getDb().execute(`CREATE TABLE ${table} (
         guild_id VARCHAR(32) NOT NULL,

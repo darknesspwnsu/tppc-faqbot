@@ -107,6 +107,15 @@ describe("auth.js", () => {
     expect(isAdminOrPrivileged(makeMessage({ guildId: "g2", authorId: "u1" }))).toBe(false);
   });
 
+  it("can require Administrator or explicit server privilege for a command", async () => {
+    const { isAdminOrPrivileged } = await loadAuthModule({ config: { g1: { users: ["staff"], roles: ["staff-role"] } } });
+    const access = { allowManageGuild: false };
+    expect(isAdminOrPrivileged(makeInteraction({ manageGuild: true }), access)).toBe(false);
+    expect(isAdminOrPrivileged(makeInteraction({ admin: true }), access)).toBe(true);
+    expect(isAdminOrPrivileged(makeInteraction({ userId: "staff" }), access)).toBe(true);
+    expect(isAdminOrPrivileged(makeInteraction({ roleIds: ["staff-role"] }), access)).toBe(true);
+  });
+
   it("grants configured roles for messages and cached interactions even with no listed users", async () => {
     const { isAdminOrPrivileged } = await loadAuthModule({
       config: { g1: { users: [], roles: ["r1", "r2"] } },
