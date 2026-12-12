@@ -717,7 +717,8 @@ export function buildCommandRegistry({ client } = {}) {
     if (cmd === "!lb" && entry?.canonicalName === "!leaderboard") {
       const args = rest.trim();
       const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(args);
-      const source = match?.[1].toLowerCase();
+      let source = match?.[1].toLowerCase();
+      if (source === "count") source = "yap";
       let target = null;
       let targetRest = args;
       if (/^\d+$/.test(args)) {

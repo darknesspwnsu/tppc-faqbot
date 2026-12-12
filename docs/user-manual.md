@@ -413,7 +413,7 @@ Sorts a TPPC trainer box and DMs you BBCode as a text file.
 - `!lb trivia [limit]` — identical to `!trivia lb [limit]`.
 - `!lb pokeword [limit]` — identical to `!pokeword lb [limit]`.
 - `!lb loot [limit]` — identical to `!loot lb [limit]`.
-- `!lb yap [overall]` — identical to `!yap lb [overall]`; top 10 message counts.
+- `!lb yap [overall]` or `!lb count [overall]` — identical to `!yap lb [overall]`; top 10 message counts.
 
 The points board reads the shared wallet live, so purchases, refunds, transfers,
 and staff adjustments affect the ranking. Only positive balances appear. Ties
@@ -428,7 +428,7 @@ Yap uses the 🗣️ speaking head icon. MarketPoll, training gyms, and the cust
 leaderboard directory use the same layout.
 
 Existing TPPC and custom leaderboard commands such as `!lb tc` still work.
-The words `points`, `trivia`, `pokeword`, `loot`, and `yap`, along with bare numeric
+The words `points`, `trivia`, `pokeword`, `loot`, `yap`, and `count`, along with bare numeric
 limits, are reserved by `!lb`; quote a custom leaderboard name to use one of
 those names, for example `!lb "trivia"`.
 
@@ -440,8 +440,8 @@ configured channels (may include forum threads if your server configured them).
 - `!count leaderboard` → top 10
 - `!count overall` → includes migrated Flareon counts (if available)
 - `!count leaderboard overall` → combined
-- `!yap lb` or `!lb yap` → the same top 10 message counts
-- `!lb yap overall` → includes migrated Flareon counts (if available)
+- `!yap lb`, `!lb yap`, or `!lb count` → the same top 10 message counts
+- `!lb yap overall` or `!lb count overall` → includes migrated Flareon counts (if available)
 
 **Admin:** `/resetcount` → reset all counters (confirmation required)
 

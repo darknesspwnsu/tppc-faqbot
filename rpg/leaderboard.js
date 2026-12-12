@@ -946,7 +946,7 @@ export function registerLeaderboard(register) {
             "**Leaderboard options:**",
             "• `!lb points [1-25]` — Current Spectreon wallet balances (default: top 10)",
             "• `!lb trivia|pokeword|loot [limit]` — Game scores, identical to each game's leaderboard",
-            "• `!lb yap [overall]` — Message counts, identical to `!yap lb [overall]`",
+            "• `!lb yap [overall]` or `!lb count [overall]` — Message counts, identical to `!yap lb [overall]`",
             `• \`${primaryCmd} ssanne\` — SS Anne standings`,
             `• \`${primaryCmd} safarizone\` — Safari Zone standings`,
             `• \`${primaryCmd} tc\` — Training Challenge standings`,

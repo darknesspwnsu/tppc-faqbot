@@ -154,6 +154,7 @@ describe("commands registry", () => {
 
     it.each([
       ["!lb yap", "lb"], ["!LB YAP overall", "lb overall"],
+      ["!lb count", "lb"], ["!LB COUNT overall", "lb overall"],
     ])("routes %s through the existing Yap alias", async (content, rest) => {
       const { registry, handlers, hook } = setup();
       const message = makeMessage({ guildId: "g0", content });
@@ -173,6 +174,7 @@ describe("commands registry", () => {
       ["g2", "points", "!walletleaderboard", "", "exposure_off"],
       ["g3", "points", "!walletleaderboard", "", "channel_blocked"],
       ["g2", "yap", "!yap", "lb", "exposure_off"],
+      ["g2", "count", "!yap", "lb", "exposure_off"],
     ])("keeps target access rules in %s for %s, including dry runs", async (guildId, source, target, rest, reason) => {
       const { registry, handlers, hook } = setup();
       for (const dryRun of [false, true]) {
@@ -196,15 +198,15 @@ describe("commands registry", () => {
       expect(hook).not.toHaveBeenCalled();
     });
 
-    it("preflights the Yap alias without running handlers or hooks during a successful dry run", async () => {
+    it.each(["yap", "count"])("preflights the %s alias without running handlers or hooks during a successful dry run", async source => {
       const { registry, handlers, hook } = setup();
-      const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content: "!lb yap overall" }), __dryRun: true });
+      const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content: `!lb ${source} overall` }), __dryRun: true });
       expect(result).toMatchObject({ ok: true, executed: false, reason: "dry_run_ok", cmd: "!yap", canonicalCmd: "!count" });
       expect(handlers.yap).not.toHaveBeenCalled();
       expect(hook).not.toHaveBeenCalled();
     });
 
-    it.each(["!lb tc", "!lb help", "!lb \"trivia\"", "!lb \"points\"", "!lb \"yap\"", "!lb \"Cool Name\" Alice", "!leaderboard", "!leaderboard trivia"])(
+    it.each(["!lb tc", "!lb help", "!lb \"trivia\"", "!lb \"points\"", "!lb \"yap\"", "!lb \"count\"", "!lb \"Cool Name\" Alice", "!leaderboard", "!leaderboard trivia"])(
       "preserves the existing RPG/custom route for %s", async (content) => {
         const { registry, handlers } = setup();
         const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content }), __dryRun: true });
