@@ -148,12 +148,12 @@ describe("tools/message_counts", () => {
 
     const msgSelf = makeMessage();
     await cmd.handler({ message: msgSelf, rest: "" });
-    expect(msgSelf.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **7** messages!\nServer rank: **#125**.");
+    expect(msgSelf.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **7** messages! (Server rank: **#125**)");
     expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g1", "u1"]);
 
     const msgTagged = makeMessage({ mentions: ["u2"] });
     await cmd.handler({ message: msgTagged, rest: "<@u2>" });
-    expect(msgTagged.reply).toHaveBeenCalledExactlyOnceWith("<@u2> has a message count of **42** messages!\nServer rank: **#3**.");
+    expect(msgTagged.reply).toHaveBeenCalledExactlyOnceWith("<@u2> has a message count of **42** messages! (Server rank: **#3**)");
     expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g1", "u2"]);
   });
 
@@ -166,7 +166,7 @@ describe("tools/message_counts", () => {
 
     await cmd.handler({ message, rest: "" });
 
-    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **0** messages!\nServer rank: **Unranked**.");
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **0** messages! (Server rank: **Unranked**)");
   });
 
   it("scopes normal ranks to the invoking server and breaks equal-count ties by numeric user ID", async () => {
@@ -188,7 +188,7 @@ describe("tools/message_counts", () => {
 
     expect(first.reply.mock.lastCall[0]).toContain("Server rank: **#1**");
     expect(tied.reply.mock.lastCall[0]).toContain("Server rank: **#2**");
-    expect(otherGuild.reply.mock.lastCall[0]).toContain("**1** message!\nServer rank: **#1**");
+    expect(otherGuild.reply.mock.lastCall[0]).toContain("**1** message! (Server rank: **#1**");
     expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g2", "10"]);
   });
 
@@ -206,8 +206,8 @@ describe("tools/message_counts", () => {
     await cmd.handler({ message: self, rest: "overall" });
     await cmd.handler({ message: tagged, rest: "<@10> overall" });
 
-    expect(self.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (overall)\nServer rank: **#1**.");
-    expect(tagged.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (overall)\nServer rank: **#2**.");
+    expect(self.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (Server rank: **#1**, overall)");
+    expect(tagged.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (Server rank: **#2**, overall)");
     expect(execute).toHaveBeenLastCalledWith(expect.stringContaining("SELECT user_id, count"), ["g1"]);
     expect(execute.mock.lastCall[0]).not.toMatch(/\bLIMIT\b/i);
   });
@@ -222,7 +222,7 @@ describe("tools/message_counts", () => {
 
     await cmd.handler({ message, rest: "overall" });
 
-    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **50** messages! (overall)\nServer rank: **#2**.");
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **50** messages! (Server rank: **#2**, overall)");
   });
 
   it("waits for the same first legacy read when overall requests arrive together", async () => {
@@ -249,8 +249,8 @@ describe("tools/message_counts", () => {
     expect(repliesBeforeLegacyArrives).toEqual([0, 0]);
     expect(fs.readFile).toHaveBeenCalledTimes(1);
     expect(execute).toHaveBeenCalledTimes(2);
-    expect(first.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (overall)\nServer rank: **#1**.");
-    expect(second.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (overall)\nServer rank: **#2**.");
+    expect(first.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (Server rank: **#1**, overall)");
+    expect(second.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (Server rank: **#2**, overall)");
   });
 
   it("uses numeric-ID tie ordering for combined overall counts", async () => {
@@ -263,7 +263,7 @@ describe("tools/message_counts", () => {
     for (const [index, authorId] of ["2", "10", "100"].entries()) {
       const message = makeMessage({ authorId });
       await cmd.handler({ message, rest: "overall" });
-      expect(message.reply.mock.lastCall[0]).toContain(`**20** messages! (overall)\nServer rank: **#${index + 1}**.`);
+      expect(message.reply.mock.lastCall[0]).toContain(`**20** messages! (Server rank: **#${index + 1}**, overall)`);
     }
   });
 
@@ -278,7 +278,7 @@ describe("tools/message_counts", () => {
 
     await cmd.handler({ message, rest: "overall" });
 
-    expect(message.reply.mock.lastCall[0]).toContain("**2** messages! (overall)\nServer rank: **#125**.");
+    expect(message.reply.mock.lastCall[0]).toContain("**2** messages! (Server rank: **#125**, overall)");
     expect(execute.mock.lastCall[0]).not.toMatch(/\bLIMIT\b/i);
   });
 
@@ -300,7 +300,7 @@ describe("tools/message_counts", () => {
     await cmd.handler({ message: personal, rest: "overall" });
     await cmd.handler({ message: leaderboard, rest: "lb overall" });
 
-    expect(personal.reply.mock.lastCall[0]).toContain("**198** messages! (overall)\nServer rank: **#1**.");
+    expect(personal.reply.mock.lastCall[0]).toContain("**198** messages! (Server rank: **#1**, overall)");
     const card = leaderboard.reply.mock.lastCall[0];
     expect(card.embeds[0].description.split("\n")).toHaveLength(10);
     expect(card.embeds[0].description.split("\n")[0]).toBe("🥇 user-9 — **198 messages**");
@@ -317,7 +317,7 @@ describe("tools/message_counts", () => {
     const cmd = register.calls.bang.find(c => c.name === "!count");
     const message = makeMessage({ authorId: "123" });
     await cmd.handler({ message, rest: "overall" });
-    expect(message.reply.mock.lastCall[0]).toContain("**0** messages! (overall)\nServer rank: **Unranked**.");
+    expect(message.reply.mock.lastCall[0]).toContain("**0** messages! (Server rank: **Unranked**, overall)");
   });
 
   it.each(["leaderboard", "lb", "LB", "lb overall", "overall lb"])("renders the Yap %s leaderboard without mentions", async (rest) => {

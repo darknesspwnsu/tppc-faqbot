@@ -249,10 +249,10 @@ export function registerMessageCounts(register) {
         standing = await fetchMessageStanding({ guildId: message.guildId, userId: target.id });
       }
       const total = standing.count;
-      const suffix = wantsOverall ? " (overall)" : "";
+      const suffix = wantsOverall ? ", overall" : "";
       const countLabel = total === 1 ? "message" : "messages";
       const rankLabel = standing.rank === null ? "Unranked" : `#${standing.rank.toLocaleString("en-US")}`;
-      await message.reply(`${mention(target.id)} has a message count of **${total}** ${countLabel}!${suffix}\nServer rank: **${rankLabel}**.`);
+      await message.reply(`${mention(target.id)} has a message count of **${total}** ${countLabel}! (Server rank: **${rankLabel}**${suffix})`);
     },
     "!count [@user|leaderboard|lb] [overall] — show message counts and server rank in tracked channels",
     { aliases: ["!activity", "!yap"] }
