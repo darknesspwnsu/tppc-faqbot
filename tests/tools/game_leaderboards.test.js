@@ -9,10 +9,10 @@ import { registerLoot } from "../../tools/loot.js";
 import { registerPokemonScramble } from "../../tools/pokemon_scramble.js";
 
 describe.each([
-  ["trivia", registerTrivia, "trivia_scores", "Trivia", "No trivia scores yet."],
-  ["loot", registerLoot, "loot_scores", "Loot", "No loot scores yet."],
-  ["pokeword", registerPokemonScramble, "pokemon_scramble_scores", "Pokeword", "No Pokemon Scramble scores yet."],
-])("%s leaderboard shortcuts", (name, registerGame, table, title, emptyText) => {
+  ["trivia", registerTrivia, "trivia_scores", "Trivia", "No trivia scores yet.", "💡"],
+  ["loot", registerLoot, "loot_scores", "Loot", "No loot scores yet.", "🪎"],
+  ["pokeword", registerPokemonScramble, "pokemon_scramble_scores", "Pokeword", "No Pokemon Scramble scores yet.", "🧩"],
+])("%s leaderboard shortcuts", (name, registerGame, table, title, emptyText, icon) => {
   let command;
 
   beforeEach(() => {
@@ -38,7 +38,7 @@ describe.each([
     expect(mocks.execute.mock.lastCall[0]).toContain(`LIMIT ${limit}`);
     expect(reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       embeds: [expect.objectContaining({
-        title: expect.stringContaining(`${title} leaderboard`),
+        title: `${icon} ${title} leaderboard`,
         description: expect.stringMatching(/🥇.*Winner.*7.*points/),
         footer: { text: "Game scores · This server" },
       })],
@@ -59,7 +59,7 @@ describe.each([
     const reply = vi.fn();
     await command({ message: { guildId: "guild", reply }, rest: "lb", cmd: `!${name}` });
     expect(reply.mock.lastCall[0].embeds[0]).toMatchObject({
-      title: expect.stringContaining(`${title} leaderboard`),
+      title: `${icon} ${title} leaderboard`,
       description: emptyText,
     });
   });

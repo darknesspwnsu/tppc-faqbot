@@ -706,6 +706,7 @@ async function handleLeaderboard(message, tokens) {
   const rows = await listScores({ guildId: message.guildId, limit });
   await message.reply(buildLeaderboardReply({
     title: "Trivia leaderboard",
+    leaderboardType: "trivia",
     rows: rows.map(row => ({ userId: row.user_id, name: row.display_name, value: row.score })),
     unit: "points",
     emptyText: "No trivia scores yet.",

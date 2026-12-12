@@ -427,6 +427,23 @@ Hall of Fame categories and individual participant lookups remain unranked.
 Yap uses the 🗣️ speaking head icon. MarketPoll, training gyms, and the custom
 leaderboard directory use the same layout.
 
+| Leaderboard | Header icon |
+| --- | --- |
+| Yap / Count | 🗣️ |
+| Trivia | 💡 |
+| Pokeword | 🧩 |
+| Loot | 🪎 |
+| Speed Tower, including Hall of Fame | ⏱️ |
+| Swarm | 🐝 |
+| Top trainers | 🥊 |
+| SS Anne | 🛳️ |
+| Training Challenge | 🧤 |
+| Battle Roulette, including weekly | 🎰 |
+| Pokémon / Poke | 🐲 |
+| Faction and unlisted boards, including custom boards | 🏆 (fallback) |
+
+Challenge history uses the same icon as its challenge.
+
 Existing TPPC and custom leaderboard commands such as `!lb tc` still work.
 The words `points`, `trivia`, `pokeword`, `loot`, `yap`, and `count`, along with bare numeric
 limits, are reserved by `!lb`; quote a custom leaderboard name to use one of

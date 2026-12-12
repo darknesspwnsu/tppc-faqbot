@@ -1,5 +1,6 @@
 import { escapeMarkdown } from "discord.js";
 import { truncateText } from "./text_utils.js";
+import { DEFAULT_LEADERBOARD_ICON, LEADERBOARD_ICONS } from "../configs/leaderboard_icons.js";
 
 // Match the points cards' gold accent; Discord supplies the surface and type.
 const LEADERBOARD_ACCENT = 0xf0ca67;
@@ -33,9 +34,11 @@ function rankMarker(rank, index) {
 
 export function buildLeaderboardReplies({
   title, rows, unit = "points", emptyText = "No leaderboard entries yet.", footer,
-  subtitle, icon = "🏆", nameLimit = 48, singularUnit,
+  subtitle, icon, leaderboardType, nameLimit = 48, singularUnit,
 }) {
-  const heading = truncateText(`${icon} ${cleanText(title)}`.trim(), 256);
+  const configuredIcon = Object.hasOwn(LEADERBOARD_ICONS, leaderboardType)
+    ? LEADERBOARD_ICONS[leaderboardType] : DEFAULT_LEADERBOARD_ICON;
+  const heading = truncateText(`${icon || configuredIcon} ${cleanText(title)}`.trim(), 256);
   const intro = subtitle ? `${literal(subtitle, 512)}\n\n` : "";
   const lines = rows.map((row, index) => {
     const rank = rankMarker(row.rank, index);

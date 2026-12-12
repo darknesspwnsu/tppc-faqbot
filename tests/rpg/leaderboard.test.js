@@ -235,7 +235,10 @@ describe("rpg leaderboard register", () => {
     expect(message.reply.mock.lastCall[0].embeds[0]).toMatchObject({ title: "🏆 Empty", description: "No leaderboard entries found for Empty." });
   });
 
-  it.each(["ssanne", "trainers", "faction", "pokemon"])("keeps an empty %s result in the shared embed", async rest => {
+  it.each([
+    ["ssanne", "🛳️"], ["tc", "🧤"], ["roulette", "🎰"], ["speedtower", "⏱️"],
+    ["trainers", "🥊"], ["faction", "🏆"], ["pokemon", "🐲"],
+  ])("keeps an empty %s result in the shared embed with its configured icon", async (rest, icon) => {
     process.env.RPG_USERNAME = "user";
     process.env.RPG_PASSWORD = "pass";
     storageMocks.getLeaderboard.mockResolvedValueOnce(null);
@@ -245,6 +248,7 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await getHandler(register, "!leaderboard")({ message, rest });
     expect(message.reply.mock.lastCall[0].embeds[0]).toMatchObject({
+      title: expect.stringMatching(new RegExp(`^${icon} `)),
       color: 0xf0ca67, description: expect.stringContaining("No leaderboard entries found"),
       footer: { text: expect.stringContaining("cached just now") },
     });
@@ -313,7 +317,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "trainers 1" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 Top Trainers");
+    expect(body).toContain("🥊 Top Trainers");
     expect(body).toContain("Ash");
   });
 
@@ -373,7 +377,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "ssanne history" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 SS Anne — History");
+    expect(body).toContain("🛳️ SS Anne — History");
     expect(body).toContain("🥇 100 — **3 wins**");
     expect(body).toContain("🥈 200 — **1 win**");
   });
@@ -529,7 +533,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "Pokémon Mew 1" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 Mew");
+    expect(body).toContain("🐲 Mew");
     expect(body).toContain("Ash");
   });
 
@@ -581,6 +585,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "pokemon g.heracross 5" });
 
     const body = replyText(message);
+    expect(message.reply.mock.lastCall[0].embeds[0].title).toBe("🐲 GoldenHeracross");
     expect(body).toContain("GoldenHeracross");
     expect(body).toContain("Top 1");
     expect(body).toContain("**#889**");
@@ -618,7 +623,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "pokemon" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 Top Pokemon");
+    expect(body).toContain("🐲 Top Pokemon");
     expect(body).toContain("Lord Smaug");
     expect(body).toContain("Charizard");
     expect(pokedexMocks.parsePokemonQuery).not.toHaveBeenCalled();
@@ -699,7 +704,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "speed hof" });
 
     const body = replyText(message);
-    expect(body).toContain("Speed Tower Hall of Fame");
+    expect(body).toContain("⏱️ Speed Tower Hall of Fame");
     expect(body).toContain("Fastest Ever");
     expect(body).toContain("February's Fastest — **not set**");
     expect(body).toContain("This Week's Fastest");
@@ -739,7 +744,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "roulette weekly" });
 
     const body = replyText(message);
-    expect(body).toContain("Battle Roulette (Weekly)");
+    expect(body).toContain("🎰 Battle Roulette (Weekly)");
     expect(body).toContain("Ace");
     expect(body).toContain("Jan 15, 2026");
   });
@@ -798,7 +803,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "swarm 2" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 Swarm\nTop 2");
+    expect(body).toContain("🐝 Swarm\nTop 2");
     expect(body).toContain("silverdragon3");
     expect(body).toContain("Mr Hax");
     expect(body).not.toContain("Noxation");

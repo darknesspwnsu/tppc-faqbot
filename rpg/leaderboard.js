@@ -519,6 +519,7 @@ async function replyStandings(message, { title, key, rows, count = 5, updatedAt,
   const shown = standingsRows(key, rows || [], count);
   await replyLeaderboard(message, {
     title,
+    leaderboardType: key,
     subtitle: shown.length ? `Top ${shown.length}` : undefined,
     rows: shown,
     emptyText: emptyText || `No leaderboard entries found for ${title}.`,
@@ -1088,6 +1089,7 @@ export function registerLeaderboard(register) {
         const rows = await getLeaderboardHistoryTop({ challenge: key, limit: 5 });
         await replyLeaderboard(message, {
           title: `${CHALLENGES[key].name} — History`,
+          leaderboardType: key,
           rows: rows.map(row => ({ name: row.trainer_name || row.trainer_id, value: row.wins })),
           unit: "wins",
           emptyText: `No history recorded yet for ${CHALLENGES[key].name}.`,
@@ -1113,6 +1115,7 @@ export function registerLeaderboard(register) {
 
         await replyLeaderboard(message, {
           title: res.challenge.name,
+          leaderboardType: res.challenge.key,
           rows: hallOfFameRows(res.rows || []),
           footer: ["TPPC RPG", formatCacheAge(res.updatedAt)].filter(Boolean).join(" · "),
         });

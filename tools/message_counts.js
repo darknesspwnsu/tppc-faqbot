@@ -162,7 +162,7 @@ async function resolveDisplayNames(guild, rows) {
 function renderLeaderboard(rows, names, overall) {
   return buildLeaderboardReply({
     title: "Yap leaderboard",
-    icon: "🗣️",
+    leaderboardType: "yap",
     rows: rows.map(row => ({ userId: row.userId, name: names.get(row.userId), value: row.count })),
     unit: "messages",
     emptyText: "No message counts recorded yet. Chat in a tracked channel to get started.",
