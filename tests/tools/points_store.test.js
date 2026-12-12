@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock("../../db.js", () => ({ getDb: mocks.getDb }));
 
-import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, PointsError, setPoints, transferPoints, walletBalance, withPointsTransaction } from "../../tools/points_store.js";
+import { adjustPoints, awardPoints, initializePoints, listPointAdjustments, listWalletLeaderboard, PointsError, setPoints, transferPoints, walletBalance, withPointsTransaction } from "../../tools/points_store.js";
 
 // A transactional fixture lets fault-injection tests observe balances and audits,
 // rather than passing merely because rollback() was called.
@@ -96,6 +96,54 @@ const multiWinnerSources = [
   { source: "loot", table: "loot_scores", points: 1 },
   { source: "trivia", table: "trivia_scores", points: 2 },
 ];
+
+describe("current wallet leaderboard", () => {
+  it("reads only the invoking guild's positive balances in the shared wallet tie order", async () => {
+    const execute = vi.fn(async () => [[
+      { user_id: "100", balance: "1200" },
+      { user_id: "20", balance: "12" },
+      { user_id: "300", balance: "12" },
+      { user_id: "400", balance: "1" },
+    ]]);
+    const getConnection = vi.fn();
+    mocks.getDb.mockReturnValue({ execute, getConnection });
+
+    expect(await listWalletLeaderboard("g2")).toEqual([
+      { userId: "100", balance: 1200 },
+      { userId: "20", balance: 12 },
+      { userId: "300", balance: 12 },
+      { userId: "400", balance: 1 },
+    ]);
+    expect(execute).toHaveBeenCalledExactlyOnceWith(expect.any(String), ["g2"]);
+    expect(execute.mock.lastCall[0].replace(/\s+/g, " ")).toContain(
+      "FROM points_wallets WHERE guild_id = ? AND balance > 0 ORDER BY balance DESC, reached_order, CASE WHEN reached_order = 0 THEN updated_at END, CHAR_LENGTH(user_id), user_id LIMIT 10"
+    );
+    expect(getConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 25])("supports limit %s and an empty board", async limit => {
+    const execute = vi.fn(async () => [[]]);
+    mocks.getDb.mockReturnValue({ execute });
+    expect(await listWalletLeaderboard("g1", limit)).toEqual([]);
+    expect(execute.mock.lastCall[0]).toMatch(new RegExp(`LIMIT ${limit}$`));
+  });
+
+  it("rejects invalid guilds and limits before touching storage", async () => {
+    mocks.getDb.mockClear();
+    for (const guildId of [null, "", " ", "g".repeat(33)]) {
+      await expect(listWalletLeaderboard(guildId)).rejects.toThrow(PointsError);
+    }
+    for (const limit of [0, -1, 26, 1.5, NaN, Infinity, "10", "1; DROP TABLE points_wallets"]) {
+      await expect(listWalletLeaderboard("g1", limit)).rejects.toThrow(RangeError);
+    }
+    expect(mocks.getDb).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stored balance that cannot be represented safely", async () => {
+    mocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[{ user_id: "100", balance: "9007199254740993" }]]) });
+    await expect(listWalletLeaderboard("g1")).rejects.toThrow("Points balance is outside the supported range");
+  });
+});
 
 describe("shared points awards and startup migration", () => {
   it("sums awards from every activity into one wallet while keeping activity scores", async () => {

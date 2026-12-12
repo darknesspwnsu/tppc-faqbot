@@ -943,6 +943,8 @@ export function registerLeaderboard(register) {
         await message.reply(
           [
             "**Leaderboard options:**",
+            "• `!lb [1-25]` or `!lb points [1-25]` — Current Spectreon wallet balances (default: top 10)",
+            "• `!lb trivia|pokeword|loot [limit]` — Game scores, identical to each game's leaderboard",
             `• \`${primaryCmd} ssanne\` — SS Anne standings`,
             `• \`${primaryCmd} safarizone\` — Safari Zone standings`,
             `• \`${primaryCmd} tc\` — Training Challenge standings`,
@@ -1351,7 +1353,7 @@ export function registerLeaderboard(register) {
         lines.join("\n");
       await message.reply(appendCacheFootnote(body, res.updatedAt));
     },
-    `${primaryCmd} <challenge> — show cached TPPC RPG leaderboard`,
+    `${primaryCmd} <challenge> — TPPC standings; !lb [limit] for points or !lb trivia|pokeword|loot [limit] for game scores`,
     { aliases: aliasCmds }
   );
 }

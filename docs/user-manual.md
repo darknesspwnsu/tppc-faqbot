@@ -209,7 +209,8 @@ See **Admin Appendix**.
 ## 6) RPG Commands
 
 ### `!leaderboard` (aliases: `!ld`, `!lb`, `!leader`)
-Fetches TPPC leaderboards.
+Fetches TPPC leaderboards. Bare `!lb` shows the Spectreon points ranking instead;
+`!leaderboard` and `!lb help` show all leaderboard options.
 - **Usage (standings):**
   - `!lb ssanne`
   - `!lb safarizone`
@@ -399,6 +400,26 @@ Sorts a TPPC trainer box and DMs you BBCode as a text file.
 - **Split output:** set `split_outputs` to DM one file per ID
 - **Options:** combine dupes, plain levels, combine Shiny/Dark, dedicated Unknown/Legends, filter junk maps/swaps
 - **Colors:** optional BBCode colors for gold/shiny/dark/normal names
+
+### Spectreon points and game leaderboards (`!lb`)
+
+- `!lb` — top 10 current wallet balances in this server.
+- `!lb 25` or `!lb points 25` — show up to 25 balances (limits: 1–25).
+- `!lb trivia [limit]` — identical to `!trivia lb [limit]`.
+- `!lb pokeword [limit]` — identical to `!pokeword lb [limit]`.
+- `!lb loot [limit]` — identical to `!loot lb [limit]`.
+
+The points board reads the shared wallet live, so purchases, refunds, transfers,
+and staff adjustments affect the ranking. Only positive balances appear. Ties
+use the Richard role's first-to-reach ordering, with no 50-point minimum.
+Game leaderboards continue to show their own earned scores and keep their
+existing command exposure, channel rules, and limits. `/balance` remains private.
+Yap counts messages separately and does not award wallet points.
+
+Existing TPPC and custom leaderboard commands such as `!lb tc` still work.
+The words `points`, `trivia`, `pokeword`, and `loot`, along with bare numeric
+limits, are reserved by `!lb`; quote a custom leaderboard name to use one of
+those names, for example `!lb "trivia"`.
 
 ### Message counts (`!count` / `!activity` / `!yap`)
 Tracks message counts in configured channels (may include forum threads if your server configured them).

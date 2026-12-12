@@ -60,6 +60,23 @@ export async function walletBalance(guildId, userId) {
   return balance;
 }
 
+export async function listWalletLeaderboard(guildId, limit = 10) {
+  validateIdentity(guildId);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 25) {
+    throw new RangeError("Choose a leaderboard limit from 1 to 25.");
+  }
+  // Match the Richard role's tie order while including every positive wallet.
+  const [rows] = await getDb().execute(`SELECT user_id, balance FROM points_wallets
+    WHERE guild_id = ? AND balance > 0
+    ORDER BY balance DESC, reached_order, CASE WHEN reached_order = 0 THEN updated_at END,
+      CHAR_LENGTH(user_id), user_id LIMIT ${limit}`, [guildId]);
+  return rows.map(row => {
+    const balance = Number(row.balance);
+    if (!Number.isSafeInteger(balance) || balance <= 0) throw new RangeError("Points balance is outside the supported range.");
+    return { userId: String(row.user_id), balance };
+  });
+}
+
 export async function awardPoints({ guildId, source, winners, points = 1 }) {
   if (!Object.hasOwn(SCORE_TABLES, source)) throw new TypeError("Unknown points source.");
   if (!Number.isSafeInteger(points) || points < 0) throw new RangeError("Points must be a non-negative safe integer.");

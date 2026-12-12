@@ -13,14 +13,18 @@ vi.mock("../../configs/command_exposure.js", () => ({
   DEFAULT_EXPOSURE: "bang",
   DEFAULT_SLASH_EXPOSURE: "on",
   COMMAND_EXPOSURE_BY_GUILD: {
-    g1: { ping: "q", bangoff: "off" },
-    g2: { ping: "off", clam: "off" },
+    g1: { ping: "q", bangoff: "off", "trivia.main": "off", "loot.main": "q" },
+    g2: { ping: "off", clam: "off", "points.leaderboard": "off" },
   },
   SLASH_EXPOSURE_BY_GUILD: {
     g1: { slashoff: "off" },
   },
   COMMAND_CHANNEL_POLICY_BY_GUILD: {
-    g3: { ping: { allow: ["c-allowed"], silent: false } },
+    g3: {
+      ping: { allow: ["c-allowed"], silent: false },
+      "pokemon_scramble.main": { allow: ["c-allowed"], silent: false },
+      "points.leaderboard": { allow: ["c-allowed"], silent: false },
+    },
   },
 }));
 
@@ -88,6 +92,90 @@ describe("commands registry", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+  });
+
+  describe("public leaderboard shortcuts", () => {
+    function setup() {
+      const handlers = Object.fromEntries(["walletleaderboard", "trivia", "pokeword", "loot"].map(name => [name, vi.fn()]));
+      const hook = vi.fn();
+      registerTools.mockImplementation(register => {
+        register.listener(hook);
+        for (const [name, logicalId] of [
+          ["walletleaderboard", "points.leaderboard"], ["trivia", "trivia.main"],
+          ["pokeword", "pokemon_scramble.main"], ["loot", "loot.main"],
+        ]) register.expose({ name, logicalId, handler: handlers[name] });
+      });
+      return { registry: buildCommandRegistry({}), handlers, hook };
+    }
+
+    it.each([
+      ["!lb", ""], ["!LB 3", "3"], ["!lb points", ""], ["!lb POINTS 25", "25"],
+    ])("routes %s to the wallet board without changing the message", async (content, rest) => {
+      const { registry, handlers, hook } = setup();
+      const message = makeMessage({ guildId: "g0", content });
+      const result = await registry.dispatchMessage(message);
+
+      expect(handlers.walletleaderboard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        message, cmd: "!walletleaderboard", rest,
+      }));
+      expect(handlers.walletleaderboard.mock.lastCall[0].message).toBe(message);
+      expect(message.content).toBe(content);
+      expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message, isCommand: true, commandName: "!walletleaderboard" }));
+      expect(result).toMatchObject({ ok: true, executed: true, exposeLogicalId: "points.leaderboard" });
+    });
+
+    it.each(["trivia", "pokeword", "loot"])("routes %s through its existing command handler", async (game) => {
+      const { registry, handlers, hook } = setup();
+      for (const [suffix, rest] of [["", "lb"], ["\t3", "lb 3"]]) {
+        const content = `!LB ${game.toUpperCase()}${suffix}`;
+        const message = makeMessage({ guildId: "g0", content });
+        await registry.dispatchMessage(message);
+        expect(handlers[game]).toHaveBeenLastCalledWith(expect.objectContaining({ message, cmd: `!${game}`, rest }));
+        expect(handlers[game].mock.lastCall[0].message).toBe(message);
+        expect(message.content).toBe(content);
+      }
+      expect(handlers[game]).toHaveBeenCalledTimes(2);
+      expect(handlers.walletleaderboard).not.toHaveBeenCalled();
+      expect(hook).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["g1", "trivia", "!trivia", "lb", "exposure_off"],
+      ["g1", "loot", "!loot", "lb", "wrong_prefix"],
+      ["g3", "pokeword", "!pokeword", "lb", "channel_blocked"],
+      ["g2", "points", "!walletleaderboard", "", "exposure_off"],
+      ["g3", "points", "!walletleaderboard", "", "channel_blocked"],
+    ])("keeps target access rules in %s for %s, including dry runs", async (guildId, source, target, rest, reason) => {
+      const { registry, handlers, hook } = setup();
+      for (const dryRun of [false, true]) {
+        const directMessage = { ...makeMessage({ guildId, content: `${target} ${rest}` }), __dryRun: dryRun };
+        const shortcutMessage = { ...makeMessage({ guildId, content: `!lb ${source}` }), __dryRun: dryRun };
+        const direct = await registry.dispatchMessage(directMessage);
+        const shortcut = await registry.dispatchMessage(shortcutMessage);
+        expect(shortcut).toEqual(direct);
+        expect(shortcut).toMatchObject({ ok: false, executed: false, reason, dryRun });
+        expect(shortcutMessage.reply.mock.calls).toEqual(directMessage.reply.mock.calls);
+      }
+      for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
+      expect(hook).toHaveBeenCalledTimes(2);
+    });
+
+    it("preflights the target without running handlers or hooks during a successful dry run", async () => {
+      const { registry, handlers, hook } = setup();
+      const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content: "!lb trivia 3" }), __dryRun: true });
+      expect(result).toMatchObject({ ok: true, executed: false, reason: "dry_run_ok", cmd: "!trivia", exposeLogicalId: "trivia.main" });
+      expect(handlers.trivia).not.toHaveBeenCalled();
+      expect(hook).not.toHaveBeenCalled();
+    });
+
+    it.each(["!lb tc", "!lb help", "!lb \"trivia\"", "!lb \"points\"", "!lb \"Cool Name\" Alice", "!leaderboard", "!leaderboard trivia"])(
+      "preserves the existing RPG/custom route for %s", async (content) => {
+        const { registry, handlers } = setup();
+        const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content }), __dryRun: true });
+        expect(result).toMatchObject({ ok: true, canonicalCmd: "!leaderboard", exposeLogicalId: null });
+        for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("dispatches !clam only as a whole word at the start of the message", async () => {

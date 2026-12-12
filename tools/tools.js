@@ -19,6 +19,7 @@ import { registerLoot, registerLootScheduler } from "./loot.js";
 import { registerShuffle } from "./shuffle.js";
 import { registerShop } from "./shop.js";
 import { registerPoints } from "./points.js";
+import { registerWalletLeaderboard } from "./points_leaderboard.js";
 import { registerRichardRole } from "./richard_role.js";
 import { registerRichardRoleScheduler } from "./richard_role_worker.js";
 import { registerVote } from "./vote.js";
@@ -30,6 +31,7 @@ const TOOL_MODULES = [
   { id: "shuffle", register: registerShuffle },
   { id: "shop", register: registerShop },
   { id: "points", register: registerPoints },
+  { id: "points_leaderboard", register: registerWalletLeaderboard },
   { id: "richardrole", register: registerRichardRole, registerScheduler: registerRichardRoleScheduler },
   { id: "vote", register: registerVote },
   { id: "links", register: registerLinks },

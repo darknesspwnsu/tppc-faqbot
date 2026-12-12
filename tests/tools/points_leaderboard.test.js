@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../tools/points_store.js", () => ({ listWalletLeaderboard: vi.fn() }));
+vi.mock("../../shared/logger.js", () => ({ logger: { error: vi.fn(), serializeError: err => ({ message: err.message }) } }));
+
+import { registerWalletLeaderboard } from "../../tools/points_leaderboard.js";
+import { listWalletLeaderboard } from "../../tools/points_store.js";
+
+function setup() {
+  const expose = vi.fn();
+  registerWalletLeaderboard({ expose });
+  const definition = expose.mock.calls[0][0];
+  const message = { guildId: "g1", reply: vi.fn() };
+  return { definition, message, run: rest => definition.handler({ message, rest }) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  listWalletLeaderboard.mockResolvedValue([
+    { userId: "123", balance: 1250 }, { userId: "456", balance: 25 },
+  ]);
+});
+
+describe("public wallet leaderboard", () => {
+  it.each([["", 10], ["3", 3], ["25", 25]])("shows current balances for limit %s without pinging members", async (rest, limit) => {
+    const { definition, message, run } = setup();
+    expect(definition).toMatchObject({ logicalId: "points.leaderboard", name: "walletleaderboard" });
+    await run(rest);
+
+    expect(listWalletLeaderboard).toHaveBeenCalledExactlyOnceWith("g1", limit);
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith({
+      content: "**Spectreon points leaderboard**\nCurrent wallet balances in this server.\n\n1. <@123> — **1,250** points\n2. <@456> — **25** points",
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+  });
+
+  it("reads fresh balances from the invoking server on each request", async () => {
+    const { message, run } = setup();
+    await run("");
+    message.guildId = "g2";
+    listWalletLeaderboard.mockResolvedValueOnce([{ userId: "123", balance: 1000 }]);
+    await run("");
+    expect(listWalletLeaderboard).toHaveBeenLastCalledWith("g2", 10);
+    expect(message.reply.mock.lastCall[0].content).toContain("**1,000** points");
+  });
+
+  it("explains an empty leaderboard", async () => {
+    listWalletLeaderboard.mockResolvedValueOnce([]);
+    const { message, run } = setup();
+    await run("");
+    expect(message.reply.mock.lastCall[0].content).toContain("No positive wallet balances yet.");
+  });
+
+  it.each(["0", "-1", "26", "1.5", "3 extra", "Infinity"])("rejects invalid limit %s before reading wallets", async rest => {
+    const { message, run } = setup();
+    await run(rest);
+    expect(listWalletLeaderboard).not.toHaveBeenCalled();
+    expect(message.reply.mock.lastCall[0]).toContain("Usage:");
+  });
+
+  it("does not read wallets in DMs", async () => {
+    const { message, run } = setup();
+    message.guildId = null;
+    await run("");
+    expect(listWalletLeaderboard).not.toHaveBeenCalled();
+    expect(message.reply).not.toHaveBeenCalled();
+  });
+
+  it("reports a read failure without showing a misleading empty board", async () => {
+    listWalletLeaderboard.mockRejectedValueOnce(new Error("Database unavailable"));
+    const { message, run } = setup();
+    await run("");
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith("Points rankings are unavailable right now. Please try again later.");
+  });
+});

@@ -712,6 +712,30 @@ export function buildCommandRegistry({ client } = {}) {
       entry = bang.get(cmd);
     }
 
+    // !lb shares the existing RPG leaderboard command. Resolve the public wallet
+    // and game shortcuts before preflight so they retain their own access rules.
+    if (cmd === "!lb" && entry?.canonicalName === "!leaderboard") {
+      const args = rest.trim();
+      const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(args);
+      const source = match?.[1].toLowerCase();
+      let target = null;
+      let targetRest = args;
+      if (!args || /^\d+$/.test(args)) {
+        target = "!walletleaderboard";
+      } else if (source === "points") {
+        target = "!walletleaderboard";
+        targetRest = match[2] || "";
+      } else if (["trivia", "pokeword", "loot"].includes(source)) {
+        target = `!${source}`;
+        targetRest = `lb${match[2] ? ` ${match[2]}` : ""}`;
+      }
+      if (target) {
+        cmd = target;
+        rest = targetRest;
+        entry = bang.get(target);
+      }
+    }
+
     // Opt-in meme commands match the first word of the original message, even
     // with attached punctuation. An exact registered command takes precedence.
     if (entry?.matchInitialWord || (!entry && isBang)) {
