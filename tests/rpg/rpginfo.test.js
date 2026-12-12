@@ -102,6 +102,7 @@ describe("rpginfo command", () => {
 
   afterEach(() => {
     process.env = { ...envSnapshot };
+    vi.useRealTimers();
   });
 
   it("fetches SS Anne battle requirement", async () => {
@@ -285,10 +286,17 @@ describe("rpginfo command", () => {
     await handler({ message, rest: "traininggyms" });
 
     const reply = message.reply.mock.calls[0][0];
-    expect(reply).toContain("Top Training Gyms");
-    expect(reply).toContain("GymB");
-    expect(reply).toContain("GymC");
-    expect(reply).toContain("GymA");
+    expect(reply.embeds[0].title).toBe("🏆 Training gym leaderboard");
+    const description = reply.embeds[0].description;
+    expect(description).toContain("GymB");
+    expect(description).toContain("GymC");
+    expect(description).toContain("GymA");
+    expect(description.indexOf("GymB")).toBeLessThan(description.indexOf("GymC"));
+    expect(description.indexOf("GymC")).toBeLessThan(description.indexOf("GymA"));
+    expect(description).toContain("200 EXP/battle");
+    expect(description).toContain("Trainer #2 · Lvl 200");
+    expect(reply.embeds[0].footer.text).toContain("Top 5 training gyms");
+    expect(reply.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 
   it("supports a custom count for training gym aliases", async () => {
@@ -316,9 +324,34 @@ describe("rpginfo command", () => {
     await handler({ message, rest: "gym 2" });
 
     const reply = message.reply.mock.calls[0][0];
-    expect(reply).toContain("GymB");
-    expect(reply).toContain("GymC");
-    expect(reply).not.toContain("GymA");
+    expect(reply.embeds[0].description).toContain("GymB");
+    expect(reply.embeds[0].description).toContain("GymC");
+    expect(reply.embeds[0].description).not.toContain("GymA");
+    expect(reply.embeds[0].footer.text).toContain("Top 2 training gyms");
+  });
+
+  it.each([
+    ["2026-12-12T17:00:00Z", "DAY", "DayGym", "1,234"],
+    ["2026-12-12T00:00:00Z", "NIGHT", "NightGym", "5,678"],
+  ])("preserves %s training-gym ordering and metadata in the embed", async (at, period, firstGym, exp) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(at));
+    fsMocks.readFile.mockResolvedValue(JSON.stringify({ data: [
+      { name: "DayGym", number: 123, expDay: 1234, expNight: 100, level: "1000" },
+      { name: "NightGym", number: 456, expDay: 200, expNight: 5678, level: "2000" },
+    ] }));
+    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
+    const register = makeRegister();
+    registerRpgInfo(register);
+    const handler = getHandler(register, "!rpginfo");
+    const message = makeMessage();
+    await handler({ message, rest: "gyms 1" });
+
+    const embed = message.reply.mock.lastCall[0].embeds[0];
+    expect(embed.description).toContain(`🥇 ${firstGym}`);
+    expect(embed.description).toContain(`${exp} EXP/battle`);
+    expect(embed.description).toContain(period === "DAY" ? "Trainer #123 · Lvl 1000" : "Trainer #456 · Lvl 2000");
+    expect(embed.footer.text).toBe(`TPPC ${period} · Top 1 training gym`);
   });
 
   it("returns the cached Training Challenge ineligible list", async () => {

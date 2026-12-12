@@ -197,7 +197,7 @@ describe("tools/message_counts", () => {
 
     expect(execute).toHaveBeenCalledWith(expect.stringContaining("SELECT user_id, count"), ["g1"]);
     const output = message.reply.mock.calls[0][0];
-    expect(output.embeds[0].title).toBe("🏆 Yap leaderboard");
+    expect(output.embeds[0].title).toBe("🗣️ Yap leaderboard");
     expect(output.embeds[0].description).toContain("🥇 user-u1 — **");
     expect(output.embeds[0].description).not.toContain("<@");
     expect(output.embeds[0].footer.text).toBe(rest.includes("overall")

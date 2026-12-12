@@ -11,7 +11,7 @@ const {
   parseTrainingChallenge,
   parseTrainerRanks,
   parsePokemonRanks,
-  renderTopRows,
+  standingsRows,
 } = __testables;
 const { parsePokemonQuery } = pokedexTestables;
 
@@ -125,14 +125,14 @@ describe("rpg leaderboard parsing", () => {
   });
 
   it("renders top rows per challenge", () => {
-    const lines = renderTopRows("tc", [
+    const lines = standingsRows("tc", [
       { rank: "1", trainer: "A", pokemon: "Luxray", level: "100", number: "123" },
     ]);
-    expect(lines[0]).toMatch(/Luxray/);
+    expect(lines[0]).toMatchObject({ rank: "1", name: "A", valueText: "Lv 100", detail: "Luxray • ID 123" });
   });
 
   it("renders top rows for SS Anne", () => {
-    const lines = renderTopRows("ssanne", [
+    const lines = standingsRows("ssanne", [
       {
         rank: "1",
         trainer: "the infinity stones",
@@ -141,25 +141,25 @@ describe("rpg leaderboard parsing", () => {
         wins: "28",
       },
     ]);
-    expect(lines[0]).toBe("#1 — the infinity stones (Team TPPC) • 28");
+    expect(lines[0]).toEqual({ rank: "1", name: "the infinity stones", valueText: "28 wins", detail: "(Team TPPC)" });
   });
 
   it("renders top rows for safari zone", () => {
-    const lines = renderTopRows("safarizone", [
+    const lines = standingsRows("safarizone", [
       { rank: "1", trainer: "Space Cowboy", pokemon: "Sunkern", points: "7,719,200" },
     ]);
-    expect(lines[0]).toBe("#1 — Space Cowboy • Sunkern • 7,719,200 pts");
+    expect(lines[0]).toEqual({ rank: "1", name: "Space Cowboy", valueText: "7,719,200 points", detail: "Sunkern" });
   });
 
-  it("renders top rows for roulette without wins label", () => {
-    const lines = renderTopRows("roulette", [
+  it("renders top rows for roulette with wins and faction", () => {
+    const lines = standingsRows("roulette", [
       { rank: "1", trainer: "blazinxd", faction: "Team TPPC", wins: "36" },
     ]);
-    expect(lines[0]).toBe("#1 — blazinxd (Team TPPC) • 36");
+    expect(lines[0]).toEqual({ rank: "1", name: "blazinxd", valueText: "36 wins", detail: "(Team TPPC)" });
   });
 
   it("renders top rows for roulette weekly with battle date", () => {
-    const lines = renderTopRows("roulette_weekly", [
+    const lines = standingsRows("roulette_weekly", [
       {
         rank: "1",
         trainer: "Anavel",
@@ -168,11 +168,11 @@ describe("rpg leaderboard parsing", () => {
         battleDate: "January 12, 2026",
       },
     ]);
-    expect(lines[0]).toBe("#1 — Anavel (Team Magma) • Jan 12, 2026 • 64");
+    expect(lines[0]).toEqual({ rank: "1", name: "Anavel", valueText: "64 wins", detail: "(Team Magma) • Jan 12, 2026" });
   });
 
   it("renders top rows for speed tower without floor label", () => {
-    const lines = renderTopRows("speedtower", [
+    const lines = standingsRows("speedtower", [
       {
         rank: "Today's #1",
         trainer: "the infinity stones",
@@ -181,7 +181,7 @@ describe("rpg leaderboard parsing", () => {
         time: "00:40",
       },
     ]);
-    expect(lines[0]).toBe("Today's #1 — the infinity stones (Team TPPC) • 45 • 00:40");
+    expect(lines[0]).toEqual({ rank: "Today's #1", name: "the infinity stones", valueText: "45", detail: "(Team TPPC) • 00:40" });
   });
 
   it("parses trainer ranks", () => {
@@ -206,7 +206,7 @@ describe("rpg leaderboard parsing", () => {
   });
 
   it("renders top rows for trainer ranks", () => {
-    const lines = renderTopRows("trainers", [
+    const lines = standingsRows("trainers", [
       {
         rank: "1",
         trainer: "GratzMatt Gym",
@@ -216,7 +216,7 @@ describe("rpg leaderboard parsing", () => {
         number: "3476575",
       },
     ], 10);
-    expect(lines[0]).toBe("#1 — GratzMatt Gym (Team Galactic) • Lv 22,207 • ID 3476575");
+    expect(lines[0]).toEqual({ rank: "1", name: "GratzMatt Gym", valueText: "Lv 22,207", detail: "(Team Galactic) • ID 3476575" });
   });
 
   it("parses pokemon ranks", () => {

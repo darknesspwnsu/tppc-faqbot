@@ -26,6 +26,7 @@ import {
   fetchCustomLeaderboardEntry,
 } from "../contests/custom_leaderboard.js";
 import { isAdminOrPrivileged } from "../auth.js";
+import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 
 const USER_MENTION_ONLY = { allowedMentions: { parse: ["users"] } };
 
@@ -479,47 +480,73 @@ function formatRouletteDate(raw) {
   return `${shortMonth} ${match[2]}, ${match[3]}`;
 }
 
-function renderTopRows(challengeKey, rows, limit = 5) {
-  const out = [];
-  const top = rows.filter((row) => !isHeaderRow(row)).slice(0, limit);
-  for (const row of top) {
+function numericValue(raw) {
+  if (raw == null || String(raw).trim() === "") return "?";
+  const value = Number(String(raw ?? "").replace(/,/g, ""));
+  return Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: 20 }) : String(raw || "?");
+}
+
+function standingsRows(challengeKey, rows, limit = 5) {
+  return rows.filter(row => !isHeaderRow(row)).slice(0, limit).map(row => {
+    const entry = { rank: row.rank, name: row.trainer };
+    const faction = row.faction ? `(${row.faction})` : "";
     if (challengeKey === "speedtower") {
-      out.push(
-        `${row.rank} — ${row.trainer} (${row.faction}) • ${row.floor} • ${row.time}`
-      );
-    } else if (challengeKey === "ssanne") {
-      out.push(`#${row.rank} — ${row.trainer} (${row.faction}) • ${row.wins}`);
-    } else if (challengeKey === "roulette_weekly") {
-      const dateText = row.battleDate ? formatRouletteDate(row.battleDate) : "";
-      const dateSuffix = dateText ? ` • ${dateText}` : "";
-      out.push(`#${row.rank} — ${row.trainer} (${row.faction})${dateSuffix} • ${row.wins}`);
-    } else if (challengeKey === "roulette") {
-      out.push(`#${row.rank} — ${row.trainer} (${row.faction}) • ${row.wins}`);
-    } else if (challengeKey === "safarizone") {
-      out.push(
-        `#${row.rank} — ${row.trainer} • ${row.pokemon} • ${row.points} pts`
-      );
-    } else if (challengeKey === "tc") {
-      out.push(
-        `#${row.rank} — ${row.trainer} • ${row.pokemon} Lv${row.level} • ID ${row.number}`
-      );
-    } else if (challengeKey === "trainers") {
-      out.push(
-        `#${row.rank} — ${row.trainer} (${row.faction}) • Lv ${row.level} • ID ${row.number}`
-      );
-    } else if (challengeKey === "faction") {
-      out.push(
-        `#${row.rank} — ${row.trainer} (${row.faction}) • Lv ${row.level} • ID ${row.number}`
-      );
-    } else if (challengeKey === "pokemon") {
-      out.push(
-        `#${row.rank} — ${row.trainer} • ${row.pokemon} Lv${row.level} • ID ${row.number}`
-      );
-    } else if (challengeKey === "swarm") {
-      out.push(`#${row.rank} — ${row.trainer} • ${row.spotted} spotted`);
+      return { ...entry, valueText: numericValue(row.floor), detail: [faction, row.time].filter(Boolean).join(" • ") };
     }
+    if (["ssanne", "roulette", "roulette_weekly"].includes(challengeKey)) {
+      const wins = Number(String(row.wins ?? "").replace(/,/g, ""));
+      const date = challengeKey === "roulette_weekly" && row.battleDate ? formatRouletteDate(row.battleDate) : "";
+      return { ...entry, valueText: `${numericValue(row.wins)} win${wins === 1 ? "" : "s"}`, detail: [faction, date].filter(Boolean).join(" • ") };
+    }
+    if (challengeKey === "safarizone") {
+      return { ...entry, valueText: `${numericValue(row.points)} points`, detail: row.pokemon };
+    }
+    if (["tc", "pokemon", "trainers", "faction"].includes(challengeKey)) {
+      return { ...entry, valueText: `Lv ${numericValue(row.level)}`, detail: [row.pokemon, faction, row.number ? `ID ${row.number}` : ""].filter(Boolean).join(" • ") };
+    }
+    if (challengeKey === "swarm") {
+      return { ...entry, valueText: `${numericValue(row.spotted)} spotted` };
+    }
+    return entry;
+  });
+}
+
+async function replyLeaderboard(message, options) {
+  for (const payload of buildLeaderboardReplies(options)) await message.reply(payload);
+}
+
+async function replyStandings(message, { title, key, rows, count = 5, updatedAt, emptyText }) {
+  const shown = standingsRows(key, rows || [], count);
+  await replyLeaderboard(message, {
+    title,
+    subtitle: shown.length ? `Top ${shown.length}` : undefined,
+    rows: shown,
+    emptyText: emptyText || `No leaderboard entries found for ${title}.`,
+    footer: ["TPPC RPG", formatCacheAge(updatedAt)].filter(Boolean).join(" · "),
+  });
+}
+
+function hallOfFameRows(rows) {
+  const byKind = {};
+  for (const row of rows || []) {
+    if (row?.kind && !byKind[row.kind]) byKind[row.kind] = row;
   }
-  return out;
+  return [
+    ["ever", "Fastest Ever"],
+    ["month", byKind.month?.standing || getEtMonthLabel()],
+    ["week", "This Week's Fastest"],
+    ["yesterday", "Yesterday's Fastest"],
+  ].map(([kind, name]) => {
+    const row = byKind[kind];
+    if (!row) return { rank: false, name, valueText: "not set" };
+    const moves = Number(String(row.moves || "").replace(/,/g, ""));
+    return {
+      rank: false,
+      name,
+      valueText: row.trainer,
+      detail: [row.faction ? `(${row.faction})` : "", `${numericValue(row.moves)} move${moves === 1 ? "" : "s"}`, row.time || "time ?"].filter(Boolean).join(" • "),
+    };
+  });
 }
 
 function getEtMonthLabel() {
@@ -528,34 +555,6 @@ function getEtMonthLabel() {
     month: "long",
   }).format(new Date());
   return `${month}'s Fastest`;
-}
-
-function formatHofRow(label, row) {
-  if (!row) return `${label} — not set`;
-  const moveNum = Number(String(row.moves || "").replace(/,/g, ""));
-  const moveLabel = Number.isFinite(moveNum)
-    ? `${row.moves} move${moveNum === 1 ? "" : "s"}`
-    : row.moves
-      ? `${row.moves} moves`
-      : "moves ?";
-  const time = row.time || "time ?";
-  return `${label} — ${row.trainer} (${row.faction}) • ${moveLabel} • ${time}`;
-}
-
-function renderSpeedHallOfFame(rows) {
-  const byKind = { ever: null, month: null, week: null, yesterday: null };
-  for (const row of rows || []) {
-    if (!row?.kind || byKind[row.kind]) continue;
-    byKind[row.kind] = row;
-  }
-
-  const monthLabel = byKind.month?.standing || getEtMonthLabel();
-  return [
-    formatHofRow("Fastest Ever", byKind.ever),
-    formatHofRow(monthLabel, byKind.month),
-    formatHofRow("This Week's Fastest", byKind.week),
-    formatHofRow("Yesterday's Fastest", byKind.yesterday),
-  ];
 }
 
 function formatCacheAge(updatedAtMs) {
@@ -591,11 +590,6 @@ function consumeQuotedToken(raw) {
   const match = text.match(/^(\S+)([\s\S]*)$/);
   if (!match) return { token: "", rest: "", quoted: false };
   return { token: match[1], rest: (match[2] || "").trim(), quoted: false };
-}
-
-function appendCacheFootnote(text, updatedAtMs) {
-  const note = formatCacheAge(updatedAtMs);
-  return note ? `${text}\n_${note}_` : text;
 }
 
 async function fetchAndStore(challenge, client) {
@@ -1014,30 +1008,29 @@ export function registerLeaderboard(register) {
             await replyCustom(`❌ No entry found for "${participantLookup}".`);
             return;
           }
-          const label =
-            entry.participantType === "discord" ? `<@${entry.participantKey}>` : entry.name;
-          await replyCustom(
-            `**${custom.name}** (${custom.metric})\n${label}: ${entry.score}`
-          );
+          await replyLeaderboard(message, {
+            title: custom.name,
+            rows: [{ rank: false, userId: entry.participantType === "discord" ? entry.participantKey : undefined, name: entry.participantType === "discord" ? undefined : entry.name, value: entry.score }],
+            unit: custom.metric,
+            singularUnit: false,
+            nameLimit: 128,
+            footer: "Custom leaderboard · This server",
+          });
           return;
         }
 
         const entries = await fetchCustomLeaderboardEntries({ leaderboardId: custom.id });
-        if (!entries.length) {
-          await replyCustom(`No leaderboard entries found for ${custom.name}.`);
-          return;
-        }
-
         const shown = limit ? entries.slice(0, limit) : entries;
-        const lines = shown.map((row, idx) => {
-          const label = row.participantType === "discord" ? `<@${row.participantKey}>` : row.name;
-          return `#${idx + 1} — ${label} • ${row.score}`;
+        await replyLeaderboard(message, {
+          title: custom.name,
+          subtitle: shown.length ? `Top ${shown.length}` : undefined,
+          rows: shown.map(row => ({ userId: row.participantType === "discord" ? row.participantKey : undefined, name: row.participantType === "discord" ? undefined : row.name, value: row.score })),
+          unit: custom.metric,
+          singularUnit: false,
+          nameLimit: 128,
+          emptyText: `No leaderboard entries found for ${custom.name}.`,
+          footer: "Custom leaderboard · This server",
         });
-        const body =
-          `🏆 **${custom.name}** (${custom.metric}) ` +
-          `(top ${Math.min(shown.length, limit || shown.length)})\n` +
-          lines.join("\n");
-        await replyCustom(body);
         return;
       }
 
@@ -1086,16 +1079,13 @@ export function registerLeaderboard(register) {
         }
 
         const rows = await getLeaderboardHistoryTop({ challenge: key, limit: 5 });
-        if (!rows.length) {
-          await message.reply(`No history recorded yet for ${CHALLENGES[key].name}.`);
-          return;
-        }
-
-        const lines = rows.map((row, i) => {
-          const label = row.trainer_name || row.trainer_id;
-          return `${i + 1}. ${label} — ${row.wins} win${row.wins === 1 ? "" : "s"}`;
+        await replyLeaderboard(message, {
+          title: `${CHALLENGES[key].name} — History`,
+          rows: rows.map(row => ({ name: row.trainer_name || row.trainer_id, value: row.wins })),
+          unit: "wins",
+          emptyText: `No history recorded yet for ${CHALLENGES[key].name}.`,
+          footer: "Recorded challenge wins · TPPC RPG",
         });
-        await message.reply(`🏆 **${CHALLENGES[key].name} — History**\n` + lines.join("\n"));
         return;
       }
 
@@ -1114,9 +1104,11 @@ export function registerLeaderboard(register) {
           return;
         }
 
-        const lines = renderSpeedHallOfFame(res.rows || []);
-        const body = `🏆 **${res.challenge.name}**\n` + lines.join("\n");
-        await message.reply(appendCacheFootnote(body, res.updatedAt));
+        await replyLeaderboard(message, {
+          title: res.challenge.name,
+          rows: hallOfFameRows(res.rows || []),
+          footer: ["TPPC RPG", formatCacheAge(res.updatedAt)].filter(Boolean).join(" · "),
+        });
         return;
       }
 
@@ -1134,16 +1126,7 @@ export function registerLeaderboard(register) {
           return;
         }
 
-        const lines = renderTopRows("trainers", res.rows || [], count);
-        if (!lines.length) {
-          await message.reply(`No leaderboard entries found for ${res.challenge.name}.`);
-          return;
-        }
-
-        const body =
-          `🏆 **${res.challenge.name}** (top ${Math.min(count, lines.length)})\n` +
-          lines.join("\n");
-        await message.reply(appendCacheFootnote(body, res.updatedAt));
+        await replyStandings(message, { title: res.challenge.name, key: "trainers", rows: res.rows, count, updatedAt: res.updatedAt });
         return;
       }
 
@@ -1165,16 +1148,7 @@ export function registerLeaderboard(register) {
           return;
         }
 
-        const lines = renderTopRows("faction", res.rows || [], count);
-        if (!lines.length) {
-          await message.reply(`No leaderboard entries found for ${res.challenge.name}.`);
-          return;
-        }
-
-        const body =
-          `🏆 **${res.challenge.name}** (top ${Math.min(count, lines.length)})\n` +
-          lines.join("\n");
-        await message.reply(appendCacheFootnote(body, res.updatedAt));
+        await replyStandings(message, { title: res.challenge.name, key: "faction", rows: res.rows, count, updatedAt: res.updatedAt });
         return;
       }
 
@@ -1196,16 +1170,7 @@ export function registerLeaderboard(register) {
             return;
           }
 
-          const lines = renderTopRows("pokemon", res.rows || [], count);
-          if (!lines.length) {
-            await message.reply(`No leaderboard entries found for ${res.challenge.name}.`);
-            return;
-          }
-
-          const body =
-            `🏆 **${res.challenge.name}** (top ${Math.min(count, lines.length)})\n` +
-            lines.join("\n");
-          await message.reply(appendCacheFootnote(body, res.updatedAt));
+          await replyStandings(message, { title: res.challenge.name, key: "pokemon", rows: res.rows, count, updatedAt: res.updatedAt });
           return;
         }
 
@@ -1258,18 +1223,8 @@ export function registerLeaderboard(register) {
           });
         }
 
-        const lines = renderTopRows("pokemon", rows, count);
-        if (!lines.length) {
-          const label = formatVariantName(variant, entry.name);
-          await message.reply(`No leaderboard entries found for ${label}.`);
-          return;
-        }
-
         const label = formatVariantName(variant, entry.name);
-        const body =
-          `🏆 **${label}** (top ${Math.min(count, lines.length)})\n` +
-          lines.join("\n");
-        await message.reply(appendCacheFootnote(body, cached.updatedAt));
+        await replyStandings(message, { title: label, key: "pokemon", rows, count, updatedAt: cached.updatedAt });
         return;
       }
 
@@ -1298,19 +1253,7 @@ export function registerLeaderboard(register) {
 
         const html = await getClient().fetchPage("https://www.tppcrpg.net/swarms.php");
         const rows = parseSwarm(html);
-        if (!rows.length) {
-          await message.reply("There is currently no active swarm.");
-          return;
-        }
-
-        const lines = renderTopRows("swarm", rows, count);
-        if (!lines.length) {
-          await message.reply("There is currently no active swarm.");
-          return;
-        }
-
-        const body = `🏆 **Swarm** (top ${Math.min(count, lines.length)})\n` + lines.join("\n");
-        await message.reply(body);
+        await replyStandings(message, { title: "Swarm", key: "swarm", rows, count, emptyText: "There is currently no active swarm." });
         return;
       }
 
@@ -1343,16 +1286,7 @@ export function registerLeaderboard(register) {
         return;
       }
 
-      const lines = renderTopRows(res.challenge.key, res.rows || [], 5);
-      if (!lines.length) {
-        await message.reply(`No leaderboard entries found for ${res.challenge.name}.`);
-        return;
-      }
-
-      const body =
-        `🏆 **${res.challenge.name}** (top ${Math.min(5, lines.length)})\n` +
-        lines.join("\n");
-      await message.reply(appendCacheFootnote(body, res.updatedAt));
+      await replyStandings(message, { title: res.challenge.name, key: res.challenge.key, rows: res.rows, updatedAt: res.updatedAt });
     },
     `${primaryCmd} <challenge> — TPPC standings; !lb [limit] for points, !lb trivia|pokeword|loot [limit] for game scores, or !lb yap [overall] for message counts`,
     { aliases: aliasCmds }
@@ -1394,8 +1328,7 @@ export const __testables = {
   parseSwarm,
   parsePokemonRanks,
   parsePokemonPageCount,
-  renderTopRows,
-  renderSpeedHallOfFame,
+  standingsRows,
   buildPokemonSuggestions,
   recordChallengeWinner,
   isHistoryScheduleDue,

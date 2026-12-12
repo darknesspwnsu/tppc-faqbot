@@ -211,6 +211,9 @@ See **Admin Appendix**.
 ### `!leaderboard` (aliases: `!ld`, `!lb`, `!leader`)
 Fetches TPPC leaderboards. Bare `!lb` shows the Spectreon points ranking instead;
 `!leaderboard` and `!lb help` show all leaderboard options.
+TPPC standings, challenge history, Hall of Fame, and custom boards use the shared
+gold embed style. Source ranks and cache ages stay visible; long custom `--all`
+results split into numbered pages without dropping participants.
 - **Usage (standings):**
   - `!lb ssanne`
   - `!lb safarizone`
@@ -416,8 +419,11 @@ use the Richard role's first-to-reach ordering, with no 50-point minimum.
 Game leaderboards continue to show their own earned scores and keep their
 existing command exposure, channel rules, and limits. `/balance` remains private.
 Yap counts messages separately and does not award wallet points.
-Wallet, game, and Yap leaderboards share a gold-accented embed layout with
-medals for the top three, formatted totals, and a footer identifying the score type.
+All leaderboards share a gold-accented embed layout with formatted values and a
+footer identifying the score type. Ranked lists use medals for the top three;
+Hall of Fame categories and individual participant lookups remain unranked.
+Yap uses the 🗣️ speaking head icon. MarketPoll, training gyms, and the custom
+leaderboard directory use the same layout.
 
 Existing TPPC and custom leaderboard commands such as `!lb tc` still work.
 The words `points`, `trivia`, `pokeword`, `loot`, and `yap`, along with bare numeric

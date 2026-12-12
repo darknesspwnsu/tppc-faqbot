@@ -22,6 +22,7 @@ import {
 } from "../shared/did_you_mean.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
+import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 
 const SS_ANNE_URL = "https://www.tppcrpg.net/ss_anne.php";
 const TC_URL = "https://www.tppcrpg.net/training_challenge.php";
@@ -375,17 +376,18 @@ export function registerRpgInfo(register) {
           .sort((a, b) => Number(b[expKey]) - Number(a[expKey]));
         const top = sorted.slice(0, Math.min(count, sorted.length));
         const timeLabel = useNight ? "NIGHT" : "DAY";
-        const lines = [
-          `**Top Training Gyms (TPPC ${timeLabel})** — showing ${top.length}`,
-        ];
-        for (const [idx, gym] of top.entries()) {
-          const exp = formatInt(gym[expKey]);
-          const levelSuffix = gym.level ? ` (Lvl ${gym.level})` : "";
-          lines.push(
-            `${idx + 1}. ${gym.name} (#${gym.number}) — ${exp} EXP/battle${levelSuffix}`
-          );
+        const replies = buildLeaderboardReplies({
+          title: "Training gym leaderboard",
+          rows: top.map((gym) => ({
+            name: gym.name,
+            valueText: `${formatInt(gym[expKey])} EXP/battle`,
+            detail: `Trainer #${gym.number}${gym.level ? ` · Lvl ${gym.level}` : ""}`,
+          })),
+          footer: `TPPC ${timeLabel} · Top ${top.length} training gym${top.length === 1 ? "" : "s"}`,
+        });
+        for (const reply of replies) {
+          await message.reply(reply);
         }
-        await message.reply(lines.join("\n"));
         return;
       }
 

@@ -159,6 +159,81 @@ describe("marketpoll registration", () => {
     );
   });
 
+  it("shows preference rankings as an embed while preserving Elo, results, and poll totals", async () => {
+    const { registerMarketPoll } = await import("../../tools/marketpoll.js");
+    const store = await import("../../tools/marketpoll_store.js");
+    store.listMarketPollLeaderboard.mockResolvedValueOnce([
+      { assetKey: "GoldenHeracross|?", elo: 1643.125, wins: 8, losses: 2, ties: 1, pollsCount: 11 },
+      { assetKey: "GoldenMiltank|F", elo: 1500, wins: 4, losses: 4, ties: 2, pollsCount: 10 },
+    ]);
+    const register = vi.fn();
+    register.expose = vi.fn();
+    register.listener = vi.fn();
+    registerMarketPoll(register);
+    const handler = register.expose.mock.calls[0][0].handler;
+    const message = { guildId: "g1", reply: vi.fn(), channel: { send: vi.fn() } };
+    isAdminOrPrivileged.mockReturnValue(false);
+
+    await handler({ message, rest: "leaderboard 2", cmd: "!marketpoll" });
+
+    expect(store.listMarketPollLeaderboard).toHaveBeenCalledExactlyOnceWith({ limit: 2 });
+    const reply = message.reply.mock.lastCall[0];
+    expect(reply.embeds[0]).toMatchObject({
+      title: "🏆 MarketPoll preference leaderboard",
+      color: 0xf0ca67,
+      footer: { text: "Preference scores · All servers" },
+    });
+    expect(reply.embeds[0].description).toContain("🥇 GoldenHeracross (?)");
+    expect(reply.embeds[0].description).toContain("**Elo 1,643.13**");
+    expect(reply.embeds[0].description).toContain("W-L-T 8-2-1 · 11 polls");
+    expect(reply.embeds[0].description).toContain("🥈 GoldenMiltank F");
+    expect(reply.embeds[0].description).toContain("**Elo 1,500.00**");
+    expect(reply.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(message.channel.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps empty preference rankings inside the shared embed", async () => {
+    const { registerMarketPoll } = await import("../../tools/marketpoll.js");
+    const store = await import("../../tools/marketpoll_store.js");
+    store.listMarketPollLeaderboard.mockResolvedValueOnce([]);
+    const register = vi.fn();
+    register.expose = vi.fn();
+    register.listener = vi.fn();
+    registerMarketPoll(register);
+    const message = { guildId: "g1", reply: vi.fn(), channel: { send: vi.fn() } };
+
+    await register.expose.mock.calls[0][0].handler({ message, rest: "leaderboard", cmd: "!marketpoll" });
+
+    expect(store.listMarketPollLeaderboard).toHaveBeenCalledExactlyOnceWith({ limit: 10 });
+    expect(message.reply.mock.lastCall[0].embeds[0].description).toBe("No MarketPoll scores yet.");
+  });
+
+  it("paginates the maximum preference ranking without dropping or reordering assets", async () => {
+    const { registerMarketPoll } = await import("../../tools/marketpoll.js");
+    const store = await import("../../tools/marketpoll_store.js");
+    store.listMarketPollLeaderboard.mockResolvedValueOnce(Array.from({ length: 50 }, (_, index) => ({
+      assetKey: `GoldenPokemon${String(index + 1).padStart(2, "0")}${"LongName".repeat(5)}|M`,
+      elo: 1600 - index, wins: 100, losses: 20, ties: 3, pollsCount: 123,
+    })));
+    const register = vi.fn();
+    register.expose = vi.fn();
+    register.listener = vi.fn();
+    registerMarketPoll(register);
+    const message = { guildId: "g1", reply: vi.fn(), channel: { send: vi.fn() } };
+
+    await register.expose.mock.calls[0][0].handler({ message, rest: "leaderboard 100", cmd: "!marketpoll" });
+
+    expect(store.listMarketPollLeaderboard).toHaveBeenCalledExactlyOnceWith({ limit: 50 });
+    const replies = [...message.reply.mock.calls, ...message.channel.send.mock.calls].map(([reply]) => reply);
+    expect(replies.length).toBeGreaterThan(1);
+    const description = replies.flatMap(reply => reply.embeds.map(embed => embed.description)).join("\n");
+    expect(description.match(/GoldenPokemon\d{2}/g)).toEqual(Array.from({ length: 50 }, (_, index) => `GoldenPokemon${String(index + 1).padStart(2, "0")}`));
+    for (const reply of replies) {
+      expect(reply.allowedMentions.parse).toEqual([]);
+      for (const embed of reply.embeds) expect(embed.description.length).toBeLessThanOrEqual(4096);
+    }
+  });
+
   it("formats unknown gender as (?) and parses flexible durations", async () => {
     const { __testables } = await import("../../tools/marketpoll.js");
 

@@ -7,6 +7,7 @@ import { getDb } from "../db.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { logger } from "../shared/logger.js";
 import { parseMentionIdFromText } from "../shared/mentions.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 
 const MAX_LEADERBOARDS_PER_GUILD = 5;
 const MAX_CONFIRM_AGE_MS = 5 * 60_000;
@@ -529,15 +530,14 @@ export function registerCustomLeaderboards(register) {
         }
 
         const leaderboards = await fetchLeaderboardsForGuild({ guildId: message.guildId });
-        if (!leaderboards.length) {
-          await reply("No custom leaderboards found.");
-          return;
-        }
-
-        const lines = leaderboards.map((lb) => `• **${lb.name}** — ${lb.metric}`);
-        await reply(
-          `**Active custom leaderboards (${leaderboards.length})**\n${lines.join("\n")}`
-        );
+        await message.reply(buildLeaderboardReply({
+          title: "Custom leaderboards",
+          rows: leaderboards.map(lb => ({ rank: false, name: lb.name, valueText: lb.metric })),
+          nameLimit: MAX_LEADERBOARD_NAME_LEN,
+          subtitle: `${leaderboards.length} active leaderboard${leaderboards.length === 1 ? "" : "s"}`,
+          emptyText: "No custom leaderboards found. Create one with !customlb create <name> [metric].",
+          footer: "Custom leaderboards · This server",
+        }));
         return;
       }
 

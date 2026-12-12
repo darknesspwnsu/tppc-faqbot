@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { __testables } from "../../contests/custom_leaderboard.js";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ execute: vi.fn(), isAdmin: vi.fn() }));
+vi.mock("../../db.js", () => ({ getDb: () => ({ execute: mocks.execute }) }));
+vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: mocks.isAdmin }));
+
+import { __testables, registerCustomLeaderboards } from "../../contests/custom_leaderboard.js";
 
 const { parseScoreUpdates, aggregateScoreUpdates, extractTokens, buildHelpText, parseParticipantList } =
   __testables;
@@ -67,5 +72,45 @@ describe("custom leaderboard parsing", () => {
       { entry, delta: 2 },
     ]);
     expect(aggregated).toEqual([{ entry, delta: 3 }]);
+  });
+});
+
+describe("custom leaderboard directory", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.isAdmin.mockReturnValue(true);
+  });
+
+  async function showDirectory(rows) {
+    mocks.execute.mockResolvedValueOnce([rows]);
+    let handler;
+    const register = (_name, next) => { handler = next; };
+    register.component = vi.fn();
+    registerCustomLeaderboards(register);
+    const message = { guildId: "g1", author: { id: "123" }, reply: vi.fn() };
+    await handler({ message, rest: "list" });
+    return message.reply.mock.lastCall?.[0];
+  }
+
+  it("shows the board directory in an unranked embed with names and metrics", async () => {
+    const reply = await showDirectory([{ id: 1, name: "Test **board**", metric: "Wins", host_id: "123" }]);
+    expect(reply.embeds[0]).toMatchObject({
+      title: "🏆 Custom leaderboards",
+      description: "1 active leaderboard\n\nTest \\*\\*board\\*\\* — **Wins**",
+      footer: { text: "Custom leaderboards · This server" },
+    });
+    expect(reply.allowedMentions).toEqual({ parse: [], repliedUser: false });
+  });
+
+  it("keeps the empty directory in the same embed layout", async () => {
+    const reply = await showDirectory([]);
+    expect(reply.embeds[0].description).toContain("No custom leaderboards found.");
+    expect(reply.embeds[0].description).toContain("!customlb create");
+  });
+
+  it("keeps the directory restricted to staff", async () => {
+    mocks.isAdmin.mockReturnValue(false);
+    expect(await showDirectory([])).toBeUndefined();
+    expect(mocks.execute).not.toHaveBeenCalled();
   });
 });

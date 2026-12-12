@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { ButtonBuilder, ButtonStyle } from "discord.js";
+import { ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 
 const storageMocks = vi.hoisted(() => ({
   getLeaderboard: vi.fn(),
@@ -41,7 +41,7 @@ vi.mock("../../rpg/rpg_client.js", () => ({
 }));
 
 import { registerLeaderboard, handleLeaderboardInteraction, __testables } from "../../rpg/leaderboard.js";
-const { recordChallengeWinner, parseSpeedHallOfFame, renderSpeedHallOfFame, isHistoryScheduleDue } =
+const { recordChallengeWinner, parseSpeedHallOfFame, isHistoryScheduleDue } =
   __testables;
 
 function makeRegister() {
@@ -62,6 +62,12 @@ function makeMessage() {
     guildId: "g1",
     reply: vi.fn(async () => ({})),
   };
+}
+
+function replyText(message) {
+  return message.reply.mock.calls.map(([payload]) => typeof payload === "string" ? payload :
+    [payload.content, ...(payload.embeds || []).flatMap(embed => [embed.title, embed.description, embed.footer?.text])].filter(Boolean).join("\n")
+  ).join("\n");
 }
 
 describe("rpg leaderboard register", () => {
@@ -128,8 +134,7 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "shop" });
 
-    const replyArg = message.reply.mock.calls[0][0];
-    const content = typeof replyArg === "string" ? replyArg : replyArg.content;
+    const content = replyText(message);
     expect(content).toContain("shop");
     expect(content).toContain("Haunter");
   });
@@ -159,10 +164,77 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: '"Haunter Shop"' });
 
-    const replyArg = message.reply.mock.calls[0][0];
-    const content = typeof replyArg === "string" ? replyArg : replyArg.content;
+    const content = replyText(message);
     expect(content).toContain("Haunter Shop");
     expect(content).toContain("Haunter");
+  });
+
+  it("keeps custom metrics literal and renders participant lookups without an invented rank or ping", async () => {
+    customLbMocks.fetchCustomLeaderboardForGuild.mockResolvedValue({ id: 2, name: "Shop", metric: "Class" });
+    customLbMocks.fetchCustomLeaderboardEntry.mockResolvedValue({ participantType: "discord", participantKey: "123456789012345678", score: 1 });
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+
+    await getHandler(register, "!leaderboard")({ message, rest: 'Shop 123456789012345678' });
+
+    expect(customLbMocks.fetchCustomLeaderboardEntry).toHaveBeenCalledWith({ leaderboardId: 2, participantInput: "123456789012345678" });
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      embeds: [expect.objectContaining({ title: "🏆 Shop", description: "<@123456789012345678> — **1 Class**" })],
+      allowedMentions: { parse: [], repliedUser: false },
+    }));
+  });
+
+  it.each([["", 5], [" --10", 10], [" --all", 85]])("preserves custom%s row selection and safely pages long admin boards", async (suffix, count) => {
+    customLbMocks.fetchCustomLeaderboardForGuild.mockResolvedValue({ id: 3, name: "Long Board", metric: "Coins" });
+    customLbMocks.fetchCustomLeaderboardEntries.mockResolvedValue(Array.from({ length: 85 }, (_, index) => ({
+      participantType: "text", participantKey: String(index), name: `${String(index).padStart(3, "0")}${"W".repeat(125)}`, score: 10000 - index,
+    })));
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = { ...makeMessage(), memberPermissions: { has: () => true } };
+
+    await getHandler(register, "!leaderboard")({ message, rest: `"Long Board"${suffix}` });
+
+    const embeds = message.reply.mock.calls.flatMap(([payload]) => payload.embeds);
+    const renderedRows = embeds.flatMap(embed => embed.description.split("\n").filter(line => line.includes(" — **")));
+    expect(renderedRows).toHaveLength(count);
+    expect(renderedRows[0]).toContain("000" + "W".repeat(125));
+    expect(renderedRows.at(-1)).toContain(String(count - 1).padStart(3, "0") + "W".repeat(125));
+    for (const embed of embeds) {
+      expect(embed.description.length).toBeLessThanOrEqual(4096);
+      expect(() => new EmbedBuilder(embed).toJSON()).not.toThrow();
+    }
+    if (suffix === " --all") {
+      expect(embeds.length).toBeGreaterThan(1);
+      expect(renderedRows[5]).toContain("**#6**");
+      expect(embeds.at(-1).footer.text).toContain(`Page ${embeds.length}/${embeds.length}`);
+    }
+  });
+
+  it("renders an empty custom board in the same embed", async () => {
+    customLbMocks.fetchCustomLeaderboardForGuild.mockResolvedValue({ id: 4, name: "Empty", metric: "Coins" });
+    customLbMocks.fetchCustomLeaderboardEntries.mockResolvedValue([]);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest: "Empty" });
+    expect(message.reply.mock.lastCall[0].embeds[0]).toMatchObject({ title: "🏆 Empty", description: "No leaderboard entries found for Empty." });
+  });
+
+  it.each(["ssanne", "trainers", "faction", "pokemon"])("keeps an empty %s result in the shared embed", async rest => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    storageMocks.getLeaderboard.mockResolvedValueOnce(null);
+    rpgMocks.fetchPage.mockResolvedValueOnce("<table class=\"ranks\"></table>");
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest });
+    expect(message.reply.mock.lastCall[0].embeds[0]).toMatchObject({
+      color: 0xf0ca67, description: expect.stringContaining("No leaderboard entries found"),
+      footer: { text: expect.stringContaining("cached just now") },
+    });
   });
 
   it("rejects invalid trainer counts", async () => {
@@ -227,8 +299,8 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "trainers 1" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **Top Trainers**");
+    const body = replyText(message);
+    expect(body).toContain("🏆 Top Trainers");
     expect(body).toContain("Ash");
   });
 
@@ -262,8 +334,8 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "faction" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **Top Trainers by Faction**");
+    const body = replyText(message);
+    expect(body).toContain("🏆 Top Trainers by Faction");
     expect(body).toContain("GratzMatt Gym");
     expect(body).toContain("Team Galactic");
   });
@@ -287,10 +359,10 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "ssanne history" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **SS Anne — History**");
-    expect(body).toContain("1. 100 — 3 wins");
-    expect(body).toContain("2. 200 — 1 win");
+    const body = replyText(message);
+    expect(body).toContain("🏆 SS Anne — History");
+    expect(body).toContain("🥇 100 — **3 wins**");
+    expect(body).toContain("🥈 200 — **1 win**");
   });
 
   it("renders history with trainer names when available", async () => {
@@ -312,9 +384,9 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "ssanne history" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("1. Ceci and Hailey — 2 wins");
-    expect(body).toContain("2. 2 — 1 win");
+    const body = replyText(message);
+    expect(body).toContain("🥇 Ceci and Hailey — **2 wins**");
+    expect(body).toContain("🥈 2 — **1 win**");
   });
 
   it("resolves SS Anne winner IDs via findmyid", async () => {
@@ -443,8 +515,8 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "Pokémon Mew 1" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **Mew**");
+    const body = replyText(message);
+    expect(body).toContain("🏆 Mew");
     expect(body).toContain("Ash");
   });
 
@@ -473,14 +545,14 @@ describe("rpg leaderboard register", () => {
       payload: {
         rows: [
           {
-            rank: "1",
+            rank: "889",
             trainer: "A",
             pokemon: "GoldenHeracross",
             level: "10",
             number: "1",
           },
           {
-            rank: "2",
+            rank: "890",
             trainer: "B",
             pokemon: "Heracross",
             level: "9",
@@ -495,9 +567,11 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "pokemon g.heracross 5" });
 
-    const body = message.reply.mock.calls[0][0];
+    const body = replyText(message);
     expect(body).toContain("GoldenHeracross");
-    expect(body).toContain("top 1");
+    expect(body).toContain("Top 1");
+    expect(body).toContain("**#889**");
+    expect(body).not.toContain("🥇");
   });
 
   it("renders overall pokemon leaderboard when no name is provided", async () => {
@@ -530,8 +604,8 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "pokemon" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **Top Pokemon**");
+    const body = replyText(message);
+    expect(body).toContain("🏆 Top Pokemon");
     expect(body).toContain("Lord Smaug");
     expect(body).toContain("Charizard");
     expect(pokedexMocks.parsePokemonQuery).not.toHaveBeenCalled();
@@ -611,10 +685,10 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "speed hof" });
 
-    const body = message.reply.mock.calls[0][0];
+    const body = replyText(message);
     expect(body).toContain("Speed Tower Hall of Fame");
     expect(body).toContain("Fastest Ever");
-    expect(body).toContain("February's Fastest — not set");
+    expect(body).toContain("February's Fastest — **not set**");
     expect(body).toContain("This Week's Fastest");
     expect(body).toContain("Yesterday's Fastest");
 
@@ -651,7 +725,7 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "roulette weekly" });
 
-    const body = message.reply.mock.calls[0][0];
+    const body = replyText(message);
     expect(body).toContain("Battle Roulette (Weekly)");
     expect(body).toContain("Ace");
     expect(body).toContain("Jan 15, 2026");
@@ -710,8 +784,8 @@ describe("rpg leaderboard register", () => {
     const message = makeMessage();
     await handler({ message, rest: "swarm 2" });
 
-    const body = message.reply.mock.calls[0][0];
-    expect(body).toContain("🏆 **Swarm** (top 2)");
+    const body = replyText(message);
+    expect(body).toContain("🏆 Swarm\nTop 2");
     expect(body).toContain("silverdragon3");
     expect(body).toContain("Mr Hax");
     expect(body).not.toContain("Noxation");

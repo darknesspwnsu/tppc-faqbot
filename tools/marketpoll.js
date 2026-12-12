@@ -14,6 +14,7 @@ import { startInterval, clearTimer, startTimeout } from "../shared/timer_utils.j
 import { resolveRarityEntry } from "./rarity.js";
 import { parseMarketPollExportDates } from "./marketpoll_export.js";
 import { deliverMarketPollExport } from "./marketpoll_export_delivery.js";
+import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 import {
   ensureMarketPollSettings,
   getMarketPollSettings,
@@ -1325,19 +1326,19 @@ async function handleLeaderboard({ message, tokens }) {
   const maybeLimit = parsePositiveInt(tokens[0]);
   const limit = Math.min(MAX_LEADERBOARD_LIMIT, maybeLimit || 10);
   const rows = await listMarketPollLeaderboard({ limit });
-  if (!rows.length) {
-    await message.reply("No MarketPoll scores yet.");
-    return;
-  }
-
-  const lines = ["**MarketPoll Preference Leaderboard**"];
-  rows.forEach((row, idx) => {
-    lines.push(
-      `${idx + 1}. ${formatAssetDisplay(row.assetKey)} — Elo ${Number(row.elo).toFixed(2)} (W-L-T ${row.wins}-${row.losses}-${row.ties}, polls ${row.pollsCount})`
-    );
+  const replies = buildLeaderboardReplies({
+    title: "MarketPoll preference leaderboard",
+    nameLimit: 128,
+    rows: rows.map(row => ({
+      name: formatAssetDisplay(row.assetKey),
+      valueText: `Elo ${Number(row.elo).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      detail: `W-L-T ${row.wins}-${row.losses}-${row.ties} · ${Number(row.pollsCount).toLocaleString("en-US")} polls`,
+    })),
+    emptyText: "No MarketPoll scores yet.",
+    footer: "Preference scores · All servers",
   });
-
-  await replyChunked(message, lines);
+  await message.reply(replies[0]);
+  for (const reply of replies.slice(1)) await message.channel.send(reply);
 }
 
 async function handleConfig({ message, tokens }) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EmbedBuilder } from "discord.js";
-import { buildLeaderboardReply } from "../../shared/leaderboard_embed.js";
+import { buildLeaderboardReply, buildLeaderboardReplies } from "../../shared/leaderboard_embed.js";
 
 describe("leaderboard embeds", () => {
   it("highlights the first three places and formats bold values consistently", () => {
@@ -54,5 +54,55 @@ describe("leaderboard embeds", () => {
     });
     expect(embeds[0].description).toBe("No loot scores yet.");
     expect(embeds[0].footer.text).toBe("Game scores · This server");
+  });
+
+  it("supports the speaking head icon for Yap", () => {
+    const reply = buildLeaderboardReply({ title: "Yap leaderboard", icon: "🗣️", rows: [] });
+    expect(reply.embeds[0].title).toBe("🗣️ Yap leaderboard");
+  });
+
+  it("preserves actual source ranks and unranked participant or Hall of Fame rows", () => {
+    const reply = buildLeaderboardReply({ title: "Rankings", rows: [
+      { rank: "#889", name: "Trainer", value: 10 },
+      { rank: false, name: "Fastest ever", valueText: "Trainer", detail: "Team Rocket · 1 move · 00:01" },
+    ] });
+    expect(reply.embeds[0].description).toBe("**#889** Trainer — **10 points**\nFastest ever — **Trainer** · Team Rocket · 1 move · 00:01");
+  });
+
+  it("keeps arbitrary custom metric labels literal and handles negative and fractional scores", () => {
+    const reply = buildLeaderboardReply({ title: "Custom", unit: "Points", singularUnit: false, rows: [
+      { name: "One", value: 1 }, { name: "Other", value: -1000.12345 },
+    ] });
+    expect(reply.embeds[0].description).toContain("**1 Points**");
+    expect(reply.embeds[0].description).toContain("**-1,000.12345 Points**");
+    expect(buildLeaderboardReply({ title: "Custom", unit: "class", rows: [{ name: "Member", value: 1 }] }).embeds[0].description).toContain("**1 class**");
+  });
+
+  it("paginates every row in order without resetting rank or overflowing native embed limits", () => {
+    const rows = Array.from({ length: 150 }, (_, i) => ({ name: `Participant ${String(i + 1).padStart(3, "0")} ${"*".repeat(100)}`, value: i }));
+    const options = {
+      title: "😀".repeat(200), rows, nameLimit: 128, unit: "*".repeat(64),
+      subtitle: "*".repeat(512), footer: "*".repeat(2000),
+    };
+    const replies = buildLeaderboardReplies(options);
+    expect(replies.length).toBeGreaterThan(1);
+    const descriptions = replies.map(reply => reply.embeds[0].description).join("\n");
+    let previous = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const position = descriptions.indexOf(`Participant ${String(i + 1).padStart(3, "0")}`);
+      expect(position).toBeGreaterThan(previous);
+      previous = position;
+    }
+    expect(descriptions).toContain("**#150**");
+    replies.forEach((reply, index) => {
+      const embed = reply.embeds[0];
+      expect(embed.description.length).toBeLessThanOrEqual(4096);
+      expect(embed.title.length).toBeLessThanOrEqual(256);
+      expect(embed.footer.text).toContain(`Page ${index + 1}/${replies.length}`);
+      expect(embed.title.length + embed.description.length + embed.footer.text.length).toBeLessThanOrEqual(6000);
+      expect(() => new EmbedBuilder(embed).toJSON()).not.toThrow();
+      expect(reply.allowedMentions.parse).toEqual([]);
+    });
+    expect(() => buildLeaderboardReply(options)).toThrow("multi-page");
   });
 });
