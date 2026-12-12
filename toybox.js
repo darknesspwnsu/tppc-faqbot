@@ -287,6 +287,16 @@ export function registerToybox(register) {
 
   for (const command of ["say", "edit"]) {
     const isEdit = command === "edit";
+    const channelOption = {
+      type: ApplicationCommandOptionType.String,
+      name: "channel_id",
+      description: isEdit
+        ? "Channel/thread ID, channel mention, or unique #channel name in this server"
+        : "Channel/thread ID, mention, or unique #channel name (defaults to the current channel or thread)",
+      required: isEdit,
+      min_length: 1,
+      max_length: 101,
+    };
     register.slash(
       {
         name: command,
@@ -295,15 +305,7 @@ export function registerToybox(register) {
           : "Post a message as the bot (admin/privileged; private confirmation)",
         dm_permission: false,
         options: [
-          {
-            type: ApplicationCommandOptionType.String,
-            name: "channel_id",
-            description: "Channel/thread ID, channel mention, or unique #channel name in this server",
-            required: true,
-            min_length: 1,
-            max_length: 101,
-          },
-          ...(isEdit ? [{
+          ...(isEdit ? [channelOption, {
             type: ApplicationCommandOptionType.String,
             name: "message_id",
             description: "ID of the bot's message to edit",
@@ -320,6 +322,7 @@ export function registerToybox(register) {
             max_length: 2000,
           },
           ...(!isEdit ? [
+            channelOption,
             {
               type: ApplicationCommandOptionType.String,
               name: "reply_to",
@@ -366,15 +369,16 @@ export function registerToybox(register) {
           return;
         }
 
-        const reference = norm(interaction.options.getString("channel_id"));
+        const reference = norm(interaction.options.getString("channel_id") ?? (isEdit ? null : interaction.channelId));
         const messageId = isEdit ? norm(interaction.options.getString("message_id")) : null;
         const content = interaction.options.getString("message") ?? "";
         const replyToValue = isEdit ? null : interaction.options.getString("reply_to") ?? null;
         const replyTo = replyToValue === null ? null : norm(replyToValue);
         if (!CHANNEL_REFERENCE_PATTERN.test(reference) || !content.trim() ||
             (isEdit && !/^\d{17,20}$/.test(messageId))) {
-          const messageArg = isEdit ? " message_id:<message id>" : "";
-          await replyPrivately(`Usage: \`/${command} channel_id:<channel/thread>${messageArg} message:<message>\``);
+          await replyPrivately(isEdit
+            ? "Usage: `/edit channel_id:<channel/thread> message_id:<message id> message:<message>`"
+            : "Usage: `/say message:<message> [channel_id:<channel/thread>]`");
           return;
         }
 

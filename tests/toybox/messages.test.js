@@ -70,6 +70,8 @@ function setup({ thread = false } = {}) {
   const interaction = {
     guild,
     guildId: guild.id,
+    channelId: channel.id,
+    channel,
     client,
     user: { id: "privileged-user" },
     options: { getString: vi.fn(), getBoolean: vi.fn(), getAttachment: vi.fn() },
@@ -90,6 +92,25 @@ function setup({ thread = false } = {}) {
 }
 
 describe("message destination references", () => {
+  it.each([false, true])("/say uses the invoking channel with thread=%s when the destination is omitted", async (thread) => {
+    const ctx = setup({ thread });
+    await ctx.runSlash("say", { message: "Hello!" });
+
+    expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith("Hello!");
+    expect(ctx.interaction.deferReply).toHaveBeenCalledExactlyOnceWith({ flags: MessageFlags.Ephemeral });
+    expect(ctx.interaction.editReply).toHaveBeenCalledExactlyOnceWith({ content: `✅ Sent to <#${CHANNEL_ID}>.` });
+  });
+
+  it("uses an explicitly selected channel instead of the invoking channel", async () => {
+    const ctx = setup();
+    const selected = { ...ctx.channel, id: "345678901234567890", send: vi.fn() };
+    ctx.channels.set(selected.id, selected);
+    await ctx.runSlash("say", { channel_id: selected.id, message: "Hello!" });
+
+    expect(selected.send).toHaveBeenCalledExactlyOnceWith("Hello!");
+    expect(ctx.channel.send).not.toHaveBeenCalled();
+  });
+
   it.each(REFERENCES)("say resolves %s for bang and private slash delivery", async (reference) => {
     const ctx = setup();
     const content = "**Hello**\n\n  An indented line";
@@ -136,7 +157,7 @@ describe("message destination references", () => {
     const { slash } = setup();
     for (const name of ["say", "edit"]) {
       const option = slash[name].def.options.find((entry) => entry.name === "channel_id");
-      expect(option.required).toBe(true);
+      expect(Boolean(option.required)).toBe(name === "edit");
       expect(option.min_length ?? 1).toBeLessThanOrEqual("#general_chat".length);
       expect(option.max_length ?? 6000).toBeGreaterThanOrEqual(`<#${CHANNEL_ID}>`.length);
     }
@@ -149,7 +170,7 @@ describe("private slash say replies and notifications", () => {
   it("registers optional reply, ping, and silent fields after the required fields", () => {
     const { slash } = setup();
     expect(slash.say.def.options.map((option) => option.name)).toEqual([
-      "channel_id", "message", "reply_to", "ping", "silent", "file", "file_2",
+      "message", "channel_id", "reply_to", "ping", "silent", "file", "file_2",
     ]);
     expect(slash.say.def.options).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "reply_to", type: 3, min_length: 17, max_length: 20 }),
@@ -158,7 +179,7 @@ describe("private slash say replies and notifications", () => {
       expect.objectContaining({ name: "file", type: 11 }),
       expect.objectContaining({ name: "file_2", type: 11 }),
     ]));
-    for (const option of slash.say.def.options.slice(2)) expect(option.required).not.toBe(true);
+    for (const option of slash.say.def.options.slice(1)) expect(option.required).not.toBe(true);
     expect(slash.edit.def.options.map((option) => option.name)).toEqual([
       "channel_id", "message_id", "message",
     ]);
@@ -506,12 +527,13 @@ describe("private slash edit", () => {
     expect(ctx.interaction.reply).not.toHaveBeenCalled();
   });
 
-  it.each(["ordinary-user", "dm", "invalid-channel", "invalid-message", "empty-text"])(
+  it.each(["ordinary-user", "dm", "missing-channel", "invalid-channel", "invalid-message", "empty-text"])(
     "rejects %s privately before doing I/O", async (kind) => {
       const ctx = setup();
       const values = { channel_id: CHANNEL_ID, message_id: MESSAGE_ID, message: "replacement" };
       if (kind === "ordinary-user") isAdminOrPrivileged.mockReturnValue(false);
       if (kind === "dm") ctx.interaction.guild = null;
+      if (kind === "missing-channel") delete values.channel_id;
       if (kind === "invalid-channel") values.channel_id = "not-a-reference";
       if (kind === "invalid-message") values.message_id = "not-an-id";
       if (kind === "empty-text") values.message = " \n ";

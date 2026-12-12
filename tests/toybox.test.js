@@ -130,7 +130,7 @@ describe("say command", () => {
     expect(message.reply).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, "", "not-an-id Hello", channelId, `${channelId}\n  `])(
+  it.each([undefined, "", "Hello everyone", "not-an-id Hello", channelId, `${channelId}\n  `])(
     "explains usage for invalid input %j",
     async (rest) => {
       const { message, channel, run } = setup();
@@ -259,6 +259,8 @@ describe("say slash command", () => {
     const interaction = {
       user,
       guildId: "g1",
+      channelId,
+      channel,
       guild: { id: "g1", channels: { fetch: vi.fn(async () => channel) } },
       member: { user, permissions: memberPermissions, roles: { cache: new Map() } },
       memberPermissions,
@@ -280,12 +282,12 @@ describe("say slash command", () => {
     };
   }
 
-  it("registers a guild-only slash command with required ID/text and optional reply controls and attachments", () => {
+  it("registers a guild-only slash command with required text and optional destination, reply controls and attachments", () => {
     const { definition } = setup();
 
     expect(definition.def).toMatchObject({ name: "say", dm_permission: false });
     expect(definition.def.options).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "channel_id", type: 3, required: true, min_length: 1, max_length: 101 }),
+      expect.objectContaining({ name: "channel_id", type: 3, min_length: 1, max_length: 101 }),
       expect.objectContaining({ name: "message", type: 3, required: true, min_length: 1, max_length: 2000 }),
       expect.objectContaining({ name: "reply_to", type: 3, min_length: 17, max_length: 20 }),
       expect.objectContaining({ name: "ping", type: 5 }),
@@ -293,7 +295,7 @@ describe("say slash command", () => {
       expect.objectContaining({ name: "file", type: 11 }),
       expect.objectContaining({ name: "file_2", type: 11 }),
     ]));
-    for (const name of ["reply_to", "ping", "silent", "file", "file_2"]) {
+    for (const name of ["channel_id", "reply_to", "ping", "silent", "file", "file_2"]) {
       expect(definition.def.options.find((option) => option.name === name).required).not.toBe(true);
     }
     expect(definition.opts).toMatchObject({ admin: true, adminCategory: "Fun" });
@@ -339,6 +341,7 @@ describe("say slash command", () => {
   });
 
   it.each([
+    { targetId: "  " },
     { targetId: "not-an-id" },
     { targetId: "1234567890123456" },
     { targetId: "123456789012345678901" },
