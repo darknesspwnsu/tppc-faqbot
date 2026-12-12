@@ -1,20 +1,23 @@
 // contests/scheduled_commands.js
 //
-// Admin/privileged scheduler for a small allowlist of contest bang commands.
+// Admin/privileged scheduler for a small allowlist of bang commands.
 // Slash-only:
 // - /schedule create time:<relative> command:<!/?...>
 // - /schedule list
 // - /schedule cancel schedule_id:<id>
 // - /schedule help
 
-import { MessageFlags } from "discord.js";
+import { escapeMarkdown, MessageFlags } from "discord.js";
 
 import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { sendDm } from "../shared/dm.js";
 import { logger } from "../shared/logger.js";
+import { buildInfoReplies } from "../shared/info_embed.js";
+import { parseSayArguments } from "../shared/say.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
+import { truncateText } from "../shared/text_utils.js";
 import { clearTimer, startTimeout } from "../shared/timer_utils.js";
 import { getVerifiedRoleIds } from "./eligibility.js";
 import { parseSecondsToMs } from "./rng.js";
@@ -22,8 +25,6 @@ import { parseSecondsToMs } from "./rng.js";
 const MAX_SCHEDULE_SECONDS = 30 * 24 * 60 * 60;
 const MAX_TIMEOUT_MS = 2_000_000_000; // setTimeout safety (~23 days)
 const CONTESTSTART_MAX_MS = 24 * 60 * 60_000;
-const MAX_PREVIEW_JOBS = 25;
-const MAX_CMD_PREVIEW = 72;
 
 const ALLOWED_LOGICAL_IDS = new Set([
   "rng.roll",
@@ -33,6 +34,7 @@ const ALLOWED_LOGICAL_IDS = new Set([
 ]);
 
 const ALLOWED_CANONICAL = new Set([
+  "!say",
   "!coinflip",
   "!conteststart",
   "!startreading",
@@ -42,12 +44,6 @@ const ALLOWED_CANONICAL = new Set([
 const timersById = new Map(); // id -> { job, timeout }
 let booted = false;
 let clientRef = null;
-
-function trunc(text, max = MAX_CMD_PREVIEW) {
-  const s = String(text || "");
-  if (s.length <= max) return s;
-  return `${s.slice(0, Math.max(0, max - 3))}...`;
-}
 
 function parsePositiveInt(raw) {
   const n = Number(String(raw || "").trim());
@@ -61,7 +57,7 @@ function splitCommandText(raw) {
   if (!text.startsWith("!") && !text.startsWith("?")) {
     return { ok: false, error: "Scheduled commands must start with `!` or `?`." };
   }
-  const spaceIdx = text.indexOf(" ");
+  const spaceIdx = text.search(/\s/);
   const cmd = (spaceIdx === -1 ? text : text.slice(0, spaceIdx)).toLowerCase();
   const rest = spaceIdx === -1 ? "" : text.slice(spaceIdx + 1);
   return { ok: true, text, cmd, rest };
@@ -234,6 +230,7 @@ function validateStrictCommandArgs({ preflight, cmd, rest, guildId }) {
   if (canonical === "!coinflip") return { ok: true };
   if (canonical === "!startreading") return { ok: true };
   if (canonical === "!endreading") return { ok: true };
+  if (canonical === "!say") return parseSayArguments(rest);
 
   return { ok: false, error: "That command is not supported by `/schedule`." };
 }
@@ -259,8 +256,6 @@ function preflightReasonText(result) {
 
 function scheduleHelpText() {
   return [
-    "**/schedule help**",
-    "",
     "**Subcommands:**",
     "• `/schedule create time:<10m|2h|3d> command:<!/...>`",
     "• `/schedule list`",
@@ -274,7 +269,18 @@ function scheduleHelpText() {
     "**Allowed commands:**",
     "• `!/?roll`, `!/?choose`, `!/?elim`, `!/?awesome`",
     "• `!coinflip`, `!conteststart`, `!startReading`, `!endReading`",
+    "• `!say <channel/thread> <message>`",
+    "",
+    "**Example:** `/schedule create time:10s command:!say #general hi`",
   ].join("\n");
+}
+
+async function replyPrivatePages(interaction, pages) {
+  for (const [index, page] of pages.entries()) {
+    const payload = { ...page, flags: MessageFlags.Ephemeral };
+    if (index === 0) await interaction.reply(payload);
+    else await interaction.followUp(payload);
+  }
 }
 
 function toUnix(ms) {
@@ -366,12 +372,16 @@ async function notifyFailureDm(job, reason) {
   try {
     const user = await clientRef.users.fetch(job.creatorUserId);
     if (!user) return;
-    const payload =
+    // A valid !say body can already fill Discord's entire message budget.
+    // Keep the failure reason ahead of a bounded preview so it still reaches DM.
+    const details =
       `⚠️ Scheduled command #${job.id} failed.\n` +
-      `Command: \`${job.commandText}\`\n` +
       `When: <t:${toUnix(job.executeAtMs)}:f>\n` +
       `Channel: <#${job.channelId}>\n` +
-      `Reason: ${reason}`;
+      `Reason: ${truncateText(escapeMarkdown(String(reason)), 500)}\n` +
+      "Command: ";
+    const previewBudget = Math.max(0, Math.min(1200, 2000 - details.length));
+    const payload = details + truncateText(escapeMarkdown(job.commandText), previewBudget);
     const res = await sendDm({
       user,
       payload,
@@ -395,6 +405,7 @@ function buildSyntheticMessage({
   member,
   commandText,
   dryRun = false,
+  reply = null,
 }) {
   const mentionMatches = [...String(commandText || "").matchAll(/<@!?(\d+)>/g)];
   const mentionUsers = mentionMatches.map((m) => ({ id: String(m[1]) }));
@@ -416,6 +427,7 @@ function buildSyntheticMessage({
       },
     },
     reply: async (payload) => {
+      if (reply) return reply(payload);
       if (!channel?.send) return null;
       return channel.send(payload);
     },
@@ -501,6 +513,8 @@ async function executeScheduledCommand(job) {
     return;
   }
 
+  // A successful !say is quiet; any reply from it reports a delivery error.
+  let sayFailure = null;
   const runMsg = buildSyntheticMessage({
     client: clientRef,
     guild,
@@ -511,9 +525,14 @@ async function executeScheduledCommand(job) {
     member,
     commandText: split.text,
     dryRun: false,
+    reply: preflight.canonicalCmd === "!say"
+      ? async (payload) => { sayFailure = typeof payload === "string" ? payload : payload?.content; }
+      : null,
   });
   const execRes = await registry.dispatchMessage(runMsg);
-  if (!execRes?.ok) {
+  if (sayFailure) {
+    await notifyFailureDm(job, sayFailure);
+  } else if (!execRes?.ok) {
     await notifyFailureDm(job, preflightReasonText(execRes));
   }
 }
@@ -611,7 +630,7 @@ export function registerScheduledCommands(register) {
   register.slash(
     {
       name: "schedule",
-      description: "Schedule approved contest commands",
+      description: "Schedule approved commands",
       options: [
         {
           type: 1, // SUB_COMMAND
@@ -627,7 +646,7 @@ export function registerScheduledCommands(register) {
             {
               type: 3, // STRING
               name: "command",
-              description: "Bang/q contest command to execute later",
+              description: "Approved bang/q command to execute later",
               required: true,
             },
           ],
@@ -773,40 +792,31 @@ export function registerScheduledCommands(register) {
         };
         scheduleJob(job);
 
-        await interaction.reply({
-          content:
-            `✅ Scheduled command **#${id}** for <t:${toUnix(executeAtMs)}:f> (<t:${toUnix(
-              executeAtMs
-            )}:R>).\n` + `Command: \`${split.text}\``,
-          flags: MessageFlags.Ephemeral,
-        });
+        await replyPrivatePages(interaction, buildInfoReplies({
+          title: "🗓️ Command scheduled",
+          description: `Scheduled command **#${id}**.`,
+          entries: [`**Command**\n${escapeMarkdown(split.text)}`],
+          fields: [
+            { name: "Runs at", value: `<t:${toUnix(executeAtMs)}:f> (<t:${toUnix(executeAtMs)}:R>)`, inline: true },
+            { name: "Channel", value: `<#${interaction.channelId}>`, inline: true },
+          ],
+          footer: `Cancel with /schedule cancel schedule_id:${id}`,
+        }));
         return;
       }
 
       if (sub === "list") {
         const jobs = await listScheduledCommandsForGuild(interaction.guildId);
-        if (!jobs.length) {
-          await interaction.reply({
-            content: "No scheduled commands found for this server.",
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-
-        const lines = jobs.slice(0, MAX_PREVIEW_JOBS).map((job) => {
-          return (
-            `#${job.id} • <t:${toUnix(job.executeAtMs)}:R> • <#${job.channelId}> • ` +
-            `<@${job.creatorUserId}> • \`${trunc(job.commandText)}\``
-          );
-        });
-        if (jobs.length > MAX_PREVIEW_JOBS) {
-          lines.push(`...and ${jobs.length - MAX_PREVIEW_JOBS} more.`);
-        }
-
-        await interaction.reply({
-          content: `Scheduled commands (${jobs.length}):\n${lines.join("\n")}`,
-          flags: MessageFlags.Ephemeral,
-        });
+        const entries = jobs.map((job) =>
+          `**#${job.id}** · <t:${toUnix(job.executeAtMs)}:f> (<t:${toUnix(job.executeAtMs)}:R>)\n` +
+          `<#${job.channelId}> · Created by <@${job.creatorUserId}>\n${escapeMarkdown(job.commandText)}`
+        );
+        await replyPrivatePages(interaction, buildInfoReplies({
+          title: "🗓️ Scheduled commands",
+          description: jobs.length ? `${jobs.length} scheduled in this server.` : "No scheduled commands found for this server. Add one with `/schedule create`.",
+          entries,
+          footer: jobs.length ? "Cancel an entry with /schedule cancel using its schedule ID." : undefined,
+        }));
         return;
       }
 
@@ -841,10 +851,10 @@ export function registerScheduledCommands(register) {
       }
 
       if (sub === "help") {
-        await interaction.reply({
-          content: scheduleHelpText(),
-          flags: MessageFlags.Ephemeral,
-        });
+        await replyPrivatePages(interaction, buildInfoReplies({
+          title: "🗓️ Schedule help",
+          description: scheduleHelpText(),
+        }));
         return;
       }
 

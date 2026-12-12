@@ -137,7 +137,7 @@ describe("rpginfo command", () => {
     expect(call?.opts?.aliases || []).toContain("!info");
   });
 
-  it("returns swap status summary + footnotes", async () => {
+  it("shows swap status and acquisition details without a repeated summary", async () => {
     fsMocks.readFile.mockImplementation((filePath) => {
       if (String(filePath).includes("swap_status.json")) {
         return Promise.resolve(JSON.stringify(TEST_SWAP_DB));
@@ -153,13 +153,17 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "swap pikachu" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      [
-        "Yes. This pokemon is currently obtainable via secret swap, and it is also obtainable via maps.",
-        "Matched: Pikachu",
-        "* this pokemon is obtainable via Victory Path map",
-      ].join("\n")
-    );
+    const payload = message.reply.mock.calls[0][0];
+    expect(payload.embeds[0]).toMatchObject({
+      title: "🔄 Secret Swap",
+      fields: [
+        { name: "Matched Pokémon", value: "Pikachu", inline: true },
+        { name: "Current Secret Swap status", value: "**Available**", inline: true },
+        { name: "Other acquisition and history", value: "• this pokemon is obtainable via Victory Path map" },
+      ],
+    });
+    expect(payload.embeds[0]).not.toHaveProperty("description");
+    expect(payload.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 
   it("accepts swap aliases (swap/isswap/secretswap/issecretswap/isss/ss)", async () => {
@@ -179,13 +183,10 @@ describe("rpginfo command", () => {
     for (const variant of variants) {
       const message = makeMessage();
       await handler({ message, rest: `${variant} pikachu` });
-      expect(message.reply).toHaveBeenCalledWith(
-        [
-          "Yes. This pokemon is currently obtainable via secret swap, and it is also obtainable via maps.",
-          "Matched: Pikachu",
-          "* this pokemon is obtainable via Victory Path map",
-        ].join("\n")
-      );
+      const embed = message.reply.mock.calls[0][0].embeds[0];
+      expect(embed).not.toHaveProperty("description");
+      expect(embed.fields).toContainEqual({ name: "Matched Pokémon", value: "Pikachu", inline: true });
+      expect(embed.fields).toContainEqual({ name: "Other acquisition and history", value: "• this pokemon is obtainable via Victory Path map" });
     }
   });
 
@@ -205,13 +206,11 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "swap Absol" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      [
-        "No. This pokemon is not currently obtainable via secret swap.",
-        "Matched: Absol",
-        "* pokemon was formerly obtained via secret swap",
-      ].join("\n")
-    );
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed).not.toHaveProperty("description");
+    expect(embed.fields).toContainEqual({ name: "Matched Pokémon", value: "Absol", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Current Secret Swap status", value: "**Not available**", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Other acquisition and history", value: "• pokemon was formerly obtained via secret swap" });
   });
 
   it("returns unavailable message when swap data is missing", async () => {
@@ -369,9 +368,11 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "tc" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      "Ineligible for this month's Training Challenge: Kangaskhan, Diglett"
-    );
+    expect(message.reply.mock.calls[0][0].embeds[0]).toMatchObject({
+      title: "🧤 Training Challenge restrictions",
+      description: "Kangaskhan, Diglett",
+      footer: { text: "2 ineligible Pokémon · Current Training Challenge" },
+    });
   });
 
   it("rejects banned Pokemon for Training Challenge eligibility", async () => {
@@ -391,9 +392,59 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "tc iseligible Kangaskhan" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      "No — **Kangaskhan** is ineligible for this week's Training Challenge."
-    );
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.description).toBe("**Kangaskhan** is ineligible for the current Training Challenge.");
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Ineligible**" });
+  });
+
+  it("paginates compact Training Challenge restrictions without splitting names", async () => {
+    const list = Array.from({ length: 250 }, (_, index) => `Pokemon ${index + 1} with a lengthy name`);
+    storageMocks.getLeaderboard.mockResolvedValueOnce({
+      challenge: "rpginfo:tc_ineligible",
+      payload: { list },
+      updatedAt: Date.now(),
+    });
+    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
+    const register = makeRegister();
+    registerRpgInfo(register);
+    const message = makeMessage();
+
+    await getHandler(register, "!rpginfo")({ message, rest: "tc" });
+
+    const payloads = message.reply.mock.calls.map(([payload]) => payload);
+    expect(payloads.length).toBeGreaterThan(1);
+    const descriptions = payloads.map((payload) => payload.embeds[0].description);
+    for (const name of list) expect(descriptions.some((description) => description.includes(name))).toBe(true);
+    expect(descriptions.flatMap((description) => description.split(", "))).toEqual(list);
+    for (const [index, payload] of payloads.entries()) {
+      expect(payload.embeds[0].description.length).toBeLessThanOrEqual(4096);
+      expect(payload.embeds[0].description).not.toContain("\n");
+      expect(payload.embeds[0].footer.text).toContain("250 ineligible Pokémon · Current Training Challenge");
+      expect(payload.embeds[0].footer.text).toContain(`Page ${index + 1}/${payloads.length}`);
+      expect(payload.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    }
+  });
+
+  it("shows the banned base evolution when checking an evolved Pokemon", async () => {
+    storageMocks.getLeaderboard.mockResolvedValueOnce({
+      challenge: "rpginfo:tc_ineligible",
+      payload: { list: ["Ralts"] },
+      updatedAt: Date.now(),
+    });
+    pokedexMocks.findPokedexEntry.mockResolvedValueOnce({ entry: { name: "Gallade" }, suggestions: [] });
+    fsMocks.readFile.mockResolvedValueOnce(JSON.stringify({ base_by_name: { gallade: "Ralts" } }));
+    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
+    const register = makeRegister();
+    registerRpgInfo(register);
+    const message = makeMessage();
+
+    await getHandler(register, "!rpginfo")({ message, rest: "tc eligible Gallade" });
+
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.fields).toContainEqual({ name: "Pokémon", value: "Gallade", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Base evolution", value: "Ralts", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Ineligible**" });
+    expect(embed.description).toBe("**Ralts** is ineligible for the current Training Challenge.");
   });
 
   it("offers did you mean buttons for Training Challenge eligibility", async () => {
@@ -443,9 +494,11 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "tc eligible Gallade" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      "**Gallade**'s base evolution **Ralts** might be eligible for this week's Training Challenge if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve."
-    );
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.fields).toContainEqual({ name: "Pokémon", value: "Gallade", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Base evolution", value: "Ralts", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Might be eligible**" });
+    expect(embed.description).toContain("if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve");
   });
 
   it("accepts base evolutions for Training Challenge eligibility", async () => {
@@ -468,9 +521,11 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "tc iseligible Ralts" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      "**Ralts** might be eligible for this week's Training Challenge if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve."
-    );
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.fields).toContainEqual({ name: "Pokémon", value: "Ralts", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Might be eligible**" });
+    expect(embed.fields.some((field) => field.name === "Base evolution")).toBe(false);
+    expect(embed.description).toContain("if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve");
   });
 
   it("does not treat leading s/d/g as a variant when the pokemon exists", async () => {
@@ -498,9 +553,10 @@ describe("rpginfo command", () => {
     await handler({ message, rest: "tc eligible slaking" });
 
     expect(pokedexMocks.parsePokemonQuery).not.toHaveBeenCalled();
-    expect(message.reply).toHaveBeenCalledWith(
-      "**Slaking**'s base evolution **Slakoth** might be eligible for this week's Training Challenge if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve."
-    );
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.fields).toContainEqual({ name: "Pokémon", value: "Slaking", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Base evolution", value: "Slakoth", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Might be eligible**" });
   });
 
   it("maps rpginfo did you mean buttons back to the command", async () => {

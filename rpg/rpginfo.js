@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { parse } from "node-html-parser";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } from "discord.js";
 
 import { createRpgClientFactory } from "./client_factory.js";
 import { requireRpgCredentials, hasRpgCredentials } from "./credentials.js";
@@ -23,6 +23,7 @@ import {
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
+import { buildInfoReplies } from "../shared/info_embed.js";
 
 const SS_ANNE_URL = "https://www.tppcrpg.net/ss_anne.php";
 const TC_URL = "https://www.tppcrpg.net/training_challenge.php";
@@ -119,6 +120,28 @@ function isTppcDaytime(now = new Date()) {
 
 function formatInt(value) {
   return Number(value).toLocaleString("en-US");
+}
+
+function trainingChallengeRestrictionReplies(list) {
+  const entries = [];
+  let names = "";
+  for (const name of list) {
+    const label = escapeMarkdown(name);
+    // Pack whole names before handing pages to the embed builder, so a
+    // multiword Pokémon name cannot straddle two page descriptions.
+    if (names && names.length + 2 + label.length > 3800) {
+      entries.push(names);
+      names = label;
+    } else {
+      names += `${names ? ", " : ""}${label}`;
+    }
+  }
+  if (names) entries.push(names);
+  return buildInfoReplies({
+    title: "🧤 Training Challenge restrictions",
+    entries: entries.length ? entries : ["No ineligible Pokémon are listed for the current Training Challenge."],
+    footer: `${list.length.toLocaleString("en-US")} ineligible Pokémon · Current Training Challenge`,
+  });
 }
 
 async function loadEvolutionMap() {
@@ -427,9 +450,22 @@ export function registerRpgInfo(register) {
             return;
           }
 
-          const lines = [result.summary, `Matched: ${result.queryLabel}`];
-          for (const note of result.notes) lines.push(`* ${note}`);
-          await message.reply(lines.join("\n"));
+          const replies = buildInfoReplies({
+            title: "🔄 Secret Swap",
+            fields: [
+              { name: "Matched Pokémon", value: escapeMarkdown(result.queryLabel), inline: true },
+              {
+                name: "Current Secret Swap status",
+                value: result.entry.currentSecretSwap ? "**Available**" : "**Not available**",
+                inline: true,
+              },
+              ...(result.notes.length ? [{
+                name: "Other acquisition and history",
+                value: result.notes.map((note) => `• ${escapeMarkdown(note)}`).join("\n"),
+              }] : []),
+            ],
+          });
+          for (const reply of replies) await message.reply(reply);
         } catch (err) {
           logger.error("rpginfo.swap.error", { error: logger.serializeError(err) });
           console.error("[rpg] failed to load swap status info:", err);
@@ -481,36 +517,24 @@ export function registerRpgInfo(register) {
             const isBase = normalizeName(resolved.name) === normBase;
             const isBanned = bannedSet.has(normBase);
 
-            if (!isBase) {
-              if (isBanned) {
-                await message.reply(
-                  `No — **${resolved.name}**'s base evolution **${baseName}** is ineligible for this week's Training Challenge.`
-                );
-              } else {
-                await message.reply(
-                  `**${resolved.name}**'s base evolution **${baseName}** might be eligible for this week's Training Challenge if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve.`
-                );
-              }
-              return;
-            }
-
-            if (isBanned) {
-              await message.reply(
-                `No — **${baseName}** is ineligible for this week's Training Challenge.`
-              );
-              return;
-            }
-
-            await message.reply(
-              `**${baseName}** might be eligible for this week's Training Challenge if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve.`
-            );
+            const replies = buildInfoReplies({
+              title: "🧤 Training Challenge eligibility",
+              description: isBanned
+                ? `**${escapeMarkdown(baseName)}** is ineligible for the current Training Challenge.`
+                : "The base Pokémon might be eligible if it either evolves through the Pokemon Center, or is a basic pokemon that does not evolve.",
+              fields: [
+                { name: "Pokémon", value: escapeMarkdown(resolved.name), inline: true },
+                ...(!isBase ? [{ name: "Base evolution", value: escapeMarkdown(baseName), inline: true }] : []),
+                { name: "Eligibility", value: isBanned ? "**Ineligible**" : "**Might be eligible**" },
+              ],
+              footer: "Current Training Challenge · Eligibility is checked using the base evolution",
+            });
+            for (const reply of replies) await message.reply(reply);
             return;
           }
 
           const list = await getTrainingChallengeIneligible(client);
-          await message.reply(
-            `Ineligible for this month's Training Challenge: ${list.join(", ")}`
-          );
+          for (const reply of trainingChallengeRestrictionReplies(list)) await message.reply(reply);
         } catch (err) {
           logger.error("rpginfo.tc.error", { error: logger.serializeError(err) });
           console.error("[rpg] failed to load Training Challenge info:", err);

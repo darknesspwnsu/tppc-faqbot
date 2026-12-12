@@ -110,7 +110,7 @@ Existing lists over 25 lines remain viewable and can be cleared or replaced with
 ### `!help` (aliases: `!helpme`, `!h`)
 **What it does:** Public help.
 - `!help` → redirects to `/help`.
-- `!help <category>` → shows that category publicly (Admin category is hidden).
+- `!help <category>` → shows that category in public embeds, with additional pages for long categories (Admin category is hidden).
 - `!help categories` → list public categories.
 - **Invalid input:** `Unknown help category` message.
 
@@ -367,6 +367,11 @@ Quick link shortcuts (see response list). Some are aliases.
 ### `!calculator` / `!calc`
 Multi-purpose calculations (game/tool specific). Follow prompts and usage output.
 
+`!calc help` (or `!calculator`) opens a public help panel with **Manual** and
+**Examples** tabs. Your buttons switch your panel; clicking another member's
+panel opens a separate public panel for you. Calculation results use embeds,
+with additional pages for long inputs or trainer plans.
+
 **Core functions:**
 - `!calc l2e <level>` — Level → Exp
 - `!calc l2eb <level>` — Level → Exp (billions)
@@ -493,6 +498,11 @@ including embed-only posts. Phrase matching searches message text, not embed tex
 - `/remindme list`
 - `/remindme unset <number from /remindme list>`
 - `/remindme clear` — clear all reminders
+
+Both list commands show private embeds with stable numbers for `unset` and
+additional pages when needed. Notifications are listed for the current server;
+reminders are listed across your servers and DMs, with due times, recurrence,
+and source links where available.
 
 **Rules:**
 - Max 10 reminders/notifications (admins/privileged exempt)
@@ -814,7 +824,7 @@ Lightweight utilities or fun responses.
 - `!curse @user` — curse someone with anti‑RNG
 - `!slap @user` — playful slap command
 - `!m8ball <question>` (alias: `!8ball`) — magic 8‑ball answer (15s cooldown for normal users)
-- `!say <channel/thread> <message>` — admin/privileged users can post as the bot within the same server. Accepts an ID, a channel mention such as `#general`, or a unique literal `#channel-name`. Use an ID or mention for threads or duplicate channel names. Works from any server channel the bot can see, including outside its configured channel allowlist; unavailable in DMs. Supports multiline text up to 2,000 characters and requires the bot to have view/send access to the destination.
+- `!say <channel/thread> <message>` — admin/privileged users can post as the bot within the same server. Accepts an ID, a channel mention such as `#general`, or a unique literal `#channel-name`. Use an ID or mention for threads or duplicate channel names. Works from any server channel the bot can see, including outside its configured channel allowlist; unavailable in DMs. Supports multiline text up to 2,000 characters and requires the bot to have view/send access to the destination. Successful sends have no extra confirmation message; errors still receive a reply.
 - `/say message:<message> [channel_id:<channel/thread>] [reply_to:<message id>] [ping:<true|false>] [silent:<true|false>] [file:<attachment>] [file_2:<attachment>]` — posts in the current channel or thread by default. Supply `channel_id` to post elsewhere in the server. Confirmations and errors are private.
   - `reply_to` must identify an existing regular message in the selected destination channel or thread. Invalid, deleted, inaccessible, or other-channel targets fail without posting. Replies also require read-message-history permission.
   - `ping` controls whether the reply author is mentioned (default: `false`). Explicit mentions in the message keep their normal behavior.
@@ -843,6 +853,25 @@ These commands are hidden from public help and only visible in the private admin
 ### Admin / Tools
 - `!exportmetrics` / `!export` — export metrics snapshot
 - `/resetcount` — reset message counts (confirmation required)
+
+#### One-time command scheduling
+
+Use `/schedule create time:<delay> command:<command>` to run an approved command
+after a relative delay of up to 30 days, including short delays such as `10s`.
+Supported commands are `!/?roll`, `!/?choose`, `!/?elim`, `!/?awesome`,
+`!coinflip`, `!conteststart`, `!startReading`, `!endReading`, and `!say`.
+The command must start with `!` or `?`; slash command text is not supported.
+
+For example, `/schedule create time:10s command:!say #spectreon-dev hi` posts
+`hi` in that channel after 10 seconds. Supply a channel/thread ID, mention, or
+unique literal channel name and message text of up to 2,000 characters for
+`!say`. Destination access is checked when it runs. A failed scheduled send
+notifies the creator by DM. The creator must still be in the server and have
+admin/privileged access when the command runs.
+
+Use `/schedule list` to view pending commands, `/schedule cancel schedule_id:<id>`
+to cancel one, and `/schedule help` for usage and the supported commands.
+Schedules survive bot restarts.
 
 #### Richard role
 

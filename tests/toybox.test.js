@@ -94,7 +94,7 @@ describe("say command", () => {
     return { message, channel, run: (rest) => handlers["!say"]({ message, rest }) };
   }
 
-  it.each([false, true])("posts to a destination with thread=%s and confirms delivery", async (thread) => {
+  it.each([false, true])("posts to a destination with thread=%s without a public confirmation", async (thread) => {
     const { message, channel, run } = setup({ thread });
 
     await run(`${channelId} Hello, world!`);
@@ -102,7 +102,7 @@ describe("say command", () => {
     expect(message.guild.channels.fetch).toHaveBeenCalledWith(channelId);
     expect(channel.permissionsFor).toHaveBeenCalledWith(message.client.user);
     expect(channel.send).toHaveBeenCalledExactlyOnceWith("Hello, world!");
-    expect(message.reply).toHaveBeenCalledExactlyOnceWith(`✅ Sent to <#${channelId}>.`);
+    expect(message.reply).not.toHaveBeenCalled();
     expect(message.channel.send).not.toHaveBeenCalled();
   });
 
@@ -222,14 +222,14 @@ describe("say command", () => {
     );
   });
 
-  it("does not report failed delivery if only the acknowledgement fails", async () => {
+  it("sends successfully without needing access to reply in the source channel", async () => {
     const { message, channel, run } = setup();
     message.reply.mockRejectedValue(new Error("Source channel disappeared"));
 
-    await expect(run(`${channelId} Hello`)).rejects.toThrow("Source channel disappeared");
+    await expect(run(`${channelId} Hello`)).resolves.toBeUndefined();
 
     expect(channel.send).toHaveBeenCalledExactlyOnceWith("Hello");
-    expect(message.reply).toHaveBeenCalledTimes(1);
+    expect(message.reply).not.toHaveBeenCalled();
   });
 });
 

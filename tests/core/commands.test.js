@@ -385,7 +385,7 @@ describe("commands registry", () => {
     await reg.dispatchMessage(message, { skipMessageHooks: true });
     expect(message.guild.channels.fetch).toHaveBeenCalledWith(targetId);
     expect(target.send).toHaveBeenCalledWith("hello intbkty\n  world");
-    expect(message.reply).toHaveBeenCalledWith(`✅ Sent to <#${targetId}>.`);
+    expect(message.reply).not.toHaveBeenCalled();
     expect(message.react).not.toHaveBeenCalled();
 
     const interaction = {

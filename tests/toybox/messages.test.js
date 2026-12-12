@@ -117,7 +117,7 @@ describe("message destination references", () => {
 
     await ctx.runBang("say", `${reference} ${content}`);
     expect(ctx.channel.send).toHaveBeenCalledExactlyOnceWith(content);
-    expect(ctx.message.reply).toHaveBeenCalledWith(`✅ Sent to <#${CHANNEL_ID}>.`);
+    expect(ctx.message.reply).not.toHaveBeenCalled();
 
     await ctx.runSlash("say", { channel_id: reference, message: content });
     expect(ctx.channel.send).toHaveBeenCalledTimes(2);

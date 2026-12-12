@@ -73,6 +73,7 @@ function makeInteraction({
       getFocused: () => phrase || "",
     },
     reply: vi.fn(async () => {}),
+    followUp: vi.fn(async () => {}),
     respond: vi.fn(async () => {}),
     client: {
       users: { fetch: vi.fn(async () => ({ send: vi.fn(async () => {}) })) },
@@ -367,8 +368,52 @@ describe("tools/reminders", () => {
     await notifySlash.handler({ interaction });
 
     expect(interaction.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("alpha") })
+      expect.objectContaining({
+        embeds: [expect.objectContaining({ description: expect.stringContaining("**1.** alpha") })],
+        flags: 64,
+      })
     );
+  });
+
+  it("paginates private notification lists with stable unset numbers and complete user filters", async () => {
+    const rows = Array.from({ length: 35 }, (_, index) => ({
+      id: index + 500, phrase: `watch ${index + 1} ${"alpha ".repeat(45)}`,
+      target_user_id: "100000000000000001", ignore_user_ids: '["100000000000000002"]',
+    }));
+    const execute = vi.fn(async (sql) => sql.includes("SELECT id, phrase, target_user_id") ? [rows] : [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "list" });
+
+    await register.calls.slash.find((c) => c.config.name === "notifyme").handler({ interaction });
+
+    const pages = [...interaction.reply.mock.calls, ...interaction.followUp.mock.calls].map(([page]) => page);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) {
+      expect(page.flags).toBe(64);
+      expect(page.allowedMentions).toEqual({ parse: [], repliedUser: false });
+      expect(page.embeds[0].description.length).toBeLessThanOrEqual(4096);
+    }
+    const body = pages.map((page) => page.embeds[0].description).join("\n");
+    for (let index = 1; index <= rows.length; index++) expect(body).toContain(`**${index}.** watch ${index}`);
+    expect(body.match(/From <@100000000000000001>/g)).toHaveLength(35);
+    expect(body.match(/Ignore <@100000000000000002>/g)).toHaveLength(35);
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("WHERE guild_id = ? AND user_id = ?"), ["g1", "u1"]);
+  });
+
+  it.each(["notifyme", "remindme"])("shows an actionable private empty %s list", async (command) => {
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[]]) });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "list" });
+
+    await register.calls.slash.find((c) => c.config.name === command).handler({ interaction });
+
+    const [payload] = interaction.reply.mock.calls[0];
+    expect(payload.flags).toBe(64);
+    expect(payload.embeds[0].description).toContain(`/${command} set`);
+    expect(interaction.followUp).not.toHaveBeenCalled();
   });
 
   it("rejects notifyme duplicates", async () => {
@@ -1162,9 +1207,10 @@ describe("tools/reminders", () => {
   });
 
   it("shows recurrence and next delivery in the reminder list", async () => {
-    expect(__testables.renderRemindList([{
+    const [page] = __testables.renderRemindList([{
       phrase: "advent", remindAtMs: 1767268800000, repeatIntervalMs: 86400000, repeatTimezone: "America/New_York",
-    }])).toContain("advent — <t:1767268800:R> — repeats every 1 day (America/New_York)");
+    }]);
+    expect(page.embeds[0].description).toContain("**1.** advent\n<t:1767268800:f> (<t:1767268800:R>)\nRepeats every 1 day (America/New\\_York)");
   });
 
   it("sets a remindme using an absolute datetime (default timezone)", async () => {
@@ -1387,8 +1433,41 @@ describe("tools/reminders", () => {
     await remindSlash.handler({ interaction });
 
     expect(interaction.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ content: expect.stringContaining("check box") })
+      expect.objectContaining({
+        embeds: [expect.objectContaining({ description: expect.stringContaining("**1.** check box") })],
+        flags: 64,
+      })
     );
+  });
+
+  it("paginates reminders across servers with stable indexes, due times, recurrence and source links", async () => {
+    const rows = Array.from({ length: 31 }, (_, index) => ({
+      id: index + 500, phrase: `task ${index + 1} ${"check ".repeat(45)}`,
+      message_id: `${index + 1000}`, channel_id: `channel${index}`, guild_id: `guild${index}`,
+      remind_at_ms: 1767268800000 + index * 60000,
+      repeat_interval_ms: 86400000, repeat_timezone: "America/New_York",
+    }));
+    const execute = vi.fn(async (sql) => sql.includes("SELECT id, phrase, message_id") ? [rows] : [[]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerReminders(register);
+    const interaction = makeInteraction({ sub: "list" });
+
+    await register.calls.slash.find((c) => c.config.name === "remindme").handler({ interaction });
+
+    const pages = [...interaction.reply.mock.calls, ...interaction.followUp.mock.calls].map(([page]) => page);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) {
+      expect(page.flags).toBe(64);
+      expect(page.allowedMentions).toEqual({ parse: [], repliedUser: false });
+      expect(page.embeds[0].description.length).toBeLessThanOrEqual(4096);
+    }
+    const body = pages.map((page) => page.embeds[0].description).join("\n");
+    for (let index = 1; index <= rows.length; index++) expect(body).toContain(`**${index}.** task ${index}`);
+    expect(body).toContain("<t:1767268800:f> (<t:1767268800:R>)");
+    expect(body.split("Repeats every 1 day (America/New\\_York)").length - 1).toBe(31);
+    expect(body).toContain("https://discord.com/channels/guild30/channel30/1030");
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("WHERE user_id = ?"), ["u1"]);
   });
 
   it("removes a reminder on unset", async () => {

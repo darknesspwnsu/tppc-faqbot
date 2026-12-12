@@ -2,13 +2,14 @@
 //
 // /notifyme and /remindme (slash only).
 
-import { MessageFlags } from "discord.js";
+import { escapeMarkdown, MessageFlags } from "discord.js";
 import { DateTime } from "luxon";
 import { getDb } from "../db.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { includesWholePhrase, normalizeForMatch } from "../contests/helpers.js";
 import { metrics } from "../shared/metrics.js";
 import { sendDm } from "../shared/dm.js";
+import { buildInfoReplies } from "../shared/info_embed.js";
 import { startTimeout, clearTimer } from "../shared/timer_utils.js";
 
 const MAX_NOTIFY_PER_USER = 10;
@@ -706,28 +707,51 @@ function buildReminderChoices(items, focused) {
 }
 
 function renderNotifyList(items) {
-  if (!items.length) return "You have no active notifications.";
-  const lines = items.map((x, idx) => {
-    const suffixParts = [];
-    if (x.targetUserId) suffixParts.push(`from ${mention(x.targetUserId)}`);
+  const entries = items.map((x, idx) => {
+    const details = [];
+    if (x.targetUserId) details.push(`From ${mention(x.targetUserId)}`);
     if (x.ignoredUserIds?.length) {
-      suffixParts.push(`ignore ${x.ignoredUserIds.map((id) => mention(id)).join(", ")}`);
+      details.push(`Ignore ${x.ignoredUserIds.map((id) => mention(id)).join(", ")}`);
     }
-    const suffix = suffixParts.length ? ` (${suffixParts.join("; ")})` : "";
-    return `${idx + 1}. ${notifyPhraseLabel(x.phrase)}${suffix}`;
+    return `**${idx + 1}.** ${escapeMarkdown(notifyPhraseLabel(x.phrase))}${details.length ? `\n${details.join("\n")}` : ""}`;
   });
-  return `Your notifications:\n${lines.join("\n")}`;
+  return buildInfoReplies({
+    title: "🔔 Your notifications",
+    description: items.length ? `${items.length} active in this server.` : "You have no active notifications in this server. Add one with `/notifyme set`.",
+    entries,
+    footer: items.length ? "Remove an entry with /notifyme unset using its number above." : undefined,
+  });
 }
 
 function renderRemindList(items) {
-  if (!items.length) return "You have no active reminders.";
-  const lines = items.map((x, idx) => {
+  const entries = items.map((x, idx) => {
     const label = x.phrase || `Message ${x.messageId}`;
-    const when = x.remindAtMs ? `<t:${Math.floor(x.remindAtMs / 1000)}:R>` : "";
+    const unix = Math.floor(x.remindAtMs / 1000);
+    const when = x.remindAtMs ? `<t:${unix}:f> (<t:${unix}:R>)` : "";
     const repeat = repeatLabel(x);
-    return `${idx + 1}. ${label}${when ? ` — ${when}` : ""}${repeat ? ` — repeats ${repeat}` : ""}`;
+    const details = [when, repeat ? `Repeats ${escapeMarkdown(repeat)}` : ""];
+    if (x.channelId) {
+      const source = x.guildId && x.messageId
+        ? `[View message](https://discord.com/channels/${x.guildId}/${x.channelId}/${x.messageId})`
+        : x.guildId ? `<#${x.channelId}>` : "Direct message";
+      details.push(source);
+    }
+    return `**${idx + 1}.** ${escapeMarkdown(label)}\n${details.filter(Boolean).join("\n")}`;
   });
-  return `Your reminders:\n${lines.join("\n")}`;
+  return buildInfoReplies({
+    title: "⏰ Your reminders",
+    description: items.length ? `${items.length} active across all servers and DMs.` : "You have no active reminders. Add one with `/remindme set`.",
+    entries,
+    footer: items.length ? "Remove an entry with /remindme unset using its number above." : undefined,
+  });
+}
+
+async function replyPrivatePages(interaction, pages) {
+  for (const [index, page] of pages.entries()) {
+    const payload = { ...page, flags: MessageFlags.Ephemeral };
+    if (index === 0) await interaction.reply(payload);
+    else await interaction.followUp(payload);
+  }
 }
 
 export function registerReminders(register) {
@@ -1139,10 +1163,7 @@ export function registerReminders(register) {
           userId,
         });
         void metrics.increment("notifyme.list", { status: "ok" });
-        await interaction.reply({
-          content: renderNotifyList(items),
-          flags: MessageFlags.Ephemeral,
-        });
+        await replyPrivatePages(interaction, renderNotifyList(items));
         return;
       }
 
@@ -1476,10 +1497,7 @@ export function registerReminders(register) {
       if (sub === "list") {
         const items = await listReminders({ userId });
         void metrics.increment("remindme.list", { status: "ok" });
-        await interaction.reply({
-          content: renderRemindList(items),
-          flags: MessageFlags.Ephemeral,
-        });
+        await replyPrivatePages(interaction, renderRemindList(items));
         return;
       }
 

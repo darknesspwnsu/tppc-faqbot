@@ -717,7 +717,7 @@ describe("rpg pokedex command", () => {
     expect(customId).toContain("pokedex_retry:!pokedex:DarkBulbasaur");
   });
 
-  it("returns stats as text with modifiers", async () => {
+  it("renders six stat fields, base total, and the selected variant sprite", async () => {
     const register = makeRegister();
     registerPokedex(register);
     const handler = getHandler(register, "!stats");
@@ -747,11 +747,49 @@ describe("rpg pokedex command", () => {
     await handler({ message, rest: "Shiny Aegislash (Blade)" });
 
     const replyArg = message.reply.mock.calls[0][0];
-    expect(replyArg).toContain("Aegislash");
-    expect(replyArg).toContain("#681");
-    expect(replyArg).toContain("HP:");
-    expect(replyArg).toContain("(+5)");
-    expect(replyArg).toContain("Total: 500");
+    const embed = replyArg.embeds[0];
+    expect(embed.title).toBe("#681 - ShinyAegislash (Blade)");
+    expect(embed.url).toBe("https://www.tppcrpg.net/pokedex_entry.php?id=681&t=1");
+    expect(embed.fields).toEqual([
+      { name: "HP", value: "60(+5)", inline: true },
+      { name: "Atk", value: "140(+5)", inline: true },
+      { name: "Def", value: "50(+5)", inline: true },
+      { name: "SpA", value: "140(+5)", inline: true },
+      { name: "SpD", value: "50(+5)", inline: true },
+      { name: "Spd", value: "60(+5)", inline: true },
+      { name: "Base stat total", value: "**500**" },
+    ]);
+    expect(embed.thumbnail.url).toBe("https://graphics.tppcrpg.net/xy/shiny/681M-1.gif");
+    expect(embed.footer.text).toContain("Total excludes modifiers");
+    expect(replyArg.allowedMentions).toEqual({ parse: [], repliedUser: false });
+  });
+
+  it.each([
+    ["Bulbasaur", "45", undefined],
+    ["DarkBulbasaur", "45(+15/-4)", "Dark modifiers"],
+    ["GoldenBulbasaur", "45(+15)", "Golden modifiers"],
+  ])("keeps %s stat modifiers separate from the base total", async (query, hp, footer) => {
+    const register = makeRegister();
+    registerPokedex(register);
+    storageMocks.getPokedexEntry.mockResolvedValueOnce({
+      entryKey: "pokedex:001-0",
+      payload: {
+        stats: { hp: 45, attack: 49, defense: 49, spAttack: 65, spDefense: 65, speed: 45 },
+        sprites: { normal: "https://graphics.tppcrpg.net/xy/normal/001M.gif" },
+      },
+      updatedAt: Date.now(),
+    });
+
+    const message = makeMessage();
+    await getHandler(register, "!stats")({ message, rest: query });
+
+    const embed = message.reply.mock.calls[0][0].embeds[0];
+    expect(embed.fields[0].value).toBe(hp);
+    expect(embed.fields.at(-1)).toEqual({ name: "Base stat total", value: "**318**" });
+    expect(embed.title).toBe(`#001 - ${query}`);
+    if (footer) expect(embed.footer.text).toContain(footer);
+    else expect(embed).not.toHaveProperty("footer");
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
   });
 
   it("suggests non-variant names when variant is implicit", async () => {

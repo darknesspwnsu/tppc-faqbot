@@ -22,6 +22,7 @@ import { parse } from "node-html-parser";
 import { createRpgClientFactory } from "./client_factory.js";
 import { requireRpgCredentials } from "./credentials.js";
 import { getPokedexEntry, upsertPokedexEntry } from "./storage.js";
+import { buildInfoReply } from "../shared/info_embed.js";
 
 const POKEDEX_PATH = path.resolve("data/pokedex_map.json");
 const POKEDEX_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -843,7 +844,7 @@ export function registerPokedex(register) {
       variant = resolved.variant;
 
       try {
-        const { payload, error } = await fetchPokedexPayload(entry, getClient());
+        const { payload, url, error } = await fetchPokedexPayload(entry, getClient());
         if (error) {
           await message.reply(error);
           return;
@@ -852,10 +853,20 @@ export function registerPokedex(register) {
         const total = sumBaseStats(payload?.stats);
         const label = formatVariantName(variant, entry.name);
         const { id } = parseEntryKey(entry.key);
-        const idLabel = Number.isFinite(id) ? ` (#${id})` : "";
-        const lines = fields.map((field) => `${field.name}: ${field.value}`);
-        if (Number.isFinite(total)) lines.push(`Total: ${total}`);
-        await message.reply(`**${label}${idLabel}** stats:\n${lines.join("\n")}`);
+        const title = Number.isFinite(id) ? `#${String(id).padStart(3, "0")} - ${label}` : label;
+        if (Number.isFinite(total)) {
+          fields.push({ name: "Base stat total", value: `**${total}**` });
+        }
+        await message.reply(buildInfoReply({
+          title,
+          url,
+          color: 0x2b2d31,
+          fields,
+          thumbnail: pickSpriteUrl(payload?.sprites, variant),
+          footer: variant !== "normal"
+            ? `${formatVariantLabel(variant)} modifiers shown in parentheses · Total excludes modifiers`
+            : undefined,
+        }));
       } catch (err) {
         console.error("[rpg] pokedex stats failed:", err);
         await message.reply("❌ Failed to fetch stats. Please try again later.");

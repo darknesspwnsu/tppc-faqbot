@@ -5,10 +5,10 @@ import path from "path";
 import { ApplicationCommandOptionType, MessageFlags, PermissionFlagsBits } from "discord.js";
 import { isAdminOrPrivileged } from "./auth.js";
 import { logger } from "./shared/logger.js";
+import { CHANNEL_REFERENCE_PATTERN, parseSayArguments } from "./shared/say.js";
 
 const M8BALL_CONFIG_PATH = path.resolve("configs", "m8ball_config.json");
 const M8BALL_COOLDOWN_MS = 15_000;
-const CHANNEL_REFERENCE_PATTERN = /^(?:\d{17,20}|<#\d{17,20}>|#[^\s#<>]{1,100})$/;
 let m8ballConfigCache = null;
 
 /* ------------------------------- small helpers ------------------------------ */
@@ -105,7 +105,7 @@ async function resolveToyboxChannel({ guild }, reference, reply, command) {
 }
 
 async function sendSay(context, reference, content, reply, {
-  replyTo = null, ping = false, silent = false, files = [],
+  replyTo = null, ping = false, silent = false, files = [], confirm = true,
 } = {}) {
   if (content.length > 2000) {
     await reply("The message must be 2,000 characters or fewer.");
@@ -190,7 +190,7 @@ async function sendSay(context, reference, content, reply, {
     return;
   }
 
-  await reply(`✅ Sent to <#${channel.id}>.`);
+  if (confirm) await reply(`✅ Sent to <#${channel.id}>.`);
 }
 
 async function editToyboxMessage(context, reference, messageId, content, reply) {
@@ -254,14 +254,13 @@ export function registerToybox(register) {
     async ({ message, rest }) => {
       if (!message.guild || !isAdminOrPrivileged(message)) return;
 
-      const args = norm(rest).match(/^(\S+)\s+([\s\S]+)$/);
-      if (!args || !CHANNEL_REFERENCE_PATTERN.test(args[1])) {
-        await message.reply("Usage: `!say <channel/thread> <message>`");
+      const args = parseSayArguments(rest);
+      if (!args.ok) {
+        await message.reply(args.error);
         return;
       }
 
-      const [, channelId, content] = args;
-      await sendSay(message, channelId, content, (text) => message.reply(text));
+      await sendSay(message, args.reference, args.content, (text) => message.reply(text), { confirm: false });
     },
     "!say <channel/thread> <message> — post a message as the bot (admin/privileged)",
     { admin: true, adminCategory: "Fun", allowOutsideAllowedChannels: true }

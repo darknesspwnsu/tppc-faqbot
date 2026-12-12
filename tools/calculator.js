@@ -2,6 +2,12 @@
 
 import fs from "fs/promises";
 import path from "path";
+import { ButtonStyle, escapeMarkdown } from "discord.js";
+import { buildInfoReplies, buildInfoReply } from "../shared/info_embed.js";
+
+async function replyInfo(message, options) {
+  for (const payload of buildInfoReplies(options)) await message.reply(payload);
+}
 
 function parseNum(raw) {
   // Accept: "123", "1,234", "42.5", "42_500", "  100162  "
@@ -134,30 +140,25 @@ function findOptimalTrainers(currentExp, desiredExp, table, useExpNight = false,
 function formatPerfPlan({ currentExp, desiredExp, useExpNight, plan }) {
   const gap = desiredExp - currentExp;
   const timeLabel = useExpNight ? "NIGHT" : "DAY";
-  const lines = [
-    `**📈 Perfect EXP plan** (TPPC **${timeLabel}**)`,
-    `Current: ${formatInt(currentExp)}`,
-    `Target: ${formatInt(desiredExp)}`,
-    `Gap: ${formatInt(gap)}`,
-    "",
-    "Trainer (RPG ID) — Battles × Exp/Battle → Exp After",
-  ];
-
-  for (const entry of plan) {
-    lines.push(
-      `• ${entry.name} (#${entry.number}) — **${formatInt(
-        entry.numBattles
-      )}** × ${formatInt(entry.expGain)} → ${formatInt(entry.expAfter)}`
-    );
-  }
-
-  lines.push(
-    "",
-    "> **Heads-up:** Calculator data is pulled from the TPPC Wiki and can drift. Test unfamiliar trainers with a dummy battle before committing EXP.",
-    "> Update 5/14/23: Some listed trainers gave less EXP than expected; if unsure, fight a few Blisseys first and recalc."
-  );
-
-  return lines.join("\n");
+  return {
+    title: "📈 Perfect EXP plan",
+    description: `TPPC **${timeLabel}** · Battles × EXP per battle → EXP after`,
+    fields: [
+      { name: "Current EXP", value: formatInt(currentExp), inline: true },
+      { name: "Target EXP", value: formatInt(desiredExp), inline: true },
+      { name: "EXP to gain", value: formatInt(gap), inline: true },
+      ...plan.map((entry, index) => ({
+        name: `Step ${index + 1}`,
+        value: `${escapeMarkdown(entry.name)} (RPG ID: ${entry.number})\n` +
+          `**${formatInt(entry.numBattles)}** × ${formatInt(entry.expGain)} → ${formatInt(entry.expAfter)}`
+      })),
+      {
+        name: "Before you train",
+        value: "Calculator data is pulled from the TPPC Wiki and can drift. Test unfamiliar trainers with a dummy battle before committing EXP.\n" +
+          "Update 5/14/23: Some listed trainers gave less EXP than expected; if unsure, fight a few Blisseys first and recalc.",
+      },
+    ],
+  };
 }
 
 // ---- Selling math (from sell_guide) ----
@@ -252,48 +253,101 @@ export const __testables = {
 };
 
 const AFFORDABILITY_NOTE =
-  "> Note: Prices are based on actual EXP, not just the displayed level. A Pokémon with higher EXP may cost more even if it shows the same level.";
+  "Prices are based on actual EXP, not just the displayed level. A Pokémon with higher EXP may cost more even if it shows the same level.";
 
-function helpText() {
-  // Keep this as plain text; Discord will render it nicely.
-  return [
-    "**Calculator help**",
-    "",
-    "**Usage:**",
-    "• `!calc <function> <inputs>`",
-    "• `!calc help`",
-    "",
-    "**Functions:**",
-    "• `l2e <level>` — Level → Exp (`Exp = Level^3 + 1`)",
-    "• `l2eb <level>` — Level → Exp (in billions)",
-    "• `e2l <exp>` — Exp → Level",
-    "• `eb2l <exp_in_billions>` — Exp (billions) → Level",
-    "• `la <lvl...>` — Add Levels (sum exp(levels) → level)",
-    "• `ea <exp...>` — Add Exp values → level",
-    "• `eba <exp_bil...>` — Add Exp values in billions → level",
-    "• `ld <lvl1> <lvl2>` — Level difference (Exp diff → level)",
-    "• `perf <current_exp> <desired_exp> [highest_gym_id]` — Perfect EXP trainer plan (TPPC day/night)",
-    "• `buy <money>` — Buyer pays money → **max affordable** level (shows PP no/yes)",
-    "• `buym <money_millions>` — Buyer pays (in millions) → **max affordable** level (shows PP no/yes)",
-    "• `sell <money>` — Seller receives money → **max affordable** level (PP no/yes will match)",
-    "• `sellm <money_millions>` — Seller receives (in millions) → **max affordable** level (PP no/yes will match)",
-    "",
-    "**Examples:**",
-    "• `!calc l2e 125`",
-    "• `!calc l2eb 3500`",
-    "• `!calc e2l 100,162`",
-    "• `!calc eb2l 42.5`",
-    "• `!calc la 100 200 300`",
-    "• `!calc ea 100000 200000 300000`",
-    "• `!calc eba 42.5 10 1.25`",
-    "• `!calc ld 1500 1200`",
-    "• `!calc perf 100000 120000`",
-    "• `!calc buy 500000000`",
-    "• `!calc buym 500`",
-    "• `!calc sell 250000000`",
-    "• `!calc sellm 250`",
-    ""
-  ].join("\n");
+const HELP_PREFIX = "calc_help:";
+
+function calculatorHelpManual() {
+  return {
+    title: "🧮 Calculator · Manual",
+    description: "Use `!calc <function> <inputs>`. Commas and underscores in numbers are accepted.",
+    fields: [
+      {
+        name: "Convert levels and EXP",
+        value: [
+          "• `l2e <level>` — Level → EXP (`EXP = Level^3 + 1`)",
+          "• `l2eb <level>` — Level → EXP in billions",
+          "• `e2l <exp>` — EXP → level",
+          "• `eb2l <exp_in_billions>` — EXP in billions → level",
+        ].join("\n"),
+      },
+      {
+        name: "Add or compare",
+        value: [
+          "• `la <lvl...>` — Sum levels' EXP → level",
+          "• `ea <exp...>` — Sum EXP → level",
+          "• `eba <exp_bil...>` — Sum EXP in billions → level",
+          "• `ld <lvl1> <lvl2>` — EXP difference between levels → level",
+        ].join("\n"),
+      },
+      {
+        name: "Perfect EXP",
+        value: "• `perf <current_exp> <desired_exp> [highest_gym_id]` — Trainer plan using TPPC day/night EXP",
+      },
+      {
+        name: "Buy or sell",
+        value: [
+          "• `buy <money>` / `buym <money_millions>` — Maximum affordable level for a buyer's budget",
+          "• `sell <money>` / `sellm <money_millions>` — Maximum level within a seller's payout limit",
+          "Both show PP no/yes. Seller payouts are independent of PP.",
+        ].join("\n"),
+      },
+    ],
+  };
+}
+
+function calculatorHelpExamples() {
+  return {
+    title: "🧮 Calculator · Examples",
+    description: "Copy a command below and replace its numbers with your own.",
+    fields: [
+      {
+        name: "Convert levels and EXP",
+        value: [
+          "`!calc l2e 125` · `!calc l2eb 3500`",
+          "`!calc e2l 100,162` · `!calc eb2l 42.5`",
+        ].join("\n"),
+      },
+      {
+        name: "Add or compare",
+        value: [
+          "`!calc la 100 200 300` · `!calc ld 1500 1200`",
+          "`!calc ea 100000 200000 300000`",
+          "`!calc eba 42.5 10 1.25`",
+        ].join("\n"),
+      },
+      {
+        name: "Perfect EXP",
+        value: "`!calc perf 100000 120000`",
+      },
+      {
+        name: "Buy or sell",
+        value: [
+          "`!calc buy 500000000` · `!calc buym 500`",
+          "`!calc sell 250000000` · `!calc sellm 250`",
+        ].join("\n"),
+      },
+    ],
+  };
+}
+
+function calculatorHelpPanel(ownerId, tab = "manual") {
+  const reply = buildInfoReply({
+    ...(tab === "examples" ? calculatorHelpExamples() : calculatorHelpManual()),
+    footer: "Select a tab to browse. Other members get their own panel.",
+  });
+  return {
+    ...reply,
+    components: [{
+      type: 1,
+      components: ["manual", "examples"].map((key) => ({
+        type: 2,
+        custom_id: `${HELP_PREFIX}${ownerId}:${key}`,
+        label: key === "manual" ? "Manual" : "Examples",
+        style: key === tab ? ButtonStyle.Primary : ButtonStyle.Secondary,
+      })),
+    }],
+  };
 }
 
 export function registerCalculator(register) {
@@ -305,7 +359,10 @@ export function registerCalculator(register) {
     const parts = rest.trim().split(/\s+/).filter(Boolean);
 
     if (parts.length === 0) {
-      await message.reply("Usage: `!calc <function> <inputs>` (try `!calc help`)");
+      await replyInfo(message, {
+        title: "🧮 Calculator",
+        description: "Use `!calc <function> <inputs>`. Run `!calc help` for functions and examples.",
+      });
       return;
     }
 
@@ -313,7 +370,7 @@ export function registerCalculator(register) {
     const args = parts.slice(1);
 
     if (fn === "help") {
-      await message.reply(helpText());
+      await message.reply(calculatorHelpPanel(message.author.id));
       return;
     }
 
@@ -339,11 +396,14 @@ export function registerCalculator(register) {
       if (!Number.isFinite(lvl) || lvl < 0) return;
 
       const exp = levelToExp(lvl);
-      if (fn === "l2eb") {
-        await message.reply(`Level ${lvl} → Exp: ${formatBillionsFromExp(exp)}`);
-      } else {
-        await message.reply(`Level ${lvl} → Exp: ${formatInt(exp)}`);
-      }
+      await replyInfo(message, {
+        title: "🧮 Level to EXP",
+        fields: [
+          { name: "Level", value: formatInt(lvl), inline: true },
+          { name: "EXP", value: `**${fn === "l2eb" ? formatBillionsFromExp(exp) : formatInt(exp)}**`, inline: true },
+        ],
+        footer: "EXP = Level³ + 1",
+      });
       return;
     }
 
@@ -356,9 +416,14 @@ export function registerCalculator(register) {
       if (!Number.isFinite(exp) || exp < 0) return;
 
       const lvl = expToLevel(exp);
-      await message.reply(
-        `${fn === "eb2l" ? `Exp ${formatBillions(expRaw)}` : `Exp ${formatInt(exp)}`} → Level: ${lvl}`
-      );
+      await replyInfo(message, {
+        title: "🧮 EXP to level",
+        fields: [
+          { name: "EXP", value: fn === "eb2l" ? formatBillions(expRaw) : formatInt(exp), inline: true },
+          { name: "Level", value: `**${formatInt(lvl)}**`, inline: true },
+        ],
+        footer: "Largest whole level covered by this EXP",
+      });
       return;
     }
 
@@ -414,7 +479,7 @@ export function registerCalculator(register) {
         return;
       }
 
-      await message.reply(
+      await replyInfo(message,
         formatPerfPlan({
           currentExp,
           desiredExp,
@@ -438,14 +503,15 @@ export function registerCalculator(register) {
 
       if (lvlNo === null || lvlYes === null) return;
 
-      await message.reply(
-        [
-          `Buyer pays $${formatInt(budget)} → max affordable level`,
-          `• PP: no  → Level ${lvlNo}`,
-          `• PP: yes → Level ${lvlYes}`,
-          AFFORDABILITY_NOTE
-        ].join("\n")
-      );
+      await replyInfo(message, {
+        title: "🧮 Maximum affordable level",
+        description: `Buyer pays up to **$${formatInt(budget)}**.`,
+        fields: [
+          { name: "PP: no", value: `Level **${formatInt(lvlNo)}**`, inline: true },
+          { name: "PP: yes", value: `Level **${formatInt(lvlYes)}**`, inline: true },
+        ],
+        footer: AFFORDABILITY_NOTE,
+      });
       return;
     }
 
@@ -461,14 +527,15 @@ export function registerCalculator(register) {
       if (lvl === null) return;
 
       // Seller gets is independent of PP; show both for clarity, per your request.
-      await message.reply(
-        [
-          `Seller receives $${formatInt(target)} → max affordable level`,
-          `• PP: no  → Level ${lvl}`,
-          `• PP: yes → Level ${lvl}`,
-          AFFORDABILITY_NOTE
-        ].join("\n")
-      );
+      await replyInfo(message, {
+        title: "🧮 Maximum level for seller payout",
+        description: `Seller receives up to **$${formatInt(target)}**.\nSeller payouts are independent of PP.`,
+        fields: [
+          { name: "PP: no", value: `Level **${formatInt(lvl)}**`, inline: true },
+          { name: "PP: yes", value: `Level **${formatInt(lvl)}**`, inline: true },
+        ],
+        footer: AFFORDABILITY_NOTE,
+      });
       return;
     }
 
@@ -489,11 +556,14 @@ export function registerCalculator(register) {
       const diffExp = Math.abs(exp1 - exp2);
       const diffLvl = expToLevel(diffExp);
 
-      await message.reply(
-        `Level diff (${l1} ↔ ${l2}) → Exp: ${formatInt(diffExp)} (${formatBillionsFromExp(
-          diffExp
-        )}) → Level: ${diffLvl}`
-      );
+      await replyInfo(message, {
+        title: "🧮 Level difference",
+        description: `Level ${formatInt(l1)} ↔ Level ${formatInt(l2)}`,
+        fields: [
+          { name: "EXP difference", value: `${formatInt(diffExp)}\n${formatBillionsFromExp(diffExp)}`, inline: true },
+          { name: "Equivalent level", value: `**${formatInt(diffLvl)}**`, inline: true },
+        ],
+      });
       return;
     }
 
@@ -508,11 +578,14 @@ export function registerCalculator(register) {
       const totalExp = lvls.reduce((sum, L) => sum + levelToExp(L), 0);
       const totalLvl = expToLevel(totalExp);
 
-      await message.reply(
-        `Levels [${lvls.join(", ")}] → Total Exp: ${formatInt(totalExp)} (${formatBillionsFromExp(
-          totalExp
-        )}) → Level: ${totalLvl}`
-      );
+      await replyInfo(message, {
+        title: "🧮 Add levels",
+        fields: [
+          { name: "Combined level", value: `**${formatInt(totalLvl)}**`, inline: true },
+          { name: "Total EXP", value: `${formatInt(totalExp)}\n${formatBillionsFromExp(totalExp)}`, inline: true },
+          { name: "Input levels", value: lvls.map(formatInt).join(", ") },
+        ],
+      });
       return;
     }
 
@@ -527,16 +600,19 @@ export function registerCalculator(register) {
       const totalExp = exps.reduce((sum, e) => sum + e, 0);
       const totalLvl = expToLevel(totalExp);
 
-      const listLabel =
+      const inputValues =
         fn === "eba"
-          ? `Exps [${expsRaw.map(formatBillions).join(", ")}]`
-          : `Exps [${expsRaw.map((n) => formatInt(n)).join(", ")}]`;
+          ? expsRaw.map(formatBillions).join(", ")
+          : expsRaw.map(formatInt).join(", ");
 
-      await message.reply(
-        `${listLabel} → Total Exp: ${formatInt(totalExp)} (${formatBillionsFromExp(
-          totalExp
-        )}) → Level: ${totalLvl}`
-      );
+      await replyInfo(message, {
+        title: "🧮 Add EXP",
+        fields: [
+          { name: "Combined level", value: `**${formatInt(totalLvl)}**`, inline: true },
+          { name: "Total EXP", value: `${formatInt(totalExp)}\n${formatBillionsFromExp(totalExp)}`, inline: true },
+          { name: "Input EXP", value: inputValues },
+        ],
+      });
       return;
     }
 
@@ -555,9 +631,25 @@ export function registerCalculator(register) {
     async ({ message, rest }) => {
       const arg = rest.trim().toLowerCase();
       if (!arg || arg === "help") {
-        await message.reply(helpText());
+        await message.reply(calculatorHelpPanel(message.author.id));
       }
     },
     ""
   );
+
+  register.component(HELP_PREFIX, async ({ interaction }) => {
+    const match = /^calc_help:(\d{1,32}):(manual|examples)$/.exec(interaction.customId || "");
+    const callerId = interaction.user?.id;
+    if (!match || !/^\d{1,32}$/.test(callerId || "")) {
+      await interaction.reply({
+        content: "This calculator help tab is unavailable. Run `!calc help`.",
+        allowedMentions: { parse: [], repliedUser: false },
+      });
+      return;
+    }
+    const [, ownerId, tab] = match;
+    const panel = calculatorHelpPanel(callerId, tab);
+    if (ownerId === callerId) await interaction.update(panel);
+    else await interaction.reply(panel);
+  });
 }

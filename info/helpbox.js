@@ -17,6 +17,7 @@
  */
 
 import { MessageFlags } from "discord.js";
+import { buildInfoReplies } from "../shared/info_embed.js";
 
 const lastHelpCategoryByUser = new Map(); // userId -> pageIdx
 
@@ -157,19 +158,18 @@ function normalizeCategoryArg(raw) {
 }
 
 function renderCategoryPublic(categoryPage) {
-  const header = `**${categoryPage.category}**`;
-  const body =
-    (categoryPage.lines || [])
-      .map((l) => {
-        if (l === "Admin:") return "**Admin:**";
-        if (!String(l || "").trim()) return ""; // drop empty spacer lines safely
-        return `• ${l}`;
-      })
-      .filter(Boolean)
-      .join("\n") || "_No commands in this category._";
-
-  const out = `${header}\n${body}`;
-  return out.length <= 1990 ? out : out.slice(0, 1980) + "\n…";
+  const entries = (categoryPage.lines || [])
+    .map((l) => {
+      if (l === "Admin:") return "**Admin:**";
+      if (!String(l || "").trim()) return ""; // drop empty spacer lines safely
+      return `• ${l}`;
+    })
+    .filter(Boolean);
+  return buildInfoReplies({
+    title: `📖 ${categoryPage.category} commands`,
+    entries: entries.length ? entries : ["No commands in this category."],
+    footer: "Use !help categories to browse · /help opens the private menu",
+  });
 }
 
 function filterPublicPages(pages) {
@@ -236,7 +236,9 @@ export function registerHelpbox(register, { helpModel }) {
         return;
       }
 
-      await message.reply(renderCategoryPublic(pages[idx]));
+      for (const payload of renderCategoryPublic(pages[idx])) {
+        await message.reply(payload);
+      }
     },
     "!help — redirects to /help, or `!help <category>` to show one category",
     { aliases: ["!helpme", "!h"], category: "Info" }

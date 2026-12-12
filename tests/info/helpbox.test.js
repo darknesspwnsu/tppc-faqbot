@@ -60,13 +60,39 @@ describe("helpbox", () => {
 
     await handler({ message, rest: "Info" });
     expect(message.reply).toHaveBeenCalledWith(
-      expect.stringContaining("**Info**")
+      expect.objectContaining({
+        embeds: [expect.objectContaining({ title: "📖 Info commands", description: "• !faq\n\n• !help" })],
+        allowedMentions: { parse: [], repliedUser: false },
+      })
     );
 
     await handler({ message, rest: "Admin" });
     expect(message.reply).toHaveBeenCalledWith(
       expect.stringContaining("Unknown help category")
     );
+  });
+
+  it("shows the complete category across embed pages using the viewer's visible commands", async () => {
+    const register = makeRegister();
+    const lines = Array.from({ length: 80 }, (_, i) => `!command${i} — ${"Description ".repeat(12)}`);
+    const visibleHelpModel = vi.fn(() => [
+      { category: "Tools", lines },
+      { category: "Admin", lines: ["!secret"] },
+    ]);
+    registerHelpbox(register, { helpModel: visibleHelpModel });
+    const message = { guildId: "g1", author: { id: "u1" }, reply: vi.fn(async () => ({})) };
+    await register.getHandler("!help")({ message, rest: "tools" });
+
+    expect(visibleHelpModel).toHaveBeenLastCalledWith("g1", message);
+    const replies = message.reply.mock.calls.map(([payload]) => payload);
+    expect(replies.length).toBeGreaterThan(1);
+    const descriptions = replies.map(({ embeds: [embed] }) => embed.description);
+    for (const line of lines) expect(descriptions.some((description) => description.includes(line))).toBe(true);
+    for (const [index, { embeds: [embed] }] of replies.entries()) {
+      expect(embed.description.length).toBeLessThanOrEqual(4096);
+      expect(embed.footer.text).toContain(`Page ${index + 1}/${replies.length}`);
+    }
+    expect(descriptions.join("")).not.toContain("!secret");
   });
 
   it("renders /help response and component updates", async () => {
