@@ -14,8 +14,7 @@ const TOP_LIMIT = 10;
 const FLAREON_PATH = "data/user_message_counts_flareon_migration_data.json";
 const RESET_PREFIX = "resetcount:";
 
-let flareonCounts = null;
-let flareonLoadAttempted = false;
+let flareonCountsPromise = null;
 
 function trackedChannelsForGuild(guildId) {
   const config = MESSAGE_COUNT_CHANNELS_BY_GUILD?.[String(guildId || "")];
@@ -53,63 +52,52 @@ async function incrementMessageCount({ guildId, userId }) {
   );
 }
 
-async function fetchMessageCount({ guildId, userId }) {
+async function fetchMessageStanding({ guildId, userId }) {
   const db = getDb();
   const [rows] = await db.execute(
-    `SELECT count FROM message_counts WHERE guild_id = ? AND user_id = ? LIMIT 1`,
+    `SELECT count, rank_position
+     FROM (
+       SELECT user_id, count,
+         ROW_NUMBER() OVER (ORDER BY count DESC, CHAR_LENGTH(user_id), user_id) AS rank_position
+       FROM message_counts
+       WHERE guild_id = ? AND count > 0
+     ) AS ranked_counts
+     WHERE user_id = ? LIMIT 1`,
     [String(guildId), String(userId)]
   );
   const count = Number(rows?.[0]?.count || 0);
-  return Number.isFinite(count) ? count : 0;
+  const rank = Number(rows?.[0]?.rank_position);
+  return {
+    count: Number.isFinite(count) && count > 0 ? count : 0,
+    rank: Number.isSafeInteger(rank) && rank > 0 ? rank : null,
+  };
 }
 
 async function loadFlareonCountsOnce() {
-  if (flareonLoadAttempted) return flareonCounts;
-  flareonLoadAttempted = true;
-  try {
-    const raw = await fs.readFile(FLAREON_PATH, "utf8");
-    const parsed = JSON.parse(raw || "{}");
-    flareonCounts = parsed && typeof parsed === "object" ? parsed : {};
-  } catch (err) {
-    if (err?.code !== "ENOENT") {
-      console.warn("[count] failed to load flareon data:", err);
-    }
-    flareonCounts = {};
+  if (!flareonCountsPromise) {
+    flareonCountsPromise = fs.readFile(FLAREON_PATH, "utf8")
+      .then(raw => {
+        const parsed = JSON.parse(raw || "{}");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      })
+      .catch(err => {
+        if (err?.code !== "ENOENT") console.warn("[count] failed to load flareon data:", err);
+        return {};
+      });
   }
-  return flareonCounts;
+  return flareonCountsPromise;
 }
 
-async function fetchFlareonCount({ guildId, userId }) {
-  const data = await loadFlareonCountsOnce();
-  const g = data?.[String(guildId)] || {};
-  const count = Number(g?.[String(userId)] || 0);
-  return Number.isFinite(count) ? count : 0;
-}
-
-async function fetchFlareonTopCounts({ guildId, limit = TOP_LIMIT }) {
-  const data = await loadFlareonCountsOnce();
-  const g = data?.[String(guildId)] || {};
-  const rows = Object.entries(g)
-    .map(([userId, count]) => ({
-      userId: String(userId),
-      count: Number(count || 0),
-    }))
-    .filter((row) => Number.isFinite(row.count) && row.count > 0)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, Math.max(1, Math.min(50, limit)));
-  return rows;
-}
-
-async function fetchTopCounts({ guildId, limit = TOP_LIMIT }) {
+async function fetchMessageCounts({ guildId, limit = null }) {
   const db = getDb();
-  const capped = Number.isFinite(limit) ? Math.max(1, Math.min(50, limit)) : TOP_LIMIT;
+  const capped = limit === null ? null : Math.max(1, Math.min(50, limit));
   const [rows] = await db.execute(
     `
     SELECT user_id, count
     FROM message_counts
-    WHERE guild_id = ?
-    ORDER BY count DESC
-    LIMIT ${capped}
+    WHERE guild_id = ? AND count > 0
+    ORDER BY count DESC, CHAR_LENGTH(user_id), user_id
+    ${capped === null ? "" : `LIMIT ${capped}`}
   `,
     [String(guildId)]
   );
@@ -119,18 +107,30 @@ async function fetchTopCounts({ guildId, limit = TOP_LIMIT }) {
   }));
 }
 
-function mergeTopCounts(primary, extra) {
+function mergeCounts(primary, extra) {
   const merged = new Map();
-  for (const row of primary || []) {
-    merged.set(row.userId, (merged.get(row.userId) || 0) + (row.count || 0));
-  }
-  for (const row of extra || []) {
-    merged.set(row.userId, (merged.get(row.userId) || 0) + (row.count || 0));
+  for (const row of [...(primary || []), ...(extra || [])]) {
+    const count = Number(row.count);
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const userId = String(row.userId);
+    merged.set(userId, (merged.get(userId) || 0) + count);
   }
   return [...merged.entries()]
     .map(([userId, count]) => ({ userId, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, TOP_LIMIT);
+    .sort((a, b) => b.count - a.count || a.userId.length - b.userId.length ||
+      (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+}
+
+async function fetchOverallCounts({ guildId }) {
+  const [current, legacy] = await Promise.all([
+    fetchMessageCounts({ guildId }),
+    loadFlareonCountsOnce(),
+  ]);
+  const legacyRows = Object.entries(legacy?.[String(guildId)] || {})
+    .map(([userId, count]) => ({ userId, count }));
+  // Merge the entire sources before ranking; a combined winner may be outside
+  // either source's top ten.
+  return mergeCounts(current, legacyRows);
 }
 
 async function resolveDisplayNames(guild, rows) {
@@ -231,30 +231,30 @@ export function registerMessageCounts(register) {
       const wantsLeaderboard = tokens.some((t) => ["leaderboard", "lb"].includes(t.toLowerCase()));
 
       if (wantsLeaderboard) {
-        const rows = await fetchTopCounts({ guildId: message.guildId, limit: TOP_LIMIT });
-        const flareonRows = wantsOverall
-          ? await fetchFlareonTopCounts({ guildId: message.guildId, limit: TOP_LIMIT })
-          : [];
-        const combined = wantsOverall ? mergeTopCounts(rows, flareonRows) : rows;
-        const names = await resolveDisplayNames(message.guild, combined);
-        await message.reply(renderLeaderboard(combined, names, wantsOverall));
+        const rows = wantsOverall
+          ? (await fetchOverallCounts({ guildId: message.guildId })).slice(0, TOP_LIMIT)
+          : await fetchMessageCounts({ guildId: message.guildId, limit: TOP_LIMIT });
+        const names = await resolveDisplayNames(message.guild, rows);
+        await message.reply(renderLeaderboard(rows, names, wantsOverall));
         return;
       }
 
       const target = message.mentions?.users?.first?.() || message.author;
-      const spectreonCount = await fetchMessageCount({
-        guildId: message.guildId,
-        userId: target.id,
-      });
-      const flareonCount = wantsOverall
-        ? await fetchFlareonCount({ guildId: message.guildId, userId: target.id })
-        : 0;
-      const total = wantsOverall ? spectreonCount + flareonCount : spectreonCount;
+      let standing;
+      if (wantsOverall) {
+        const rows = await fetchOverallCounts({ guildId: message.guildId });
+        const index = rows.findIndex(row => row.userId === String(target.id));
+        standing = { count: index >= 0 ? rows[index].count : 0, rank: index >= 0 ? index + 1 : null };
+      } else {
+        standing = await fetchMessageStanding({ guildId: message.guildId, userId: target.id });
+      }
+      const total = standing.count;
       const suffix = wantsOverall ? " (overall)" : "";
       const countLabel = total === 1 ? "message" : "messages";
-      await message.reply(`${mention(target.id)} has a message count of **${total}** ${countLabel}!${suffix}`);
+      const rankLabel = standing.rank === null ? "Unranked" : `#${standing.rank.toLocaleString("en-US")}`;
+      await message.reply(`${mention(target.id)} has a message count of **${total}** ${countLabel}!${suffix}\nServer rank: **${rankLabel}**.`);
     },
-    "!count [@user|leaderboard|lb] [overall] — show message counts in tracked channels",
+    "!count [@user|leaderboard|lb] [overall] — show message counts and server rank in tracked channels",
     { aliases: ["!activity", "!yap"] }
   );
 

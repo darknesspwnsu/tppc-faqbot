@@ -454,8 +454,8 @@ those names, for example `!lb "trivia"`.
 ### Message counts (`!count` / `!activity` / `!yap`)
 `!yap` and `!activity` are aliases of `!count`. They track message counts in
 configured channels (may include forum threads if your server configured them).
-- `!count` → your count
-- `!count @user` → user count
+- `!count` or `!yap` → your message count and server rank
+- `!count @user` or `!yap @user` → that user's message count and server rank
 - `!count leaderboard` → top 10
 - `!count overall` → includes migrated Flareon counts (if available)
 - `!count leaderboard overall` → combined
@@ -463,6 +463,11 @@ configured channels (may include forum threads if your server configured them).
 - `!lb yap overall` or `!lb count overall` → includes migrated Flareon counts (if available)
 
 **Admin:** `/resetcount` → reset all counters (confirmation required)
+
+Personal counts include the member's rank across all positive counts in this
+server, even when outside the displayed top 10. `overall` ranks use the combined
+Spectreon and migrated Flareon counts. Tied totals use numeric Discord user ID
+order for consistent positions; members with no messages are shown as unranked.
 
 ### Reminders & NotifyMe
 - `/notifyme set [phrase:<phrase>] [from_user:@user] [ignore_users:<@user ...>]` — DM when phrase appears in guild; if `phrase` is omitted, notify on any message from `from_user`

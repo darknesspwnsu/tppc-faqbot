@@ -15,7 +15,7 @@ vi.mock("node:fs/promises", () => ({
 }));
 
 import fs from "node:fs/promises";
-import { registerMessageCounts } from "../../tools/message_counts.js";
+let registerMessageCounts;
 
 function makeRegister() {
   const calls = { listener: [], bang: [] };
@@ -68,8 +68,11 @@ function makeMessage({
 }
 
 describe("tools/message_counts", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
     vi.clearAllMocks();
+    fs.readFile.mockReset().mockResolvedValue("{}");
+    ({ registerMessageCounts } = await import("../../tools/message_counts.js"));
   });
 
   it("increments counts only in tracked channels", async () => {
@@ -128,51 +131,193 @@ describe("tools/message_counts", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("returns counts for self and tagged users", async () => {
+  it("returns counts and full-server ranks for self and tagged users", async () => {
     const execute = vi.fn(async (sql, params) => {
-      if (sql.includes("SELECT count FROM message_counts")) {
-        if (params[1] === "u2") return [[{ count: 42 }]];
-        return [[{ count: 7 }]];
-      }
-      return [[]];
+      expect(sql).toMatch(/ROW_NUMBER\(\)\s+OVER/i);
+      expect(sql).toContain("WHERE guild_id = ?");
+      expect(sql).toContain("user_id = ?");
+      expect(sql).toMatch(/count\s*>\s*0/);
+      return [[params[1] === "u2" ? { count: 42, rank_position: 3 } : { count: 7, rank_position: 125 }]];
     });
     dbMocks.getDb.mockReturnValue({ execute });
 
     const register = makeRegister();
     registerMessageCounts(register);
     const cmd = register.calls.bang.find((c) => c.name === "!count");
+    expect(cmd.opts.aliases).toEqual(expect.arrayContaining(["!yap", "!activity"]));
 
     const msgSelf = makeMessage();
     await cmd.handler({ message: msgSelf, rest: "" });
-    expect(msgSelf.reply).toHaveBeenCalledWith(expect.stringContaining("message count of **7** messages"));
+    expect(msgSelf.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **7** messages!\nServer rank: **#125**.");
+    expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g1", "u1"]);
 
     const msgTagged = makeMessage({ mentions: ["u2"] });
     await cmd.handler({ message: msgTagged, rest: "<@u2>" });
-    expect(msgTagged.reply).toHaveBeenCalledWith(expect.stringContaining("message count of **42** messages"));
+    expect(msgTagged.reply).toHaveBeenCalledExactlyOnceWith("<@u2> has a message count of **42** messages!\nServer rank: **#3**.");
+    expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g1", "u2"]);
   });
 
-  it("adds flareon counts when overall is requested", async () => {
-    fs.readFile.mockResolvedValueOnce(
-      JSON.stringify({ g1: { u1: 5 } })
-    );
-    const execute = vi.fn(async (sql) => {
-      if (sql.includes("SELECT count FROM message_counts")) {
-        return [[{ count: 7 }]];
-      }
-      return [[]];
+  it("shows zero-count members as unranked instead of assigning them first place", async () => {
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[]]) });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const message = makeMessage();
+
+    await cmd.handler({ message, rest: "" });
+
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@u1> has a message count of **0** messages!\nServer rank: **Unranked**.");
+  });
+
+  it("scopes normal ranks to the invoking server and breaks equal-count ties by numeric user ID", async () => {
+    const execute = vi.fn(async (sql, [guildId, userId]) => {
+      expect(sql.replace(/\s+/g, " ")).toMatch(/ORDER BY count DESC, CHAR_LENGTH\(user_id\), user_id/);
+      return [[{ count: guildId === "g2" ? 1 : 20, rank_position: guildId === "g2" ? 1 : userId === "10" ? 2 : 1 }]];
     });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const first = makeMessage({ authorId: "2" });
+    const tied = makeMessage({ authorId: "10" });
+    const otherGuild = makeMessage({ guildId: "g2", authorId: "10" });
+
+    await cmd.handler({ message: first, rest: "" });
+    await cmd.handler({ message: tied, rest: "" });
+    await cmd.handler({ message: otherGuild, rest: "" });
+
+    expect(first.reply.mock.lastCall[0]).toContain("Server rank: **#1**");
+    expect(tied.reply.mock.lastCall[0]).toContain("Server rank: **#2**");
+    expect(otherGuild.reply.mock.lastCall[0]).toContain("**1** message!\nServer rank: **#1**");
+    expect(execute).toHaveBeenLastCalledWith(expect.any(String), ["g2", "10"]);
+  });
+
+  it("combines overlapping Spectreon and Flareon counts before ranking self and tagged users", async () => {
+    fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: { "2": 5, "10": 2 }, g2: { "999": 999999 } }));
+    const execute = vi.fn(async () => [[{ user_id: "2", count: 7 }, { user_id: "10", count: 9 }]]);
     dbMocks.getDb.mockReturnValue({ execute });
 
     const register = makeRegister();
     registerMessageCounts(register);
     const cmd = register.calls.bang.find((c) => c.name === "!count");
+    const self = makeMessage({ authorId: "2" });
+    const tagged = makeMessage({ authorId: "2", mentions: ["10"] });
 
-    const message = makeMessage({ content: "!count overall" });
+    await cmd.handler({ message: self, rest: "overall" });
+    await cmd.handler({ message: tagged, rest: "<@10> overall" });
+
+    expect(self.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (overall)\nServer rank: **#1**.");
+    expect(tagged.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (overall)\nServer rank: **#2**.");
+    expect(execute).toHaveBeenLastCalledWith(expect.stringContaining("SELECT user_id, count"), ["g1"]);
+    expect(execute.mock.lastCall[0]).not.toMatch(/\bLIMIT\b/i);
+  });
+
+  it("ranks legacy-only members and excludes other servers' legacy counts", async () => {
+    fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: { "2": 100, "10": 50 }, g2: { "1": 999999 } }));
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[]]) });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const message = makeMessage({ authorId: "10" });
+
     await cmd.handler({ message, rest: "overall" });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      expect.stringContaining("message count of **12** messages")
-    );
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **50** messages! (overall)\nServer rank: **#2**.");
+  });
+
+  it("waits for the same first legacy read when overall requests arrive together", async () => {
+    let resolveLegacy;
+    const legacyRead = new Promise(resolve => { resolveLegacy = resolve; });
+    fs.readFile.mockReturnValueOnce(legacyRead);
+    const execute = vi.fn(async () => [[{ user_id: "2", count: 7 }, { user_id: "10", count: 9 }]]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const first = makeMessage({ authorId: "2" });
+    const second = makeMessage({ authorId: "10" });
+
+    const requests = [
+      cmd.handler({ message: first, rest: "overall" }),
+      cmd.handler({ message: second, rest: "overall" }),
+    ];
+    await new Promise(resolve => setImmediate(resolve));
+    const repliesBeforeLegacyArrives = [first.reply.mock.calls.length, second.reply.mock.calls.length];
+    resolveLegacy(JSON.stringify({ g1: { "2": 5, "10": 2 } }));
+    await Promise.all(requests);
+
+    expect(repliesBeforeLegacyArrives).toEqual([0, 0]);
+    expect(fs.readFile).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(first.reply).toHaveBeenCalledExactlyOnceWith("<@2> has a message count of **12** messages! (overall)\nServer rank: **#1**.");
+    expect(second.reply).toHaveBeenCalledExactlyOnceWith("<@10> has a message count of **11** messages! (overall)\nServer rank: **#2**.");
+  });
+
+  it("uses numeric-ID tie ordering for combined overall counts", async () => {
+    fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: { "2": 20, "100": 10 } }));
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[{ user_id: "100", count: 10 }, { user_id: "10", count: 20 }]]) });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+
+    for (const [index, authorId] of ["2", "10", "100"].entries()) {
+      const message = makeMessage({ authorId });
+      await cmd.handler({ message, rest: "overall" });
+      expect(message.reply.mock.lastCall[0]).toContain(`**20** messages! (overall)\nServer rank: **#${index + 1}**.`);
+    }
+  });
+
+  it("reports an overall rank outside the displayed top ten", async () => {
+    const counts = Array.from({ length: 125 }, (_, i) => ({ user_id: String(i + 1), count: 126 - i }));
+    const execute = vi.fn(async () => [counts]);
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const message = makeMessage({ authorId: "125" });
+
+    await cmd.handler({ message, rest: "overall" });
+
+    expect(message.reply.mock.lastCall[0]).toContain("**2** messages! (overall)\nServer rank: **#125**.");
+    expect(execute.mock.lastCall[0]).not.toMatch(/\bLIMIT\b/i);
+  });
+
+  it("merges complete sources before selecting overall leaders and keeps rank out of leaderboard cards", async () => {
+    const current = [...Array.from({ length: 10 }, (_, i) => ({ user_id: String(100 + i), count: 110 - i })), { user_id: "9", count: 99 }];
+    const legacy = Object.fromEntries([...Array.from({ length: 10 }, (_, i) => [String(200 + i), 110 - i]), ["9", 99]]);
+    fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: legacy }));
+    const execute = vi.fn(async sql => {
+      const limit = /LIMIT\s+(\d+)/i.exec(sql);
+      return [limit ? current.slice(0, Number(limit[1])) : current];
+    });
+    dbMocks.getDb.mockReturnValue({ execute });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const personal = makeMessage({ authorId: "9" });
+    const leaderboard = makeMessage({ authorId: "9" });
+
+    await cmd.handler({ message: personal, rest: "overall" });
+    await cmd.handler({ message: leaderboard, rest: "lb overall" });
+
+    expect(personal.reply.mock.lastCall[0]).toContain("**198** messages! (overall)\nServer rank: **#1**.");
+    const card = leaderboard.reply.mock.lastCall[0];
+    expect(card.embeds[0].description.split("\n")).toHaveLength(10);
+    expect(card.embeds[0].description.split("\n")[0]).toBe("🥇 user-9 — **198 messages**");
+    expect(card.embeds[0].footer.text).toBe("Spectreon + Flareon message counts · This server");
+    expect(JSON.stringify(card)).not.toContain("Server rank");
+    for (const [sql] of execute.mock.calls) expect(sql).not.toMatch(/\bLIMIT\b/i);
+  });
+
+  it("keeps zero overall counts unranked", async () => {
+    fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: { "123": 0 } }));
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[{ user_id: "123", count: 0 }]]) });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const message = makeMessage({ authorId: "123" });
+    await cmd.handler({ message, rest: "overall" });
+    expect(message.reply.mock.lastCall[0]).toContain("**0** messages! (overall)\nServer rank: **Unranked**.");
   });
 
   it.each(["leaderboard", "lb", "LB", "lb overall", "overall lb"])("renders the Yap %s leaderboard without mentions", async (rest) => {
@@ -204,5 +349,6 @@ describe("tools/message_counts", () => {
       ? "Spectreon + Flareon message counts · This server"
       : "Spectreon message counts · This server");
     expect(output.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(JSON.stringify(output)).not.toContain("Server rank");
   });
 });
