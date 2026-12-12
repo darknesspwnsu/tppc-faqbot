@@ -209,8 +209,8 @@ See **Admin Appendix**.
 ## 6) RPG Commands
 
 ### `!leaderboard` (aliases: `!ld`, `!lb`, `!leader`)
-Fetches TPPC leaderboards. Bare `!lb` shows the Spectreon points ranking instead;
-`!leaderboard` and `!lb help` show all leaderboard options.
+Bare `!lb` or `!leaderboard` shows a short guide to `!lb yap`, `!lb points`,
+and `!lb help`. Run `!lb help` for all options, including TPPC RPG leaderboards.
 TPPC standings, challenge history, Hall of Fame, and custom boards use the shared
 gold embed style. Source ranks and cache ages stay visible; long custom `--all`
 results split into numbered pages without dropping participants.
@@ -406,7 +406,9 @@ Sorts a TPPC trainer box and DMs you BBCode as a text file.
 
 ### Spectreon points and game leaderboards (`!lb`)
 
-- `!lb` — top 10 current wallet balances in this server.
+- `!lb` or `!leaderboard` — short guide to message counts, points, and full help.
+- `!lb help` — all leaderboard options, including RPG leaderboards.
+- `!lb points` — top 10 current wallet balances in this server.
 - `!lb 25` or `!lb points 25` — show up to 25 balances (limits: 1–25).
 - `!lb trivia [limit]` — identical to `!trivia lb [limit]`.
 - `!lb pokeword [limit]` — identical to `!pokeword lb [limit]`.

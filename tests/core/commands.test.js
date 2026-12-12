@@ -110,7 +110,7 @@ describe("commands registry", () => {
     }
 
     it.each([
-      ["!lb", ""], ["!LB 3", "3"], ["!lb points", ""], ["!lb POINTS 25", "25"],
+      ["!LB 3", "3"], ["!lb points", ""], ["!lb POINTS 25", "25"],
     ])("routes %s to the wallet board without changing the message", async (content, rest) => {
       const { registry, handlers, hook } = setup();
       const message = makeMessage({ guildId: "g0", content });
@@ -123,6 +123,18 @@ describe("commands registry", () => {
       expect(message.content).toBe(content);
       expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message, isCommand: true, commandName: "!walletleaderboard" }));
       expect(result).toMatchObject({ ok: true, executed: true, exposeLogicalId: "points.leaderboard" });
+    });
+
+    it.each(["!lb", "!LB   ", "!leaderboard", "!ld", "!leader"])("shows the short guide for bare %s without reading a leaderboard", async content => {
+      const { registry, handlers } = setup();
+      const message = makeMessage({ guildId: "g0", content });
+      await registry.dispatchMessage(message);
+
+      expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+        "Use `!lb yap` for the message count leaderboard, or `!lb points` for the Spectreon Points leaderboard.\n" +
+        "For the full list of leaderboard options (including how to check RPG leaderboards), run `!lb help`."
+      );
+      for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
     });
 
     it.each(["trivia", "pokeword", "loot"])("routes %s through its existing command handler", async (game) => {

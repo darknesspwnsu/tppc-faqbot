@@ -91,7 +91,7 @@ describe("rpg leaderboard register", () => {
     process.env = { ...envSnapshot };
   });
 
-  it("renders help when no subcommand is provided", async () => {
+  it("renders a short guide without credentials or leaderboard reads when no subcommand is provided", async () => {
     delete process.env.RPG_USERNAME;
     delete process.env.RPG_PASSWORD;
 
@@ -99,11 +99,24 @@ describe("rpg leaderboard register", () => {
     registerLeaderboard(register);
     const handler = getHandler(register, "!leaderboard");
 
-    process.env.RPG_USERNAME = "user";
-    process.env.RPG_PASSWORD = "pass";
-
     const message = makeMessage();
     await handler({ message, rest: "" });
+
+    expect(message.reply).toHaveBeenCalledExactlyOnceWith(
+      "Use `!lb yap` for the message count leaderboard, or `!lb points` for the Spectreon Points leaderboard.\n" +
+      "For the full list of leaderboard options (including how to check RPG leaderboards), run `!lb help`."
+    );
+    expect(customLbMocks.fetchCustomLeaderboardForGuild).not.toHaveBeenCalled();
+    expect(storageMocks.getLeaderboard).not.toHaveBeenCalled();
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+  });
+
+  it("renders the full options list only when help is requested", async () => {
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const handler = getHandler(register, "!leaderboard");
+    const message = makeMessage();
+    await handler({ message, rest: "help" });
 
     expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("Leaderboard options:"));
     expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("pokemon|poke"));

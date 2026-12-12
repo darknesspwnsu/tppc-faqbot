@@ -11,7 +11,7 @@ export function registerWalletLeaderboard(register) {
       const raw = String(rest || "").trim();
       const limit = raw ? Number(raw) : 10;
       if ((raw && !/^\d+$/.test(raw)) || !Number.isInteger(limit) || limit < 1 || limit > 25) {
-        await message.reply("Usage: `!lb [1-25]` or `!lb points [1-25]`.");
+        await message.reply("Usage: `!lb points [1-25]` (or `!lb <1-25>`).");
         return;
       }
 

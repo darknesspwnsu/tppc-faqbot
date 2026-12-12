@@ -933,11 +933,18 @@ export function registerLeaderboard(register) {
       }
 
       const subRaw = String(firstToken.token || "");
-      if (!subRaw || subRaw.toLowerCase() === "help") {
+      if (!subRaw) {
+        await message.reply(
+          "Use `!lb yap` for the message count leaderboard, or `!lb points` for the Spectreon Points leaderboard.\n" +
+          "For the full list of leaderboard options (including how to check RPG leaderboards), run `!lb help`."
+        );
+        return;
+      }
+      if (subRaw.toLowerCase() === "help") {
         await message.reply(
           [
             "**Leaderboard options:**",
-            "• `!lb [1-25]` or `!lb points [1-25]` — Current Spectreon wallet balances (default: top 10)",
+            "• `!lb points [1-25]` — Current Spectreon wallet balances (default: top 10)",
             "• `!lb trivia|pokeword|loot [limit]` — Game scores, identical to each game's leaderboard",
             "• `!lb yap [overall]` — Message counts, identical to `!yap lb [overall]`",
             `• \`${primaryCmd} ssanne\` — SS Anne standings`,
@@ -1288,7 +1295,7 @@ export function registerLeaderboard(register) {
 
       await replyStandings(message, { title: res.challenge.name, key: res.challenge.key, rows: res.rows, updatedAt: res.updatedAt });
     },
-    `${primaryCmd} <challenge> — TPPC standings; !lb [limit] for points, !lb trivia|pokeword|loot [limit] for game scores, or !lb yap [overall] for message counts`,
+    `${primaryCmd} [option] — !lb yap for message counts, !lb points for wallet balances; !lb help for all options`,
     { aliases: aliasCmds }
   );
 }

@@ -720,7 +720,7 @@ export function buildCommandRegistry({ client } = {}) {
       const source = match?.[1].toLowerCase();
       let target = null;
       let targetRest = args;
-      if (!args || /^\d+$/.test(args)) {
+      if (/^\d+$/.test(args)) {
         target = "!walletleaderboard";
       } else if (source === "points") {
         target = "!walletleaderboard";
