@@ -175,7 +175,7 @@ describe("tools/message_counts", () => {
     );
   });
 
-  it("renders leaderboard without mentions", async () => {
+  it.each(["leaderboard", "lb", "LB", "lb overall", "overall lb"])("renders the Yap %s leaderboard without mentions", async (rest) => {
     const execute = vi.fn(async (sql) => {
       if (sql.includes("SELECT user_id, count")) {
         return [[
@@ -190,10 +190,12 @@ describe("tools/message_counts", () => {
     const register = makeRegister();
     registerMessageCounts(register);
     const cmd = register.calls.bang.find((c) => c.name === "!count");
+    expect(cmd.opts.aliases).toContain("!yap");
 
-    const message = makeMessage({ content: "!count leaderboard" });
-    await cmd.handler({ message, rest: "leaderboard" });
+    const message = makeMessage({ content: `!yap ${rest}` });
+    await cmd.handler({ message, rest });
 
+    expect(execute).toHaveBeenCalledWith(expect.stringContaining("SELECT user_id, count"), ["g1"]);
     const output = message.reply.mock.calls[0][0];
     expect(output).toContain("Top 2 highest message counts for this server");
     expect(output).toContain("**user-u1**");

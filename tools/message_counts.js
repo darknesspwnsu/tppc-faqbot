@@ -226,7 +226,7 @@ export function registerMessageCounts(register) {
       const raw = String(rest || "").trim();
       const tokens = raw.split(/\s+/).filter(Boolean);
       const wantsOverall = tokens.some((t) => t.toLowerCase() === "overall");
-      const wantsLeaderboard = tokens.some((t) => t.toLowerCase() === "leaderboard");
+      const wantsLeaderboard = tokens.some((t) => ["leaderboard", "lb"].includes(t.toLowerCase()));
 
       if (wantsLeaderboard) {
         const rows = await fetchTopCounts({ guildId: message.guildId, limit: TOP_LIMIT });
@@ -252,7 +252,7 @@ export function registerMessageCounts(register) {
       const countLabel = total === 1 ? "message" : "messages";
       await message.reply(`${mention(target.id)} has a message count of **${total}** ${countLabel}!${suffix}`);
     },
-    "!count [@user|leaderboard] [overall] — show message counts in tracked channels",
+    "!count [@user|leaderboard|lb] [overall] — show message counts in tracked channels",
     { aliases: ["!activity", "!yap"] }
   );
 

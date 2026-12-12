@@ -660,7 +660,7 @@ function helpText(prefix) {
   return [
     "**Trivia Commands**",
     `• \`${prefix}trivia help\``,
-    `• \`${prefix}trivia leaderboard [limit]\``,
+    `• \`${prefix}trivia leaderboard [limit]\` (shortcut: \`${prefix}trivia lb [limit]\`)`,
     "",
     "**Admin/Privileged**",
     `• \`${prefix}trivia status\``,

@@ -436,7 +436,7 @@ function helpText(prefix) {
   return [
     "**Loot Commands**",
     `• \`${prefix}loot help\``,
-    `• \`${prefix}loot leaderboard [limit]\``,
+    `• \`${prefix}loot leaderboard [limit]\` (shortcut: \`${prefix}loot lb [limit]\`)`,
     "",
     "**Admin/Privileged**",
     `• \`${prefix}loot status\``,

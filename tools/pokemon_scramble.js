@@ -517,7 +517,7 @@ function buildHelpText(prefix = "!") {
   return [
     "**Pokemon Scramble Commands**",
     `• \`${prefix}pokeword help\``,
-    `• \`${prefix}pokeword leaderboard [limit]\``,
+    `• \`${prefix}pokeword leaderboard [limit]\` (shortcut: \`${prefix}pokeword lb [limit]\`)`,
     "",
     "**Admin/Privileged**",
     `• \`${prefix}pokeword status\``,
