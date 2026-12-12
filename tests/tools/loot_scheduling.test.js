@@ -107,7 +107,9 @@ describe("loot scheduling and staff controls", () => {
   it("keeps help and the leaderboard public", async () => {
     mocks.privileged.mockReturnValue(false);
     expect((await run("help")).reply.mock.lastCall[0]).toContain("Loot Commands");
-    expect((await run("leaderboard")).reply).toHaveBeenCalledWith("No loot scores yet.");
+    expect((await run("leaderboard")).reply).toHaveBeenCalledWith(expect.objectContaining({
+      embeds: [expect.objectContaining({ title: "🏆 Loot leaderboard", description: "No loot scores yet." })],
+    }));
     expect(mocks.execute.mock.calls.every(([sql]) => !sql.includes("loot_settings"))).toBe(true);
   });
 

@@ -408,6 +408,7 @@ Sorts a TPPC trainer box and DMs you BBCode as a text file.
 - `!lb trivia [limit]` — identical to `!trivia lb [limit]`.
 - `!lb pokeword [limit]` — identical to `!pokeword lb [limit]`.
 - `!lb loot [limit]` — identical to `!loot lb [limit]`.
+- `!lb yap [overall]` — identical to `!yap lb [overall]`; top 10 message counts.
 
 The points board reads the shared wallet live, so purchases, refunds, transfers,
 and staff adjustments affect the ranking. Only positive balances appear. Ties
@@ -415,19 +416,24 @@ use the Richard role's first-to-reach ordering, with no 50-point minimum.
 Game leaderboards continue to show their own earned scores and keep their
 existing command exposure, channel rules, and limits. `/balance` remains private.
 Yap counts messages separately and does not award wallet points.
+Wallet, game, and Yap leaderboards share a gold-accented embed layout with
+medals for the top three, formatted totals, and a footer identifying the score type.
 
 Existing TPPC and custom leaderboard commands such as `!lb tc` still work.
-The words `points`, `trivia`, `pokeword`, and `loot`, along with bare numeric
+The words `points`, `trivia`, `pokeword`, `loot`, and `yap`, along with bare numeric
 limits, are reserved by `!lb`; quote a custom leaderboard name to use one of
 those names, for example `!lb "trivia"`.
 
 ### Message counts (`!count` / `!activity` / `!yap`)
-Tracks message counts in configured channels (may include forum threads if your server configured them).
+`!yap` and `!activity` are aliases of `!count`. They track message counts in
+configured channels (may include forum threads if your server configured them).
 - `!count` → your count
 - `!count @user` → user count
 - `!count leaderboard` → top 10
 - `!count overall` → includes migrated Flareon counts (if available)
 - `!count leaderboard overall` → combined
+- `!yap lb` or `!lb yap` → the same top 10 message counts
+- `!lb yap overall` → includes migrated Flareon counts (if available)
 
 **Admin:** `/resetcount` → reset all counters (confirmation required)
 

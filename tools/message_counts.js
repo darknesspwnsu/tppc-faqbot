@@ -8,6 +8,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "disc
 import { getDb } from "../db.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { MESSAGE_COUNT_CHANNELS_BY_GUILD } from "../configs/message_count_channels.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 
 const TOP_LIMIT = 10;
 const FLAREON_PATH = "data/user_message_counts_flareon_migration_data.json";
@@ -158,14 +159,14 @@ async function resolveDisplayNames(guild, rows) {
   return names;
 }
 
-function renderLeaderboard(rows, names) {
-  if (!rows.length) return "No message counts recorded yet.";
-  const lines = rows.map((row, idx) => {
-    const label = names.get(row.userId) || row.userId;
-    const countLabel = row.count === 1 ? "message" : "messages";
-    return `${idx + 1}. **${label}** with **${row.count}** ${countLabel}!`;
+function renderLeaderboard(rows, names, overall) {
+  return buildLeaderboardReply({
+    title: "Yap leaderboard",
+    rows: rows.map(row => ({ userId: row.userId, name: names.get(row.userId), value: row.count })),
+    unit: "messages",
+    emptyText: "No message counts recorded yet. Chat in a tracked channel to get started.",
+    footer: overall ? "Spectreon + Flareon message counts · This server" : "Spectreon message counts · This server",
   });
-  return `Top ${Math.min(TOP_LIMIT, rows.length)} highest message counts for this server:\n\n${lines.join("\n")}`;
 }
 
 /**
@@ -235,7 +236,7 @@ export function registerMessageCounts(register) {
           : [];
         const combined = wantsOverall ? mergeTopCounts(rows, flareonRows) : rows;
         const names = await resolveDisplayNames(message.guild, combined);
-        await message.reply(renderLeaderboard(combined, names));
+        await message.reply(renderLeaderboard(combined, names, wantsOverall));
         return;
       }
 

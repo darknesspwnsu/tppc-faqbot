@@ -14,7 +14,7 @@ vi.mock("../../configs/command_exposure.js", () => ({
   DEFAULT_SLASH_EXPOSURE: "on",
   COMMAND_EXPOSURE_BY_GUILD: {
     g1: { ping: "q", bangoff: "off", "trivia.main": "off", "loot.main": "q" },
-    g2: { ping: "off", clam: "off", "points.leaderboard": "off" },
+    g2: { ping: "off", clam: "off", yap: "off", "points.leaderboard": "off" },
   },
   SLASH_EXPOSURE_BY_GUILD: {
     g1: { slashoff: "off" },
@@ -96,7 +96,7 @@ describe("commands registry", () => {
 
   describe("public leaderboard shortcuts", () => {
     function setup() {
-      const handlers = Object.fromEntries(["walletleaderboard", "trivia", "pokeword", "loot"].map(name => [name, vi.fn()]));
+      const handlers = Object.fromEntries(["walletleaderboard", "trivia", "pokeword", "loot", "yap"].map(name => [name, vi.fn()]));
       const hook = vi.fn();
       registerTools.mockImplementation(register => {
         register.listener(hook);
@@ -104,6 +104,7 @@ describe("commands registry", () => {
           ["walletleaderboard", "points.leaderboard"], ["trivia", "trivia.main"],
           ["pokeword", "pokemon_scramble.main"], ["loot", "loot.main"],
         ]) register.expose({ name, logicalId, handler: handlers[name] });
+        register("!count", handlers.yap, "", { aliases: ["!activity", "!yap"] });
       });
       return { registry: buildCommandRegistry({}), handlers, hook };
     }
@@ -140,11 +141,26 @@ describe("commands registry", () => {
     });
 
     it.each([
+      ["!lb yap", "lb"], ["!LB YAP overall", "lb overall"],
+    ])("routes %s through the existing Yap alias", async (content, rest) => {
+      const { registry, handlers, hook } = setup();
+      const message = makeMessage({ guildId: "g0", content });
+      const result = await registry.dispatchMessage(message);
+
+      expect(handlers.yap).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message, cmd: "!yap", rest }));
+      expect(handlers.yap.mock.lastCall[0].message).toBe(message);
+      expect(message.content).toBe(content);
+      expect(result).toMatchObject({ ok: true, canonicalCmd: "!count", exposeLogicalId: null });
+      expect(hook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message, isCommand: true, commandName: "!yap" }));
+    });
+
+    it.each([
       ["g1", "trivia", "!trivia", "lb", "exposure_off"],
       ["g1", "loot", "!loot", "lb", "wrong_prefix"],
       ["g3", "pokeword", "!pokeword", "lb", "channel_blocked"],
       ["g2", "points", "!walletleaderboard", "", "exposure_off"],
       ["g3", "points", "!walletleaderboard", "", "channel_blocked"],
+      ["g2", "yap", "!yap", "lb", "exposure_off"],
     ])("keeps target access rules in %s for %s, including dry runs", async (guildId, source, target, rest, reason) => {
       const { registry, handlers, hook } = setup();
       for (const dryRun of [false, true]) {
@@ -168,7 +184,15 @@ describe("commands registry", () => {
       expect(hook).not.toHaveBeenCalled();
     });
 
-    it.each(["!lb tc", "!lb help", "!lb \"trivia\"", "!lb \"points\"", "!lb \"Cool Name\" Alice", "!leaderboard", "!leaderboard trivia"])(
+    it("preflights the Yap alias without running handlers or hooks during a successful dry run", async () => {
+      const { registry, handlers, hook } = setup();
+      const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content: "!lb yap overall" }), __dryRun: true });
+      expect(result).toMatchObject({ ok: true, executed: false, reason: "dry_run_ok", cmd: "!yap", canonicalCmd: "!count" });
+      expect(handlers.yap).not.toHaveBeenCalled();
+      expect(hook).not.toHaveBeenCalled();
+    });
+
+    it.each(["!lb tc", "!lb help", "!lb \"trivia\"", "!lb \"points\"", "!lb \"yap\"", "!lb \"Cool Name\" Alice", "!leaderboard", "!leaderboard trivia"])(
       "preserves the existing RPG/custom route for %s", async (content) => {
         const { registry, handlers } = setup();
         const result = await registry.dispatchMessage({ ...makeMessage({ guildId: "g0", content }), __dryRun: true });

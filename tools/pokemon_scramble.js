@@ -9,6 +9,7 @@ import { isAdminOrPrivileged } from "../auth.js";
 import { getDb } from "../db.js";
 import { awardPoints } from "./points_store.js";
 import { EVENT_ACCENTS, eventCard } from "../shared/event_cards.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 import { formatGameCadence, nextGameRunAtMs, parseGameCadence, parseGameEnabled } from "../shared/game_cadence.js";
 import { logger } from "../shared/logger.js";
 import { stripDiacritics } from "../shared/pokename_utils.js";
@@ -564,17 +565,13 @@ async function handleStatus(message) {
 async function handleLeaderboard({ message, tokens }) {
   const limit = Math.min(MAX_LEADERBOARD_LIMIT, parsePositiveInt(tokens[0]) || 10);
   const rows = await listScores({ guildId: message.guildId, limit });
-  if (!rows.length) {
-    await message.reply("No Pokemon Scramble scores yet.");
-    return;
-  }
-
-  const lines = ["**Pokemon Scramble Leaderboard**"];
-  rows.forEach((row, idx) => {
-    const name = row.display_name || `<@${row.user_id}>`;
-    lines.push(`${idx + 1}. ${name} — **${row.score}**`);
-  });
-  await message.reply(lines.join("\n"));
+  await message.reply(buildLeaderboardReply({
+    title: "Pokeword leaderboard",
+    rows: rows.map(row => ({ userId: row.user_id, name: row.display_name, value: row.score })),
+    unit: "points",
+    emptyText: "No Pokemon Scramble scores yet.",
+    footer: "Game scores · This server",
+  }));
 }
 
 async function handleConfig({ message, tokens }) {

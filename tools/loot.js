@@ -17,6 +17,7 @@ import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 import {
   formatGameCadence,
   nextGameRunAtMs,
@@ -475,10 +476,13 @@ async function handleStatus(message) {
 async function handleLeaderboard(message, tokens) {
   const limit = Math.min(MAX_LEADERBOARD_LIMIT, parsePositiveInt(tokens[0]) || 10);
   const rows = await listScores({ guildId: message.guildId, limit });
-  if (!rows.length) return message.reply("No loot scores yet.");
-  const lines = ["**Loot Leaderboard**"];
-  rows.forEach((row, index) => lines.push(`${index + 1}. ${row.display_name || `<@${row.user_id}>`} — **${row.score}**`));
-  await message.reply(lines.join("\n"));
+  await message.reply(buildLeaderboardReply({
+    title: "Loot leaderboard",
+    rows: rows.map(row => ({ userId: row.user_id, name: row.display_name, value: row.score })),
+    unit: "points",
+    emptyText: "No loot scores yet.",
+    footer: "Game scores · This server",
+  }));
 }
 
 async function handleConfig(message, tokens, prefix) {

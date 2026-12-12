@@ -1,5 +1,6 @@
 import { listWalletLeaderboard } from "./points_store.js";
 import { logger } from "../shared/logger.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 
 export function registerWalletLeaderboard(register) {
   register.expose({
@@ -16,18 +17,12 @@ export function registerWalletLeaderboard(register) {
 
       try {
         const rows = await listWalletLeaderboard(message.guildId, limit);
-        const lines = rows.map((row, index) =>
-          `${index + 1}. <@${row.userId}> — **${row.balance.toLocaleString("en-US")}** points`
-        );
-        await message.reply({
-          content: [
-            "**Spectreon points leaderboard**",
-            "Current wallet balances in this server.",
-            "",
-            ...(lines.length ? lines : ["No positive wallet balances yet."]),
-          ].join("\n"),
-          allowedMentions: { parse: [], repliedUser: false },
-        });
+        await message.reply(buildLeaderboardReply({
+          title: "Spectreon points leaderboard",
+          rows: rows.map(row => ({ userId: row.userId, value: row.balance })),
+          emptyText: "No positive wallet balances yet. Earn points through trivia, loot, and Pokeword.",
+          footer: "Current wallet balances · This server",
+        }));
       } catch (err) {
         logger.error("points.leaderboard.failed", { guildId: message.guildId, error: logger.serializeError(err) });
         await message.reply("Points rankings are unavailable right now. Please try again later.");

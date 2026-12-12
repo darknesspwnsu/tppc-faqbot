@@ -713,7 +713,7 @@ export function buildCommandRegistry({ client } = {}) {
     }
 
     // !lb shares the existing RPG leaderboard command. Resolve the public wallet
-    // and game shortcuts before preflight so they retain their own access rules.
+    // and activity shortcuts before preflight so they retain their own access rules.
     if (cmd === "!lb" && entry?.canonicalName === "!leaderboard") {
       const args = rest.trim();
       const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(args);
@@ -725,7 +725,7 @@ export function buildCommandRegistry({ client } = {}) {
       } else if (source === "points") {
         target = "!walletleaderboard";
         targetRest = match[2] || "";
-      } else if (["trivia", "pokeword", "loot"].includes(source)) {
+      } else if (["trivia", "pokeword", "loot", "yap"].includes(source)) {
         target = `!${source}`;
         targetRest = `lb${match[2] ? ` ${match[2]}` : ""}`;
       }

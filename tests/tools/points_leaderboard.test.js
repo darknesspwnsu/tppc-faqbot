@@ -29,7 +29,12 @@ describe("public wallet leaderboard", () => {
 
     expect(listWalletLeaderboard).toHaveBeenCalledExactlyOnceWith("g1", limit);
     expect(message.reply).toHaveBeenCalledExactlyOnceWith({
-      content: "**Spectreon points leaderboard**\nCurrent wallet balances in this server.\n\n1. <@123> — **1,250** points\n2. <@456> — **25** points",
+      embeds: [{
+        title: "🏆 Spectreon points leaderboard",
+        color: 0xf0ca67,
+        description: "🥇 <@123> — **1,250 points**\n🥈 <@456> — **25 points**",
+        footer: { text: "Current wallet balances · This server" },
+      }],
       allowedMentions: { parse: [], repliedUser: false },
     });
   });
@@ -41,14 +46,14 @@ describe("public wallet leaderboard", () => {
     listWalletLeaderboard.mockResolvedValueOnce([{ userId: "123", balance: 1000 }]);
     await run("");
     expect(listWalletLeaderboard).toHaveBeenLastCalledWith("g2", 10);
-    expect(message.reply.mock.lastCall[0].content).toContain("**1,000** points");
+    expect(message.reply.mock.lastCall[0].embeds[0].description).toContain("**1,000 points**");
   });
 
   it("explains an empty leaderboard", async () => {
     listWalletLeaderboard.mockResolvedValueOnce([]);
     const { message, run } = setup();
     await run("");
-    expect(message.reply.mock.lastCall[0].content).toContain("No positive wallet balances yet.");
+    expect(message.reply.mock.lastCall[0].embeds[0].description).toContain("No positive wallet balances yet.");
   });
 
   it.each(["0", "-1", "26", "1.5", "3 extra", "Infinity"])("rejects invalid limit %s before reading wallets", async rest => {

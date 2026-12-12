@@ -9,10 +9,10 @@ import { registerLoot } from "../../tools/loot.js";
 import { registerPokemonScramble } from "../../tools/pokemon_scramble.js";
 
 describe.each([
-  ["trivia", registerTrivia, "trivia_scores", "Trivia"],
-  ["loot", registerLoot, "loot_scores", "Loot"],
-  ["pokeword", registerPokemonScramble, "pokemon_scramble_scores", "Pokemon Scramble"],
-])("%s leaderboard shortcuts", (name, registerGame, table, title) => {
+  ["trivia", registerTrivia, "trivia_scores", "Trivia", "No trivia scores yet."],
+  ["loot", registerLoot, "loot_scores", "Loot", "No loot scores yet."],
+  ["pokeword", registerPokemonScramble, "pokemon_scramble_scores", "Pokeword", "No Pokemon Scramble scores yet."],
+])("%s leaderboard shortcuts", (name, registerGame, table, title, emptyText) => {
   let command;
 
   beforeEach(() => {
@@ -36,7 +36,32 @@ describe.each([
       expect.stringContaining(`FROM ${table}`), ["guild"]
     );
     expect(mocks.execute.mock.lastCall[0]).toContain(`LIMIT ${limit}`);
-    expect(reply).toHaveBeenCalledExactlyOnceWith(`**${title} Leaderboard**\n1. Winner — **7**`);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      embeds: [expect.objectContaining({
+        title: expect.stringContaining(`${title} leaderboard`),
+        description: expect.stringMatching(/🥇.*Winner.*7.*points/),
+        footer: { text: "Game scores · This server" },
+      })],
+      allowedMentions: { parse: [], repliedUser: false },
+    }));
+  });
+
+  it("renders an identical embed for both leaderboard spellings", async () => {
+    const reply = vi.fn();
+    const message = { guildId: "guild", reply };
+    await command({ message, rest: "leaderboard 3", cmd: `!${name}` });
+    await command({ message, rest: "lb 3", cmd: `!${name}` });
+    expect(reply.mock.calls[0][0]).toEqual(reply.mock.calls[1][0]);
+  });
+
+  it("keeps the empty leaderboard inside the shared embed", async () => {
+    mocks.execute.mockResolvedValueOnce([[]]);
+    const reply = vi.fn();
+    await command({ message: { guildId: "guild", reply }, rest: "lb", cmd: `!${name}` });
+    expect(reply.mock.lastCall[0].embeds[0]).toMatchObject({
+      title: expect.stringContaining(`${title} leaderboard`),
+      description: emptyText,
+    });
   });
 
   it("documents the shortcut using the active command prefix", async () => {

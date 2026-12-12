@@ -22,6 +22,7 @@ import { registerScheduler } from "../shared/scheduler_registry.js";
 import { clearTimer, startInterval, startTimeout } from "../shared/timer_utils.js";
 import { parseDurationSeconds } from "../shared/time_utils.js";
 import { EVENT_ACCENTS, eventCard, eventWinners } from "../shared/event_cards.js";
+import { buildLeaderboardReply } from "../shared/leaderboard_embed.js";
 import { formatGameCadence, nextGameRunAtMs, parseGameCadence, parseGameEnabled } from "../shared/game_cadence.js";
 import { cancelQueuedGame, clearGameRequests, getGameQueueState, requestGameStart } from "../shared/reward_game_queue.js";
 import { POKEMON_DEX_CHANCE, POKEMON_DEX_LANDMARKS, TPPC_CATEGORY_CHANCE, TRIVIA_QUESTION_COOLDOWN_MS } from "../configs/trivia.js";
@@ -703,13 +704,13 @@ async function handleStatus(message) {
 async function handleLeaderboard(message, tokens) {
   const limit = Math.min(MAX_LEADERBOARD_LIMIT, parsePositiveInt(tokens[0]) || 10);
   const rows = await listScores({ guildId: message.guildId, limit });
-  if (!rows.length) {
-    await message.reply("No trivia scores yet.");
-    return;
-  }
-  const lines = ["**Trivia Leaderboard**"];
-  rows.forEach((row, index) => lines.push(`${index + 1}. ${row.display_name || `<@${row.user_id}>`} — **${row.score}**`));
-  await message.reply(lines.join("\n"));
+  await message.reply(buildLeaderboardReply({
+    title: "Trivia leaderboard",
+    rows: rows.map(row => ({ userId: row.user_id, name: row.display_name, value: row.score })),
+    unit: "points",
+    emptyText: "No trivia scores yet.",
+    footer: "Game scores · This server",
+  }));
 }
 
 async function handleConfig(message, tokens, prefix) {
