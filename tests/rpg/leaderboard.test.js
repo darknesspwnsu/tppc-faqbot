@@ -193,7 +193,7 @@ describe("rpg leaderboard register", () => {
 
     expect(customLbMocks.fetchCustomLeaderboardEntry).toHaveBeenCalledWith({ leaderboardId: 2, participantInput: "123456789012345678" });
     expect(message.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      embeds: [expect.objectContaining({ title: "🏆 Shop", description: "<@123456789012345678> — **1 Class**" })],
+      embeds: [expect.objectContaining({ title: "🏆 Shop", description: "• <@123456789012345678> — **1 Class**" })],
       allowedMentions: { parse: [], repliedUser: false },
     }));
   });
@@ -709,6 +709,10 @@ describe("rpg leaderboard register", () => {
     expect(body).toContain("February's Fastest — **not set**");
     expect(body).toContain("This Week's Fastest");
     expect(body).toContain("Yesterday's Fastest");
+    const entries = message.reply.mock.lastCall[0].embeds[0].description.split("\n");
+    expect(entries).toHaveLength(4);
+    expect(entries.every(line => line.startsWith("• "))).toBe(true);
+    expect(entries.join("\n")).not.toMatch(/🥇|🥈|🥉|\*\*#\d/);
 
     vi.useRealTimers();
   });

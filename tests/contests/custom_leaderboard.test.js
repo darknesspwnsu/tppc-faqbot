@@ -96,7 +96,7 @@ describe("custom leaderboard directory", () => {
     const reply = await showDirectory([{ id: 1, name: "Test **board**", metric: "Wins", host_id: "123" }]);
     expect(reply.embeds[0]).toMatchObject({
       title: "🏆 Custom leaderboards",
-      description: "1 active leaderboard\n\nTest \\*\\*board\\*\\* — **Wins**",
+      description: "1 active leaderboard\n\n• Test \\*\\*board\\*\\* — **Wins**",
       footer: { text: "Custom leaderboards · This server" },
     });
     expect(reply.allowedMentions).toEqual({ parse: [], repliedUser: false });

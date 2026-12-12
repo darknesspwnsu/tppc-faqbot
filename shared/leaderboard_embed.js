@@ -22,14 +22,16 @@ function displayName(row, nameLimit) {
 }
 
 function rankMarker(rank, index) {
-  if (rank === false) return "";
+  if (rank === false) return "•";
   const actual = rank ?? index + 1;
   const numeric = /^(?:#\s*)?(\d+)$/.exec(String(actual));
   if (numeric) {
     const number = Number(numeric[1]);
     return MEDALS[number - 1] || `**#${numeric[1]}**`;
   }
-  return `**${literal(actual, 64)}**`;
+  const position = MEDALS[index] || `**#${index + 1}**`;
+  const label = literal(actual, 64);
+  return label ? `${position} **${label}**` : position;
 }
 
 export function buildLeaderboardReplies({

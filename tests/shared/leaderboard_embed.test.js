@@ -74,7 +74,14 @@ describe("leaderboard embeds", () => {
       { rank: "#889", name: "Trainer", value: 10 },
       { rank: false, name: "Fastest ever", valueText: "Trainer", detail: "Team Rocket · 1 move · 00:01" },
     ] });
-    expect(reply.embeds[0].description).toBe("**#889** Trainer — **10 points**\nFastest ever — **Trainer** · Team Rocket · 1 move · 00:01");
+    expect(reply.embeds[0].description).toBe("**#889** Trainer — **10 points**\n• Fastest ever — **Trainer** · Team Rocket · 1 move · 00:01");
+  });
+
+  it("keeps an entry marker when the source rank is a named category", () => {
+    const reply = buildLeaderboardReply({ title: "Speed Tower", rows: [
+      { rank: "Today's Fastest", name: "Trainer", valueText: "Floor 100" },
+    ] });
+    expect(reply.embeds[0].description).toBe("🥇 **Today's Fastest** Trainer — **Floor 100**");
   });
 
   it("keeps arbitrary custom metric labels literal and handles negative and fractional scores", () => {

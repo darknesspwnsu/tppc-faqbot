@@ -423,7 +423,9 @@ existing command exposure, channel rules, and limits. `/balance` remains private
 Yap counts messages separately and does not award wallet points.
 All leaderboards share a gold-accented embed layout with formatted values and a
 footer identifying the score type. Ranked lists use medals for the top three;
-Hall of Fame categories and individual participant lookups remain unranked.
+Speed Tower Hall of Fame categories, individual participant lookups, and the
+custom-board directory use circular bullets instead of invented ranks. Every
+entry starts with a medal, number, or bullet.
 Yap uses the 🗣️ speaking head icon. MarketPoll, training gyms, and the custom
 leaderboard directory use the same layout.
 
