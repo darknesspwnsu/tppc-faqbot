@@ -31,6 +31,7 @@ let pokedex = null; // { name: key }
 let pokedexLower = null; // { lowerName: entry }
 let pokedexNorm = null; // { normalizedKey: entry }
 let pokedexById = null; // { id: entry }
+let pokedexBaseNorm = null; // bare species aliases for explicitly mapped form 0 entries
 let evolutionCache = null; // { baseByName }
 
 async function ensureRpgCredentials(message, cmd) {
@@ -228,6 +229,7 @@ async function loadPokedexMap() {
   pokedexLower = {};
   pokedexNorm = {};
   pokedexById = {};
+  pokedexBaseNorm = {};
 
   for (const [name, key] of Object.entries(pokedex)) {
     const entry = { name, key };
@@ -241,6 +243,15 @@ async function loadPokedexMap() {
         pokedexById[id] = entry;
       }
     }
+  }
+
+  // Some species only have named forms in the map (e.g. Arceus (Normal)).
+  // Resolve their bare names to form 0 without duplicating the shared data or suggestions.
+  for (const entry of Object.values(pokedexById)) {
+    if (parseEntryKey(entry.key).form !== 0) continue;
+    const baseName = entry.name.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    const norm = normalizeKey(baseName);
+    if (norm && !pokedexNorm[norm]) pokedexBaseNorm[norm] = entry;
   }
 
   return pokedex;
@@ -257,6 +268,11 @@ export async function findPokedexEntry(queryRaw) {
   const tries = normalizeQueryVariants(queryRaw);
   for (const t of tries) {
     entry = pokedexNorm?.[t] || null;
+    if (entry) return { entry, suggestions: [] };
+  }
+
+  for (const t of tries) {
+    entry = pokedexBaseNorm?.[t] || null;
     if (entry) return { entry, suggestions: [] };
   }
 

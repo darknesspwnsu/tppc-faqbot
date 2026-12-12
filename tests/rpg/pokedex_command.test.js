@@ -69,7 +69,7 @@ vi.mock("../../rpg/rpg_client.js", () => ({
   },
 }));
 
-import { registerPokedex, handlePokedexInteraction } from "../../rpg/pokedex.js";
+import { registerPokedex, handlePokedexInteraction, findPokedexEntry } from "../../rpg/pokedex.js";
 import { ButtonBuilder, ButtonStyle } from "discord.js";
 
 function makeRegister() {
@@ -271,6 +271,54 @@ describe("rpg pokedex command", () => {
 
     const replyArg = message.reply.mock.calls[0][0];
     expect(replyArg).toContain("https://graphics.tppcrpg.net/xy/shiny/681M-1.gif");
+  });
+
+  it.each([
+    ["Normal", 0], ["Bug", 1], ["Dark", 2], ["Dragon", 3],
+    ["Electric", 4], ["Fighting", 5], ["Fire", 6], ["Flying", 7],
+    ["Ghost", 8], ["Grass", 9], ["Ground", 10], ["Ice", 11],
+    ["Poison", 12], ["Psychic", 13], ["Rock", 14], ["Steel", 15],
+    ["Water", 16], ["Fairy", 17],
+  ])("resolves Arceus (%s) independently of release status", async (type, form) => {
+    const { entry } = await findPokedexEntry(`Arceus (${type})`);
+    expect(entry).toEqual({ name: `Arceus (${type})`, key: `493-${form}` });
+  });
+
+  it.each([
+    ["Arceus", "Arceus (Normal)", "493-0"],
+    ["Zacian", "Zacian (Hero)", "888-0"],
+    ["Aegislash", "Aegislash (Shield)", "681-0"],
+    ["Charizard", "Charizard", "006-0"],
+  ])("resolves bare %s to its default form", async (query, name, key) => {
+    const { entry } = await findPokedexEntry(query);
+    expect(entry).toEqual({ name, key });
+  });
+
+  it.each([
+    ["Arceus Ice", 11, "normal", "xy", "M"],
+    ["Arceus (Ice)", 11, "normal", "xy", "M"],
+    ["Arceus", 0, "normal", "xy", "M"],
+    ["ShinyArceus Ice F", 11, "shiny", "xy", "F"],
+    ["Arceus (Ice) bw", 11, "normal", "blackwhite", "M"],
+  ])("returns the requested sprite for %s", async (query, form, variant, library, gender) => {
+    const register = makeRegister();
+    registerPokedex(register);
+    const handler = getHandler(register, "!sprite");
+    const suffix = form ? `-${form}` : "";
+    storageMocks.getPokedexEntry.mockResolvedValueOnce(null);
+    rpgMocks.fetchPage.mockResolvedValueOnce(
+      `<td class="iBox"><div style="background-image:url('//graphics.tppcrpg.net/xy/${variant}/493M${suffix}.gif')"><p>${variant}</p></div></td>`
+    );
+
+    const message = makeMessage();
+    await handler({ message, rest: query });
+
+    expect(rpgMocks.fetchPage).toHaveBeenCalledWith(
+      `https://www.tppcrpg.net/pokedex_entry.php?id=493&t=${form}`
+    );
+    expect(message.reply).toHaveBeenCalledWith(
+      `https://graphics.tppcrpg.net/${library}/${variant}/493${gender}${suffix}.gif`
+    );
   });
 
   it("applies sprite library and gender options in any order", async () => {
