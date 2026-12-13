@@ -15,4 +15,5 @@ export const LEADERBOARD_ICONS = Object.freeze({
   roulette: "🎰",
   roulette_weekly: "🎰",
   pokemon: "🐲",
+  faction: "🚩",
 });

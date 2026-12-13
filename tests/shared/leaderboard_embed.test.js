@@ -63,7 +63,8 @@ describe("leaderboard embeds", () => {
 
   it("uses the type's icon independently of the board title and keeps the trophy fallback", () => {
     expect(buildLeaderboardReply({ title: "History", leaderboardType: "speedtower", rows: [] }).embeds[0].title).toBe("⏱️ History");
-    for (const leaderboardType of [undefined, "unknown", "faction", "toString"]) {
+    expect(buildLeaderboardReply({ title: "Faction", leaderboardType: "faction", rows: [] }).embeds[0].title).toBe("🚩 Faction");
+    for (const leaderboardType of [undefined, "unknown", "toString"]) {
       expect(buildLeaderboardReply({ title: "Trivia", leaderboardType, rows: [] }).embeds[0].title).toBe("🏆 Trivia");
     }
     expect(buildLeaderboardReply({ title: "Override", leaderboardType: "speedtower", icon: "✨", rows: [] }).embeds[0].title).toBe("✨ Override");

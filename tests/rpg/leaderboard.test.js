@@ -237,7 +237,7 @@ describe("rpg leaderboard register", () => {
 
   it.each([
     ["ssanne", "🛳️"], ["tc", "🧤"], ["roulette", "🎰"], ["speedtower", "⏱️"],
-    ["trainers", "🥊"], ["faction", "🏆"], ["pokemon", "🐲"],
+    ["trainers", "🥊"], ["faction", "🚩"], ["pokemon", "🐲"],
   ])("keeps an empty %s result in the shared embed with its configured icon", async (rest, icon) => {
     process.env.RPG_USERNAME = "user";
     process.env.RPG_PASSWORD = "pass";
@@ -352,7 +352,7 @@ describe("rpg leaderboard register", () => {
     await handler({ message, rest: "faction" });
 
     const body = replyText(message);
-    expect(body).toContain("🏆 Top Trainers by Faction");
+    expect(body).toContain("🚩 Top Trainers by Faction");
     expect(body).toContain("GratzMatt Gym");
     expect(body).toContain("Team Galactic");
   });

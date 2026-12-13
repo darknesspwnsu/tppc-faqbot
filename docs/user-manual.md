@@ -447,7 +447,8 @@ leaderboard directory use the same layout.
 | Training Challenge | 🧤 |
 | Battle Roulette, including weekly | 🎰 |
 | Pokémon / Poke | 🐲 |
-| Faction and unlisted boards, including custom boards | 🏆 (fallback) |
+| Faction | 🚩 |
+| Unlisted boards, including custom boards | 🏆 (fallback) |
 
 Challenge history uses the same icon as its challenge.
 
