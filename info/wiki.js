@@ -18,6 +18,17 @@ function titleToWikiUrl(title) {
   return `https://wiki.tppc.info/${encodeURIComponent(slug)}`;
 }
 
+// Use the resolved Pokédex name, rather than the user's query or the static
+// search index, so new entries inherit wiki links without another title list.
+export function pokemonWikiUrl(pokedexName) {
+  const species = String(pokedexName ?? "").trim()
+    .replace(/(?:\s*\([^)]*\))+\s*$/, "").trim();
+  if (!species) return null;
+  // The wiki groups Unown letters together and omits the period in Mime Jr.
+  const title = species.replace(/^Unown[A-Z!?]$/i, "Unown").replace(/\.$/, "");
+  return titleToWikiUrl(title);
+}
+
 export function createWikiService(opts = {}) {
   const maxResults = Number(opts.maxResults ?? process.env.WIKI_MAX_RESULTS ?? 8);
   const titlesPath =

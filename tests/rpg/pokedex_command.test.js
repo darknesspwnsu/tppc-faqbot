@@ -146,6 +146,11 @@ describe("rpg pokedex command", () => {
     const replyArg = message.reply.mock.calls[0][0];
     expect(replyArg.embeds[0].title).toContain("Aegislash");
     expect(replyArg.embeds[0].thumbnail.url).toContain("shiny/681M-1.gif");
+    expect(replyArg.embeds[0].url).toBe("https://www.tppcrpg.net/pokedex_entry.php?id=681&t=1");
+    expect(replyArg.components).toEqual([{
+      type: 1,
+      components: [{ type: 2, style: ButtonStyle.Link, label: "TPPC Wiki", url: "https://wiki.tppc.info/Aegislash" }],
+    }]);
     const hpField = replyArg.embeds[0].fields.find((f) => f.name === "HP");
     expect(hpField.value).toContain("(+5)");
   });
@@ -762,6 +767,10 @@ describe("rpg pokedex command", () => {
     expect(embed.thumbnail.url).toBe("https://graphics.tppcrpg.net/xy/shiny/681M-1.gif");
     expect(embed.footer.text).toContain("Total excludes modifiers");
     expect(replyArg.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    expect(replyArg.components).toEqual([{
+      type: 1,
+      components: [{ type: 2, style: ButtonStyle.Link, label: "TPPC Wiki", url: "https://wiki.tppc.info/Aegislash" }],
+    }]);
   });
 
   it.each([
@@ -783,12 +792,14 @@ describe("rpg pokedex command", () => {
     const message = makeMessage();
     await getHandler(register, "!stats")({ message, rest: query });
 
-    const embed = message.reply.mock.calls[0][0].embeds[0];
+    const reply = message.reply.mock.calls[0][0];
+    const embed = reply.embeds[0];
     expect(embed.fields[0].value).toBe(hp);
     expect(embed.fields.at(-1)).toEqual({ name: "Base stat total", value: "**318**" });
     expect(embed.title).toBe(`#001 - ${query}`);
     if (footer) expect(embed.footer.text).toContain(footer);
     else expect(embed).not.toHaveProperty("footer");
+    expect(reply.components[0].components[0].url).toBe("https://wiki.tppc.info/Bulbasaur");
     expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
   });
 

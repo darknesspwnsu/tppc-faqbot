@@ -23,6 +23,7 @@ import { createRpgClientFactory } from "./client_factory.js";
 import { requireRpgCredentials } from "./credentials.js";
 import { getPokedexEntry, upsertPokedexEntry } from "./storage.js";
 import { buildInfoReply } from "../shared/info_embed.js";
+import { pokemonWikiUrl } from "../info/wiki.js";
 
 const POKEDEX_PATH = path.resolve("data/pokedex_map.json");
 const POKEDEX_TTL_MS = 30 * 24 * 60 * 60_000;
@@ -518,6 +519,14 @@ function buildPokedexEmbed({ title, url, stats, types, spriteUrl, variant }) {
   return embed;
 }
 
+function pokedexWikiComponents(entry) {
+  const url = pokemonWikiUrl(entry.name);
+  return url ? [{
+    type: 1,
+    components: [{ type: 2, style: ButtonStyle.Link, label: "TPPC Wiki", url }],
+  }] : [];
+}
+
 function formatVariantLabel(variant) {
   if (!variant || variant === "normal") return "";
   return variant[0].toUpperCase() + variant.slice(1);
@@ -754,7 +763,7 @@ export function registerPokedex(register) {
           const baseLabel = baseName && baseName !== entry.name ? ` (Base: ${baseName})` : "";
           embed.fields.push({ name: `Egg Time${baseLabel}`, value: eggValue });
         }
-        await message.reply({ embeds: [embed] });
+        await message.reply({ embeds: [embed], components: pokedexWikiComponents(entry) });
       } catch (err) {
         console.error("[rpg] pokedex fetch failed:", err);
         await message.reply("❌ Failed to fetch pokedex entry. Please try again later.");
@@ -857,7 +866,7 @@ export function registerPokedex(register) {
         if (Number.isFinite(total)) {
           fields.push({ name: "Base stat total", value: `**${total}**` });
         }
-        await message.reply(buildInfoReply({
+        const reply = buildInfoReply({
           title,
           url,
           color: 0x2b2d31,
@@ -866,7 +875,8 @@ export function registerPokedex(register) {
           footer: variant !== "normal"
             ? `${formatVariantLabel(variant)} modifiers shown in parentheses · Total excludes modifiers`
             : undefined,
-        }));
+        });
+        await message.reply({ ...reply, components: pokedexWikiComponents(entry) });
       } catch (err) {
         console.error("[rpg] pokedex stats failed:", err);
         await message.reply("❌ Failed to fetch stats. Please try again later.");

@@ -249,6 +249,7 @@ Find TPPC RPG trainer IDs by name.
 Fetches TPPC pokedex info (stats, types, egg groups, sprites, breeding time).
 - Supports forms and modifiers (shiny/dark/golden), including Mega and regional forms.
 - Shows egg time based on base evolution.
+- The title opens the RPG entry; a **TPPC Wiki** button below the card opens the species' wiki page, shared by forms and shiny/dark/golden variants.
  - Accepts numeric dex input (example: `!pokedex 123`).
  - Some sprite libraries have limited coverage (e.g., HGSS up to #493, Black/White up to #649).
 
@@ -261,7 +262,9 @@ Returns a TPPC sprite URL.
 - If the requested library lacks coverage, you’ll get a helpful error.
 
 ### `!stats <pokemon>`
-Returns stats only (text). Includes total base stats (unmodified).
+Shows a stats card with total base stats (unmodified), a title linking to the RPG entry, and a **TPPC Wiki** button below.
+Wiki links are generated from matched species names without a separate link list;
+future entries recognized by the Pokédex lookup get them automatically once their wiki pages exist.
 
 ### `!eggtime <pokemon>` (aliases: `!egg`, `!eggtimes`, `!breedtime`, `!breedtimes`)
 Returns breeding time (normal + Power Plant).
