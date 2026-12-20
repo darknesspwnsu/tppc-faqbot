@@ -107,16 +107,20 @@ function monthlyFirstWindow({ year, month, timeZone }) {
   return { start, end };
 }
 
-function weeklyWindow({ now, weekday, timeZone, durationDays = 1 }) {
+function weeklyWindow({ now, weekday, timeZone, durationDays = 1, weekOffset = 0 }) {
   const parts = getZonedDateParts(now, timeZone);
   const currentWeekday = weekdayIndex(parts.weekday);
-  const delta = (weekday - currentWeekday + 7) % 7;
-  const base = zonedTimeToUtc(
-    { year: parts.year, month: parts.month, day: parts.day, hour: 0, minute: 0 },
+  const daysSinceStart = (currentWeekday - weekday + 7) % 7;
+  const startDay = parts.day - daysSinceStart + weekOffset * 7;
+  // Use local calendar dates so both boundaries stay at midnight through DST.
+  const start = zonedTimeToUtc(
+    { year: parts.year, month: parts.month, day: startDay, hour: 0, minute: 0 },
     timeZone
   );
-  const start = new Date(base.getTime() + delta * 24 * 60 * 60_000);
-  const end = new Date(start.getTime() + durationDays * 24 * 60 * 60_000);
+  const end = zonedTimeToUtc(
+    { year: parts.year, month: parts.month, day: startDay + durationDays, hour: 0, minute: 0 },
+    timeZone
+  );
   return { start, end };
 }
 
@@ -247,9 +251,7 @@ export function computeNextStart(event, now = new Date()) {
       return monthlyFirstWindow({ year: nextYear, month: nextMonth, timeZone }).start;
     }
     case "weekly": {
-      const window = weeklyWindow({ now, weekday: event.weekday ?? 0, timeZone });
-      if (nowMs < window.start.getTime()) return window.start;
-      return new Date(window.start.getTime() + 7 * 24 * 60 * 60_000);
+      return weeklyWindow({ now, weekday: event.weekday ?? 0, timeZone, weekOffset: 1 }).start;
     }
     case "fixed_date": {
       const window = fixedDateWindow({

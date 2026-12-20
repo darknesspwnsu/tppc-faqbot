@@ -6,6 +6,8 @@
 import { logger } from "../shared/logger.js";
 import { metrics } from "../shared/metrics.js";
 
+const MAX_RPG_REDIRECTS = 5;
+
 let rpgFetchQueue = Promise.resolve();
 
 function withRpgLock(fn) {
@@ -182,6 +184,7 @@ export class RpgClient {
         headers: {},
         body: null,
         allowLoginRetry: true,
+        redirectsRemaining: MAX_RPG_REDIRECTS,
       });
     });
   }
@@ -202,6 +205,7 @@ export class RpgClient {
         headers,
         body,
         allowLoginRetry: true,
+        redirectsRemaining: MAX_RPG_REDIRECTS,
       });
     });
   }
@@ -211,6 +215,13 @@ export class RpgClient {
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers?.get?.("location");
+      if (location && ctx.redirectsRemaining <= 0) {
+        logger.error("rpg.fetch.error", {
+          status: res.status,
+          reason: "redirect-limit",
+        });
+        throw new Error(`RPG fetch exceeded redirect limit (${MAX_RPG_REDIRECTS}).`);
+      }
       if (location && /login\.php/i.test(location) && ctx.allowLoginRetry) {
         await this.login({ force: true });
         const retry = await this._fetch(ctx.pathOrUrl, {
@@ -218,7 +229,11 @@ export class RpgClient {
           headers: ctx.headers,
           body: ctx.body,
         });
-        return this._resolveResponse(retry, { ...ctx, allowLoginRetry: false });
+        return this._resolveResponse(retry, {
+          ...ctx,
+          allowLoginRetry: false,
+          redirectsRemaining: ctx.redirectsRemaining - 1,
+        });
       }
 
       if (location) {
@@ -229,6 +244,7 @@ export class RpgClient {
           headers: {},
           body: null,
           allowLoginRetry: false,
+          redirectsRemaining: ctx.redirectsRemaining - 1,
         });
       }
 

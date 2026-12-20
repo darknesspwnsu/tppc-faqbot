@@ -20,10 +20,11 @@ const EVENT_NOTIFY_DELAY_MS = 1000;
 const MAX_TIMEOUT_MS = 2_000_000_000; // setTimeout limit safety
 const ADMIN_ANNOUNCEMENT_EVENT_ID = "discord_announcements";
 const SUBSCRIPTION_SNAPSHOT_INTERVAL_MS = 60 * 60_000;
-const PROMO_ANNOUNCE_RETRY_MS = 15 * 60_000;
+const PROMO_ANNOUNCE_MAX_ATTEMPTS = 4;
+const PROMO_ANNOUNCE_RETRY_DELAYS_MS = [30, 60, 120].map((minutes) => minutes * 60_000);
 const SPECIAL_DAY_RETRY_MS = 15 * 60_000;
 
-const pendingWeeklyPromoAnnouncements = new Set(); // startMs
+const weeklyPromoAnnouncements = new Map(); // startMs -> bounded attempt state
 
 function mention(id) {
   return `<@${id}>`;
@@ -36,7 +37,7 @@ function sleep(ms) {
 function scheduleTimeout(fn, delayMs) {
   const delay = Number.isFinite(delayMs) ? delayMs : 0;
   const safeDelay = delay > MAX_TIMEOUT_MS ? MAX_TIMEOUT_MS : Math.max(0, delay);
-  setTimeout(fn, safeDelay);
+  return setTimeout(fn, safeDelay);
 }
 
 async function listSubscriptions(userId) {
@@ -203,10 +204,10 @@ async function wasNotified({ eventId, startMs, targetType, targetId, channelId }
       AND start_ms = ?
       AND target_type = ?
       AND target_id = ?
-      AND (channel_id <=> ?)
+      AND COALESCE(channel_id, '') = ?
     LIMIT 1
   `,
-    [String(eventId), Number(startMs), String(targetType), String(targetId), channelId ? String(channelId) : null]
+    [String(eventId), Number(startMs), String(targetType), String(targetId), channelId ? String(channelId) : ""]
   );
   return !!rows?.length;
 }
@@ -225,7 +226,8 @@ async function recordNotification({ eventId, startMs, targetType, targetId, guil
       String(targetType),
       String(targetId),
       guildId ? String(guildId) : null,
-      channelId ? String(channelId) : null,
+      // channel_id is part of the primary key, including for DM notifications.
+      channelId ? String(channelId) : "",
     ]
   );
 }
@@ -302,32 +304,122 @@ function getPromoAnnouncementGuildIds(client) {
   return [...ids];
 }
 
-function scheduleWeeklyPromoRetry({ client, event, start, end, source }) {
-  const key = start.getTime();
-  if (pendingWeeklyPromoAnnouncements.has(key)) return;
-  if (Date.now() >= end.getTime()) return;
-  pendingWeeklyPromoAnnouncements.add(key);
-  scheduleTimeout(async () => {
-    pendingWeeklyPromoAnnouncements.delete(key);
+function scheduleWeeklyPromoRetry({ client, event, start, end, source }, state) {
+  if (state.timer || state.terminal || state.complete) return;
+  if (state.nextAttemptAtMs >= end.getTime() || Date.now() >= end.getTime()) return;
+  state.timer = scheduleTimeout(async () => {
+    state.timer = null;
     await attemptWeeklyPromoAnnouncement({ client, event, start, end, source: source || "retry" });
-  }, PROMO_ANNOUNCE_RETRY_MS);
+  }, Math.max(0, state.nextAttemptAtMs - Date.now()));
 }
 
 async function attemptWeeklyPromoAnnouncement({ client, event, start, end, source }) {
   if (Date.now() >= end.getTime()) return false;
-  const exists = await hasOccurrence(event.id, start.getTime());
-  if (exists) return true;
-
-  const guildIds = getPromoAnnouncementGuildIds(client);
-  const res = await refreshPromoForGuilds(guildIds, "event");
-  if (!res?.ok) return false;
-  if (res?.unchangedStaleGuilds?.length) {
-    scheduleWeeklyPromoRetry({ client, event, start, end, source });
+  const key = start.getTime();
+  // Expired windows cannot retain timers or reset the current week's allowance.
+  for (const [oldKey, oldState] of weeklyPromoAnnouncements) {
+    if (oldState.endMs <= Date.now() && !oldState.active) {
+      if (oldState.timer) clearTimeout(oldState.timer);
+      weeklyPromoAnnouncements.delete(oldKey);
+    }
+  }
+  let state = weeklyPromoAnnouncements.get(key);
+  if (!state) {
+    state = {
+      attempts: 0, nextAttemptAtMs: 0,
+      timer: null, active: false, terminal: false, complete: false, endMs: end.getTime(),
+    };
+    weeklyPromoAnnouncements.set(key, state);
+  }
+  if (state.complete) return true;
+  if (state.active || state.terminal || state.attempts >= PROMO_ANNOUNCE_MAX_ATTEMPTS) return false;
+  if (Date.now() < state.nextAttemptAtMs) {
+    scheduleWeeklyPromoRetry({ client, event, start, end, source }, state);
     return false;
   }
+  if (state.timer) clearTimeout(state.timer);
+  state.timer = null;
+  state.active = true;
+  state.attempts += 1;
+  let announced = false;
+  let cooldown = false;
+  let retryAtMs = 0;
+  try {
+    const exists = await hasOccurrence(event.id, key);
+    if (exists) {
+      let delivered = true;
+      for (const { channelId } of getAnnouncementChannels(client)) {
+        if (!(await wasNotified({
+          eventId: event.id,
+          startMs: key,
+          targetType: "channel",
+          targetId: channelId,
+          channelId,
+        }))) {
+          delivered = false;
+          break;
+        }
+      }
+      if (delivered) {
+        announced = true;
+        return true;
+      }
+    }
 
-  await announceEvent({ client, event, start, end, source });
-  return true;
+    const guildIds = getPromoAnnouncementGuildIds(client);
+    const res = await refreshPromoForGuilds(guildIds, "event");
+    retryAtMs = Number.isFinite(res?.retryAtMs) ? res.retryAtMs : 0;
+    if (!res?.ok && res?.reason === "cooldown") {
+      // The shared refresh gate made no request; preserve the event attempt slot.
+      state.attempts -= 1;
+      cooldown = true;
+      // A missing or expired deadline must not create an immediate retry loop.
+      if (retryAtMs <= Date.now()) state.terminal = true;
+      return false;
+    }
+    if (!res?.ok && ["retry-limit", "missing-credentials", "no-guilds"].includes(res?.reason)) {
+      state.terminal = true;
+      return false;
+    }
+    if (!res?.ok || res?.unchangedStaleGuilds?.length) return false;
+    // A refresh can span rollover; do not announce the next week's prize here.
+    if (Date.now() >= end.getTime()) return false;
+
+    const result = await announceEvent({
+      client,
+      event,
+      start,
+      end,
+      source,
+      requireAllChannelsBeforeRecord: true,
+    });
+    announced = !!result?.ok;
+    return announced;
+  } catch (err) {
+    logger.warn("events.promo.announce.failed", {
+      startMs: key,
+      source,
+      error: logger.serializeError(err),
+    });
+    return false;
+  } finally {
+    state.active = false;
+    state.complete = announced;
+    if (!announced && !state.terminal) {
+      if (state.attempts >= PROMO_ANNOUNCE_MAX_ATTEMPTS) {
+        state.terminal = true;
+        logger.warn("events.promo.retry.exhausted", { startMs: key, attempts: state.attempts });
+      } else {
+        const delay = cooldown
+          ? PROMO_ANNOUNCE_RETRY_DELAYS_MS[0]
+          : PROMO_ANNOUNCE_RETRY_DELAYS_MS[Math.max(0, state.attempts - 1)];
+        state.nextAttemptAtMs = cooldown
+          ? retryAtMs
+          : Math.max(Date.now() + delay, retryAtMs);
+        scheduleWeeklyPromoRetry({ client, event, start, end, source }, state);
+      }
+    }
+  }
 }
 
 function isAdminAnnouncementChannel(message) {
@@ -431,9 +523,10 @@ async function notifySubscribers({ client, event, start, end }) {
 
 async function notifyChannels({ client, event, start, end }) {
   const channels = getAnnouncementChannels(client);
-  if (!channels.length) return { attempted: 0, sent: 0 };
+  if (!channels.length) return { attempted: 0, sent: 0, alreadyNotified: 0 };
   const promoByGuild = new Map();
   let sent = 0;
+  let alreadyNotified = 0;
 
   for (const { guildId, channelId } of channels) {
     try {
@@ -444,7 +537,10 @@ async function notifyChannels({ client, event, start, end }) {
         targetId: channelId,
         channelId,
       });
-      if (already) continue;
+      if (already) {
+        alreadyNotified += 1;
+        continue;
+      }
       const channel = await client.channels.fetch(channelId);
       if (!channel || typeof channel.send !== "function") continue;
       let promo = null;
@@ -456,7 +552,6 @@ async function notifyChannels({ client, event, start, end }) {
       }
       const content = buildEventMessage(event, start, end, { promo });
       await channel.send(content);
-      sent += 1;
       await recordNotification({
         eventId: event.id,
         startMs: start.getTime(),
@@ -465,6 +560,7 @@ async function notifyChannels({ client, event, start, end }) {
         guildId,
         channelId,
       });
+      sent += 1;
     } catch (err) {
       logger.warn("events.channel.failed", {
         eventId: event.id,
@@ -474,7 +570,7 @@ async function notifyChannels({ client, event, start, end }) {
       });
     }
   }
-  return { attempted: channels.length, sent };
+  return { attempted: channels.length, sent, alreadyNotified };
 }
 
 async function announceEvent({
@@ -484,18 +580,28 @@ async function announceEvent({
   end,
   source,
   requireChannelSuccessBeforeRecord = false,
+  requireAllChannelsBeforeRecord = false,
 }) {
-  if (!requireChannelSuccessBeforeRecord) {
+  if (!requireChannelSuccessBeforeRecord && !requireAllChannelsBeforeRecord) {
     await recordOccurrence({ eventId: event.id, startMs: start.getTime(), endMs: end.getTime(), source });
     await notifySubscribers({ client, event, start, end });
     await notifyChannels({ client, event, start, end });
     return { ok: true, reason: "announced" };
   }
 
-  // For special days, only mark occurrence after at least one channel post succeeds.
+  // Only mark protected occurrences after their required channel delivery succeeds.
   const channelResult = await notifyChannels({ client, event, start, end });
   await notifySubscribers({ client, event, start, end });
-  if ((channelResult?.sent || 0) < 1) {
+  if (requireAllChannelsBeforeRecord &&
+      channelResult.sent + channelResult.alreadyNotified < channelResult.attempted) {
+    logger.warn("events.channel_send.incomplete", {
+      eventId: event.id,
+      startMs: start.getTime(),
+      ...channelResult,
+    });
+    return { ok: false, reason: "incomplete_channel_delivery", channelResult };
+  }
+  if (requireChannelSuccessBeforeRecord && (channelResult?.sent || 0) < 1) {
     logger.warn("events.special_day.channel_send.none", {
       eventId: event.id,
       startMs: start.getTime(),
@@ -1072,6 +1178,14 @@ export const __testables = {
   isAdminAnnouncementChannel,
   buildAdminAnnouncementPayload,
   forwardAdminAnnouncement,
+  attemptWeeklyPromoAnnouncement,
+  resetWeeklyPromoAnnouncements() {
+    for (const state of weeklyPromoAnnouncements.values()) {
+      if (state.timer) clearTimeout(state.timer);
+    }
+    weeklyPromoAnnouncements.clear();
+  },
+  checkScheduledEvents,
   notifyChannels,
   announceEvent,
   checkRadioTowerEvent,

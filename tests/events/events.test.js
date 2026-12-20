@@ -1,18 +1,24 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { dbExecute, loadSpecialDaysMock, detectRadioTowerMock } = vi.hoisted(() => ({
+const { dbExecute, loadSpecialDaysMock, detectRadioTowerMock, refreshPromoMock, getPromoMock } = vi.hoisted(() => ({
   dbExecute: vi.fn(async () => [[]]),
   loadSpecialDaysMock: vi.fn(async () => ({
     defaults: { timezone: "America/New_York", announceHour: 0, announceMinute: 0 },
     days: [],
   })),
   detectRadioTowerMock: vi.fn(async () => false),
+  refreshPromoMock: vi.fn(),
+  getPromoMock: vi.fn(),
 }));
 vi.mock("../../db.js", () => ({ getDb: vi.fn(() => ({ execute: dbExecute })) }));
 vi.mock("../../shared/metrics.js", () => ({
   metrics: { incrementSchedulerRun: vi.fn(), increment: vi.fn() },
 }));
 vi.mock("../../shared/dm.js", () => ({ sendDm: vi.fn(async () => ({ ok: true })) }));
+vi.mock("../../tools/promo.js", () => ({
+  refreshPromoForGuilds: refreshPromoMock,
+  getPromoForGuild: getPromoMock,
+}));
 vi.mock("../../configs/rpg_event_channels.js", () => ({ RPG_EVENT_CHANNELS_BY_GUILD: {} }));
 vi.mock("../../configs/admin_announcement_channels.js", () => ({
   ADMIN_ANNOUNCEMENT_CHANNELS_BY_GUILD: { "329934860388925442": ["779468797009985576"] },
@@ -59,6 +65,7 @@ vi.mock("../../events/special_days.js", async () => {
 
 import { __testables, registerEvents } from "../../events/events.js";
 import { RPG_EVENT_CHANNELS_BY_GUILD } from "../../configs/rpg_event_channels.js";
+import { RPG_EVENTS } from "../../configs/rpg_events.js";
 
 beforeEach(() => {
   dbExecute.mockReset();
@@ -70,10 +77,379 @@ beforeEach(() => {
   });
   detectRadioTowerMock.mockReset();
   detectRadioTowerMock.mockResolvedValue(false);
+  refreshPromoMock.mockResolvedValue({ ok: true, promo: "DarkBeldum", unchangedStaleGuilds: [] });
+  getPromoMock.mockResolvedValue("DarkBeldum");
   for (const guildId of Object.keys(RPG_EVENT_CHANNELS_BY_GUILD)) {
     delete RPG_EVENT_CHANNELS_BY_GUILD[guildId];
   }
   vi.useRealTimers();
+});
+
+describe("weekly promo announcements", () => {
+  const start = new Date("2026-12-13T05:00:00Z");
+  const end = new Date("2026-12-20T05:00:00Z");
+
+  function setup({ occurrence = false, deliveredChannels = [], channelIds = ["c1"], subscribers = [], windowStart = start, windowEnd = end } = {}) {
+    const state = { occurrence, deliveredChannels: new Set(deliveredChannels), deliveredUsers: new Set() };
+    dbExecute.mockImplementation(async (sql, params = []) => {
+      if (sql.includes("SELECT user_id FROM event_subscriptions")) {
+        return [subscribers.map((user_id) => ({ user_id }))];
+      }
+      if (sql.includes("FROM event_occurrences")) {
+        return [state.occurrence ? [{ present: 1 }] : []];
+      }
+      if (sql.includes("FROM event_notifications")) {
+        if (params[2] === "user") {
+          return [state.deliveredUsers.has(`${params[3]}|${params[4]}`) ? [{ present: 1 }] : []];
+        }
+        const notified = sql.includes("target_type = 'channel'")
+          ? state.deliveredChannels.size > 0
+          : state.deliveredChannels.has(params[3]);
+        return [notified ? [{ present: 1 }] : []];
+      }
+      if (sql.includes("INSERT IGNORE INTO event_notifications") && params[2] === "channel") {
+        state.deliveredChannels.add(params[3]);
+      }
+      if (sql.includes("INSERT IGNORE INTO event_notifications") && params[2] === "user") {
+        // MySQL coerces a null channel in this primary key to an empty string.
+        state.deliveredUsers.add(`${params[3]}|${params[5] ?? ""}`);
+      }
+      if (sql.includes("INSERT IGNORE INTO event_occurrences")) state.occurrence = true;
+      return [[]];
+    });
+    RPG_EVENT_CHANNELS_BY_GUILD.g1 = channelIds;
+    const sends = Object.fromEntries(channelIds.map((id) => [id, vi.fn(async () => ({}))]));
+    const client = {
+      guilds: { cache: new Map([["g1", { id: "g1" }]]) },
+      channels: { fetch: vi.fn(async (id) => ({ send: sends[id] })) },
+      users: { fetch: vi.fn(async (id) => ({ id })) },
+    };
+    const attempt = () => __testables.attemptWeeklyPromoAnnouncement({
+      client, event: { id: "weekly_promo", name: "Weekly Promo Refresh" }, start: windowStart, end: windowEnd, source: "test",
+    });
+    return { state, sends, client, attempt };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-13T17:00:00Z"));
+    __testables.resetWeeklyPromoAnnouncements();
+  });
+
+  afterEach(() => {
+    __testables.resetWeeklyPromoAnnouncements();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it("catches up the current promo week when the scheduler starts midweek", async () => {
+    const { state, sends, client } = setup();
+    const event = { id: "weekly_promo", name: "Weekly Promo Refresh", kind: "weekly", weekday: 0 };
+    RPG_EVENTS.push(event);
+    vi.setSystemTime(new Date("2026-12-17T17:00:00Z"));
+    try {
+      await __testables.checkScheduledEvents(client, "startup");
+
+      expect(sends.c1).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("**DarkBeldum**"));
+      expect(state.occurrence).toBe(true);
+      const occurrenceInsert = dbExecute.mock.calls.find(([sql]) =>
+        sql.includes("INSERT IGNORE INTO event_occurrences")
+      );
+      expect(occurrenceInsert[1]).toEqual(["weekly_promo", start.getTime(), end.getTime(), "startup"]);
+    } finally {
+      RPG_EVENTS.splice(RPG_EVENTS.indexOf(event), 1);
+    }
+  });
+
+  it.each(["fetch-error", "empty"])("retries a %s refresh and announces DarkBeldum", async (reason) => {
+    const { state, sends, attempt } = setup();
+    refreshPromoMock.mockResolvedValueOnce({ ok: false, reason });
+
+    expect(await attempt()).toBe(false);
+    expect(state.occurrence).toBe(false);
+    expect(sends.c1).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(refreshPromoMock).toHaveBeenCalledTimes(2);
+    expect(sends.c1).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("**DarkBeldum**"));
+    expect(state.occurrence).toBe(true);
+  });
+
+  it.each(["retry-limit", "missing-credentials", "no-guilds"])("stops the week's retry chain on %s", async (reason) => {
+    const { sends, attempt } = setup();
+    refreshPromoMock.mockResolvedValue({ ok: false, reason, retryAtMs: end.getTime() });
+
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(await attempt()).toBe(false);
+
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+    expect(sends.c1).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("limits an always-failing announcement to four attempts with increasing delays", async () => {
+    const { attempt } = setup();
+    refreshPromoMock.mockResolvedValue({ ok: false, reason: "fetch-error" });
+
+    expect(await attempt()).toBe(false);
+    for (const [index, minutes] of [30, 60, 120].entries()) {
+      for (let call = 0; call < 5; call += 1) expect(await attempt()).toBe(false);
+      expect(refreshPromoMock).toHaveBeenCalledTimes(index + 1);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(minutes * 60_000 - 1);
+      expect(await attempt()).toBe(false);
+      expect(refreshPromoMock).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(refreshPromoMock).toHaveBeenCalledTimes(index + 2);
+    }
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    for (let call = 0; call < 5; call += 1) expect(await attempt()).toBe(false);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("also bounds Discord delivery failures without repeating successful channels", async () => {
+    const { sends, attempt } = setup({ channelIds: ["c1", "c2"] });
+    sends.c2.mockRejectedValue(new Error("Discord unavailable"));
+
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync((30 + 60 + 120) * 60_000);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(sends.c2).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("defers shared refresh cooldowns without consuming an actual attempt", async () => {
+    const { attempt } = setup();
+    const retryAtMs = Date.now() + 45 * 60_000;
+    refreshPromoMock.mockResolvedValue({ ok: false, reason: "fetch-error" });
+    refreshPromoMock.mockResolvedValueOnce({ ok: false, reason: "cooldown", retryAtMs });
+
+    expect(await attempt()).toBe(false);
+    for (let call = 0; call < 5; call += 1) expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync(45 * 60_000 - 1);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync((30 + 60 + 120) * 60_000);
+
+    expect(refreshPromoMock).toHaveBeenCalledTimes(5);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("respects a later retry deadline returned with a fetch failure", async () => {
+    const { sends, attempt } = setup();
+    refreshPromoMock.mockResolvedValueOnce({
+      ok: false, reason: "fetch-error", retryAtMs: Date.now() + 2 * 60 * 60_000,
+    });
+
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000 - 1);
+    expect(await attempt()).toBe(false);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([undefined, 0, Infinity])("stops a cooldown with an invalid retry deadline (%s)", async (retryAtMs) => {
+    const { attempt } = setup();
+    refreshPromoMock.mockResolvedValue({ ok: false, reason: "cooldown", retryAtMs });
+
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(await attempt()).toBe(false);
+
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts the next promo week with a fresh allowance", async () => {
+    const { attempt } = setup();
+    refreshPromoMock.mockResolvedValue({ ok: false, reason: "fetch-error" });
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync((30 + 60 + 120) * 60_000);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(4);
+
+    vi.setSystemTime(new Date("2026-12-20T17:00:00Z"));
+    const nextWeek = setup({
+      windowStart: end, windowEnd: new Date("2026-12-27T05:00:00Z"),
+    });
+    refreshPromoMock.mockResolvedValue({ ok: true, promo: "DarkBeldum", unchangedStaleGuilds: [] });
+
+    expect(await nextWeek.attempt()).toBe(true);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(5);
+    expect(nextWeek.sends.c1).toHaveBeenCalledTimes(1);
+    expect(nextWeek.state.occurrence).toBe(true);
+  });
+
+  it("waits for a stale promo to change before announcing", async () => {
+    const { state, sends, attempt } = setup();
+    refreshPromoMock.mockResolvedValueOnce({ ok: true, unchangedStaleGuilds: ["__global__"] });
+
+    expect(await attempt()).toBe(false);
+    expect(state.occurrence).toBe(false);
+    expect(sends.c1).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(state.occurrence).toBe(true);
+  });
+
+  it.each(["database", "refresh"])("retries after an unexpected %s error", async (stage) => {
+    const { state, sends, attempt } = setup();
+    if (stage === "database") dbExecute.mockRejectedValueOnce(new Error("database unavailable"));
+    else refreshPromoMock.mockRejectedValueOnce(new Error("unexpected refresh failure"));
+
+    expect(await attempt()).toBe(false);
+    expect(state.occurrence).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(state.occurrence).toBe(true);
+  });
+
+  it("records the occurrence only after a failed channel send recovers", async () => {
+    const { state, sends, attempt } = setup();
+    sends.c1.mockRejectedValueOnce(new Error("Discord unavailable"));
+
+    expect(await attempt()).toBe(false);
+    expect(state.occurrence).toBe(false);
+    expect(state.deliveredChannels.size).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(sends.c1).toHaveBeenCalledTimes(2);
+    expect(state.occurrence).toBe(true);
+    expect(state.deliveredChannels.has("c1")).toBe(true);
+  });
+
+  it("recovers a legacy occurrence without channel delivery", async () => {
+    const { state, sends, attempt } = setup({ occurrence: true });
+
+    expect(await attempt()).toBe(true);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(state.deliveredChannels.has("c1")).toBe(true);
+  });
+
+  it("waits for every configured channel before recording a new occurrence", async () => {
+    const { state, sends, attempt } = setup({ channelIds: ["c1", "c2"] });
+    sends.c2.mockRejectedValueOnce(new Error("Discord unavailable"));
+
+    expect(await attempt()).toBe(false);
+    expect(state.occurrence).toBe(false);
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(state.occurrence).toBe(true);
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(sends.c2).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not repeat subscriber DMs while retrying failed channel delivery", async () => {
+    const { sendDm } = await vi.importMock("../../shared/dm.js");
+    const { state, sends, attempt } = setup({ subscribers: ["u1"] });
+    sends.c1.mockRejectedValueOnce(new Error("Discord unavailable"));
+
+    const initialAttempt = attempt();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await initialAttempt).toBe(false);
+    expect(sendDm).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(state.occurrence).toBe(true);
+    expect(sends.c1).toHaveBeenCalledTimes(2);
+    expect(sendDm).toHaveBeenCalledTimes(1);
+    const dmLookups = dbExecute.mock.calls.filter(([sql, params]) =>
+      sql.includes("FROM event_notifications") && params[2] === "user"
+    );
+    const dmInserts = dbExecute.mock.calls.filter(([sql, params]) =>
+      sql.includes("INSERT IGNORE INTO event_notifications") && params[2] === "user"
+    );
+    expect(dmLookups).toHaveLength(2);
+    expect(dmLookups.every(([, params]) => params[4] === "")).toBe(true);
+    expect(dmInserts).toHaveLength(1);
+    expect(dmInserts[0][1][5]).toBe("");
+  });
+
+  it("retries missing channels without duplicating a previous delivery", async () => {
+    const { state, sends, attempt } = setup({
+      occurrence: true, channelIds: ["c1", "c2"], deliveredChannels: ["c1"],
+    });
+    sends.c2.mockRejectedValueOnce(new Error("Discord unavailable"));
+
+    expect(await attempt()).toBe(false);
+    expect(sends.c1).not.toHaveBeenCalled();
+    expect(state.deliveredChannels.has("c2")).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(sends.c1).not.toHaveBeenCalled();
+    expect(sends.c2).toHaveBeenCalledTimes(2);
+    expect(state.deliveredChannels.has("c2")).toBe(true);
+  });
+
+  it("skips a completed occurrence", async () => {
+    const { sends, attempt } = setup({ occurrence: true, deliveredChannels: ["c1"] });
+
+    expect(await attempt()).toBe(true);
+
+    expect(refreshPromoMock).not.toHaveBeenCalled();
+    expect(sends.c1).not.toHaveBeenCalled();
+  });
+
+  it("prevents concurrent attempts from posting duplicate announcements", async () => {
+    const { sends, attempt } = setup();
+    let resolveRefresh;
+    refreshPromoMock.mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+
+    const first = attempt();
+    await vi.waitFor(() => expect(resolveRefresh).toBeTypeOf("function"));
+    await attempt();
+    resolveRefresh({ ok: true, promo: "DarkBeldum", unchangedStaleGuilds: [] });
+    expect(await first).toBe(true);
+
+    expect(sends.c1).toHaveBeenCalledTimes(1);
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops pending retries when the promo week ends", async () => {
+    const { sends, attempt } = setup();
+    refreshPromoMock.mockResolvedValue({ ok: false, reason: "fetch-error" });
+    vi.setSystemTime(new Date(end.getTime() - 60_000));
+
+    expect(await attempt()).toBe(false);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(refreshPromoMock).toHaveBeenCalledTimes(1);
+    expect(sends.c1).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not announce next week's prize when a refresh crosses the rollover", async () => {
+    const { state, sends, attempt } = setup();
+    refreshPromoMock.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date(end.getTime() + 1));
+      return { ok: true, promo: "NextPromo", unchangedStaleGuilds: [] };
+    });
+
+    expect(await attempt()).toBe(false);
+
+    expect(sends.c1).not.toHaveBeenCalled();
+    expect(state.occurrence).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("events parsing helpers", () => {

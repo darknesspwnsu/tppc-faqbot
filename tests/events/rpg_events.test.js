@@ -37,6 +37,43 @@ describe("rpg events date helpers", () => {
     expect(duration).toBe(7 * 24 * 60 * 60_000);
   });
 
+  it.each([14, 15, 16, 17, 18, 19])("keeps the current promo active on December %i", (day) => {
+    const now = new Date(`2026-12-${day}T12:00:00Z`);
+    const event = { id: "weekly_promo", kind: "weekly", weekday: 0 };
+    const window = computeEventWindow(event, now);
+
+    expect(window.start.toISOString()).toBe("2026-12-13T05:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-12-20T05:00:00.000Z");
+    expect(now >= window.start && now < window.end).toBe(true);
+    expect(computeNextStart(event, now).toISOString()).toBe("2026-12-20T05:00:00.000Z");
+  });
+
+  it.each([
+    ["2026-03-08T05:00:00Z", "2026-03-15T04:00:00.000Z"],
+    ["2026-11-01T04:00:00Z", "2026-11-08T05:00:00.000Z"],
+  ])("keeps weekly rollover at midnight ET across DST starting %s", (start, end) => {
+    const event = { id: "weekly_promo", kind: "weekly", weekday: 0 };
+    const now = new Date(start);
+    const window = computeEventWindow(event, now);
+
+    expect(window.start.toISOString()).toBe(now.toISOString());
+    expect(window.end.toISOString()).toBe(end);
+    expect(computeNextStart(event, now).toISOString()).toBe(end);
+    expect(computeEventWindow(event, new Date(window.end.getTime() - 1)).start).toEqual(now);
+    expect(computeEventWindow(event, window.end).start).toEqual(window.end);
+  });
+
+  it("keeps one-day weekly events inactive after their day and schedules their next start", () => {
+    const event = { id: "scatterbug", kind: "weekly", weekday: 6 };
+    const now = new Date("2026-03-09T12:00:00Z");
+    const window = computeEventWindow(event, now);
+
+    expect(window.start.toISOString()).toBe("2026-03-07T05:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-03-08T05:00:00.000Z");
+    expect(now >= window.start && now < window.end).toBe(false);
+    expect(computeNextStart(event, now).toISOString()).toBe("2026-03-14T04:00:00.000Z");
+  });
+
   it("winter golden day includes Dec 25 window", () => {
     const dec25 = new Date("2026-12-25T12:00:00Z");
     const event = { id: "winter_golden_day", kind: "winter_golden_days" };

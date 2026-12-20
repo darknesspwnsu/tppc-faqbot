@@ -93,6 +93,62 @@ describe("RpgClient login", () => {
 });
 
 describe("RpgClient fetch helpers", () => {
+  it.each(["fetchPage", "fetchForm"])("stops a redirect loop after five hops in %s", async (method) => {
+    vi.stubGlobal("fetch", vi.fn());
+    const client = new RpgClient({ baseUrl: "https://example.test", username: "u", password: "p" });
+    client.login = vi.fn().mockResolvedValue(true);
+    const redirect = makeRes({
+      ok: false,
+      status: 302,
+      headers: makeHeaders({ get: () => "/loop" }),
+    });
+    // Fail explicitly if the client makes a seventh request, rather than hanging.
+    client._fetch = vi.fn().mockRejectedValue(new Error("unexpected seventh request"));
+    for (let i = 0; i < 6; i += 1) client._fetch.mockResolvedValueOnce(redirect);
+
+    await expect(client[method]("/foo", "x=y")).rejects.toThrow("redirect limit (5)");
+    expect(client._fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it.each(["fetchPage", "fetchForm"])("allows five finite redirects in %s", async (method) => {
+    vi.stubGlobal("fetch", vi.fn());
+    const client = new RpgClient({ baseUrl: "https://example.test", username: "u", password: "p" });
+    client.login = vi.fn().mockResolvedValue(true);
+    client._fetch = vi.fn().mockResolvedValue(makeRes({ text: "FINAL" }));
+    for (let i = 0; i < 5; i += 1) {
+      client._fetch.mockResolvedValueOnce(makeRes({
+        ok: false,
+        status: 302,
+        headers: makeHeaders({ get: () => `/step/${i + 1}` }),
+      }));
+    }
+
+    await expect(client[method]("/foo", "x=y")).resolves.toBe("FINAL");
+    expect(client._fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("counts the login retry toward the same redirect budget", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const client = new RpgClient({ baseUrl: "https://example.test", username: "u", password: "p" });
+    client.login = vi.fn().mockResolvedValue(true);
+    const redirect = makeRes({
+      ok: false,
+      status: 302,
+      headers: makeHeaders({ get: () => "/loop" }),
+    });
+    client._fetch = vi.fn().mockRejectedValue(new Error("unexpected seventh request"));
+    client._fetch.mockResolvedValueOnce(makeRes({
+      ok: false,
+      status: 302,
+      headers: makeHeaders({ get: () => "/login.php" }),
+    }));
+    for (let i = 0; i < 5; i += 1) client._fetch.mockResolvedValueOnce(redirect);
+
+    await expect(client.fetchPage("/foo")).rejects.toThrow("redirect limit (5)");
+    expect(client.login).toHaveBeenCalledTimes(2);
+    expect(client._fetch).toHaveBeenCalledTimes(6);
+  });
+
   it("retries fetchPage after login redirect", async () => {
     vi.stubGlobal("fetch", vi.fn());
 
