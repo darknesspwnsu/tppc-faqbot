@@ -319,6 +319,8 @@ check `/balance` privately (staff can use `/balance user:@Member` to check someo
 to confirm a refund privately. Staff can bind admin-created
 roles to the approved 10/25/50-point catalogue with `!shopadmin preset` and
 manage listings live.
+Members can equip several purchased styles together, unequip each independently,
+or use **Hide all styles**. Discord's role hierarchy determines the displayed colour and icon.
 Staff can use `/currency add`, `/currency remove`, `/currency set`,
 `/currency transfer`, and `/currency history` with recorded reasons, including
 contest prizes and account recovery. Authorized currency results and history are

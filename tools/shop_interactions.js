@@ -4,7 +4,7 @@ import { logger } from "../shared/logger.js";
 import { truncateText } from "../shared/text_utils.js";
 import { assertShopMemberAccess, privateReply, RewardsAccessError } from "../shared/rewards_interactions.js";
 import * as store from "./shop_store.js";
-import { purchase, refund, selectStyle, withShopActionLock } from "./shop_actions.js";
+import { purchase, refund, selectStyle, unequipStyle, withShopActionLock } from "./shop_actions.js";
 import {
   inventoryPage, refundablePurchases, refundAmount, REFUND_PAGE_SIZE,
   renderInventory, renderRefundConfirmation, renderRefundPicker, renderShop,
@@ -17,7 +17,7 @@ const PREFIX = "coshop:";
 const ITEM_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const ACTIONS = {
   shop: new Set(["shop_category", "shop_page", "buy", "inventory", "balance", "shop"]),
-  inventory: new Set(["inventory_page", "equip", "retry", "clear", "refund", "shop", "inventory"]),
+  inventory: new Set(["inventory_page", "equip", "unequip", "retry", "clear", "refund", "shop", "inventory"]),
   refund: new Set(["refund_select", "refund_page", "refund_confirm", "refund_cancel", "inventory"]),
 };
 const commandFor = kind => kind === "shop" ? "shop" : kind === "inventory" ? "inventory" : "refund";
@@ -158,7 +158,7 @@ export function registerShopInteractions(register) {
 
   for (const [name, description] of [
     ["shop", "Browse items and cosmetic roles and buy them with points"],
-    ["inventory", "View owned items and quantities, and switch or hide your cosmetic role"],
+    ["inventory", "View owned items and quantities, and equip or unequip your cosmetic roles"],
     ["refund", "Privately choose a purchase and confirm its saved refund amount"],
   ]) {
     register.slash({ name, description, dm_permission: false }, async ({ interaction }) => {
@@ -258,7 +258,7 @@ export function registerShopInteractions(register) {
 
       let approvedRefund;
       let equipRoleId;
-      if (action === "equip") {
+      if (action === "equip" || action === "unequip") {
         const row = session.shown.get(rawValue);
         if (!ITEM_ID.test(rawValue || "") || row?.state !== "owned" || row.role_id === null) throw new store.ShopError("Choose an owned style from /inventory.");
         equipRoleId = row.role_id;
@@ -273,10 +273,11 @@ export function registerShopInteractions(register) {
       mode = "update";
       await interaction.deferUpdate();
       let notice;
-      if (["equip", "clear", "refund_confirm"].includes(action)) {
+      if (["equip", "unequip", "clear", "refund_confirm"].includes(action)) {
         session.confirmation = null;
         try {
           notice = await withShopActionLock(session.guildId, interaction.user.id, async () => {
+            if (action === "unequip") return unequipStyle(messageLike(interaction), rawValue, equipRoleId);
             if (action !== "refund_confirm") return selectStyle(messageLike(interaction), action === "clear" ? undefined : rawValue, equipRoleId);
             if (approvedRefund.roleId !== null) return refund(messageLike(interaction), rawValue, {
               amount: approvedRefund.amount, roleId: approvedRefund.roleId,

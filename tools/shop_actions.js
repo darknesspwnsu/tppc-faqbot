@@ -56,10 +56,10 @@ function requireSettledPurchases(receipts, retryId) {
 
 // Only completed purchases belonging to this member are eligible for removal.
 // Preflight all roles before any mutation; singular Discord calls preserve other roles.
-async function rolesToRemove(guild, member, receipts, keepRoleId) {
+async function rolesToRemove(guild, member, receipts) {
   const roles = [];
   for (const row of receipts) {
-    if (row.state !== "owned" || row.role_id === keepRoleId || !member.roles.cache.has(row.role_id)) continue;
+    if (row.state !== "owned" || !member.roles.cache.has(row.role_id)) continue;
     const role = await guild.roles.fetch(row.role_id, { force: true });
     if (role) {
       validateCosmeticRole(role, guild);
@@ -69,7 +69,7 @@ async function rolesToRemove(guild, member, receipts, keepRoleId) {
   return roles;
 }
 
-async function applyStyle(member, roleId, removeIds) {
+async function applyStyle(member, roleId, removeIds = []) {
   if (roleId) await member.roles.add(roleId, "Points shop style selection");
   for (const id of removeIds) await member.roles.remove(id, "Points shop style selection");
 }
@@ -95,25 +95,24 @@ export async function purchase(message, itemId, expected = {}) {
   validateAppearance(role, message.guild, item.item_id);
   const member = await message.guild.members.fetch({ user: userId, force: true });
   if (!receipt && member.roles.cache.has(role.id)) throw new store.ShopError("You already have this role outside the shop; you cannot buy or refund it here.");
-  const removeIds = await rolesToRemove(message.guild, member, receipts, role.id);
   const quote = { ...expected, roleId: role.id };
   if (receipt) quote.pendingOnly = true;
   const row = await store.reservePurchase(guildId, userId, itemId, quote);
   try {
-    await applyStyle(member, row.role_id, removeIds);
+    await applyStyle(member, row.role_id);
     await store.finishPurchase(guildId, userId, itemId);
   } catch (err) {
     logger.error("shop.purchase.pending", { guildId, userId, itemId, error: logger.serializeError(err) });
     throw new store.ShopError("Your payment is saved, but the role update is pending. Open /inventory and choose Retry purchase without paying again, or open /refund to cancel for a full refund.");
   }
-  return `Purchased and equipped **${itemId}** permanently for **${row.price} points**. Your other styles remain owned. Refund: **${Math.floor(row.price * row.refund_percent / 100)} points**.`;
+  return `Purchased and equipped **${itemId}** permanently for **${row.price} points**. Your other equipped styles stay equipped. Refund: **${Math.floor(row.price * row.refund_percent / 100)} points**.`;
 }
 
-export async function selectStyle(message, itemId, expectedRoleId) {
+async function changeStyle(message, itemId, expectedRoleId, { unequip = false } = {}) {
   const receipts = await store.listPurchases(message.guildId, message.author.id);
   requireSettledPurchases(receipts);
-  const receipt = itemId && receipts.find(row => row.item_id === itemId && row.state === "owned");
-  if (itemId && !receipt) throw new store.ShopError("You must own this style before equipping it. Open /inventory to see your collection.");
+  const receipt = itemId && receipts.find(row => row.item_id === itemId && row.state === "owned" && row.role_id !== null);
+  if ((itemId || unequip) && !receipt) throw new store.ShopError("You must own this style before changing it. Open /inventory to see your collection.");
   if (receipt && expectedRoleId !== undefined && receipt.role_id !== expectedRoleId) {
     throw new store.ShopError("This style changed since you opened your inventory. Open /inventory again.");
   }
@@ -122,16 +121,27 @@ export async function selectStyle(message, itemId, expectedRoleId) {
   if (receipt) {
     const role = await message.guild.roles.fetch(receipt.role_id, { force: true });
     validateCosmeticRole(role, message.guild);
-    validateAppearance(role, message.guild, receipt.item_id);
+    if (!unequip) validateAppearance(role, message.guild, receipt.item_id);
   }
-  const removeIds = await rolesToRemove(message.guild, member, receipts, receipt?.role_id);
+  const removeIds = receipt
+    ? (unequip ? [receipt.role_id] : [])
+    : await rolesToRemove(message.guild, member, receipts);
   try {
-    await applyStyle(member, receipt?.role_id, removeIds);
+    await applyStyle(member, unequip ? undefined : receipt?.role_id, removeIds);
   } catch (err) {
     logger.error("shop.selection.failed", { guildId: message.guildId, userId: message.author.id, itemId, error: logger.serializeError(err) });
     throw new store.ShopError("The style update did not finish. Your purchases are safe and no points were spent. Open /inventory and retry the style change.");
   }
-  return itemId ? `Equipped **${itemId}**. Your other styles remain owned; no points were spent.` : "Shop styles hidden. All purchases remain owned; equip one again for free.";
+  if (!itemId) return "All shop styles hidden. All purchases remain owned; equip them again for free.";
+  return `${unequip ? "Unequipped" : "Equipped"} **${itemId}**. Your other equipped styles stay equipped; no points were spent.`;
+}
+
+export async function selectStyle(message, itemId, expectedRoleId) {
+  return changeStyle(message, itemId, expectedRoleId);
+}
+
+export async function unequipStyle(message, itemId, expectedRoleId) {
+  return changeStyle(message, itemId, expectedRoleId, { unequip: true });
 }
 
 export async function refund(message, itemId, expected = {}) {

@@ -182,6 +182,9 @@ describe("native public shop panel", () => {
     expect(textOf(payload)).toContain("Spectreon’s shop");
     expect(textOf(payload)).toContain("**Price: 10 points**");
     expect(textOf(payload)).toContain("**Price: 25 points**");
+    expect(textOf(payload)).toContain("Wear alongside your other shop styles");
+    expect(textOf(payload)).toContain("Discord role order determines your displayed colour and icon");
+    expect(textOf(payload)).not.toContain("One active shop style at a time");
     expect(textOf(payload)).not.toContain("Wallet balance");
     expect(componentsOf(payload, ComponentType.Thumbnail)[0].media.url).toBe(avatarUrl);
     const buyButtons = componentsOf(payload, ComponentType.Button).filter(button => button.custom_id.startsWith("test:buy:"));
@@ -302,9 +305,32 @@ describe("public collection panels", () => {
     expect(textOf(payload)).toContain("**Refund: 12 points**");
     expect(textOf(payload)).toContain("Full cancellation available");
     const buttons = componentsOf(payload, ComponentType.Button);
-    expect(buttons.find(button => button.custom_id === "test:equip:lightning")).toMatchObject({ label: "Equipped", disabled: true });
+    expect(buttons.find(button => button.custom_id === "test:unequip:lightning")).toMatchObject({ label: "Unequip", disabled: false, style: ButtonStyle.Secondary });
     expect(buttons.find(button => button.custom_id === "test:retry:sparkle")).toMatchObject({ label: "Retry purchase", disabled: false });
-    expect(buttons.find(button => button.custom_id === "test:clear").disabled).toBe(false);
+    expect(buttons.find(button => button.custom_id === "test:clear")).toMatchObject({ label: "Hide all styles", disabled: false });
+  });
+
+  it("offers independent Unequip controls for multiple worn styles and Equip for the others", () => {
+    const purchases = [
+      purchase("team-tppc", { role_id: "123" }),
+      purchase("sunset", { role_id: "456" }),
+      purchase("crown", { role_id: "789" }),
+      purchase("pending", { role_id: "111", state: "pending" }),
+      purchase("refunding", { role_id: "222", state: "refunding" }),
+    ];
+    const payload = renderInventory({ purchases, equippedRoleIds: new Set(["123", "456", "111", "222"]), ids });
+    expectDiscordLimits(payload);
+    const buttons = componentsOf(payload, ComponentType.Button);
+    for (const itemId of ["team-tppc", "sunset"]) {
+      expect(buttons.find(button => button.custom_id === `test:unequip:${itemId}`))
+        .toMatchObject({ label: "Unequip", disabled: false, style: ButtonStyle.Secondary });
+    }
+    expect(buttons.find(button => button.custom_id === "test:equip:crown"))
+      .toMatchObject({ label: "Equip", disabled: false, style: ButtonStyle.Primary });
+    expect(buttons.find(button => button.custom_id === "test:retry:pending"))
+      .toMatchObject({ label: "Retry purchase", disabled: false });
+    expect(buttons.find(button => button.custom_id === "test:equip:refunding"))
+      .toMatchObject({ label: "Refund pending", disabled: true });
   });
 
   it("offers an empty collection path to the shop and disables unavailable actions", () => {

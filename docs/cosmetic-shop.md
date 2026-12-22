@@ -199,7 +199,7 @@ of Basic icons, Premium icons, Name colours, then Other items. Roles appear
 alphabetically by Discord role name within each category. If the role name is
 unavailable, the shop uses the listing name. Buy buttons
 show the price beside the item. Purchase results and recovery messages stay
-private. Open `/inventory` to equip a purchased style, hide shop styles, or
+private. Open `/inventory` to equip or unequip a purchased style, hide all shop styles, or
 finish a pending purchase. Open `/refund` to select an eligible purchase and
 confirm the refund before any role or point change.
 Retry purchase opens a new private checkout result even from a public inventory.
@@ -227,14 +227,23 @@ scores**, and resetting a leaderboard does not reset or refill the wallet.
 Points cannot be transferred between servers. Shop purchases apply only to the
 invoking member. Roles the member already has outside the shop cannot be bought
 or refunded here.
-Members can collect several cosmetics and wear **one shop style at a time**.
-Buying or equipping a style removes their other purchased styles from their
-Discord member roles, while retaining the receipts so they can switch back for
-free. The inventory's clear-style control hides purchased styles without deleting receipts. Paused listings
+Members can collect and wear **multiple shop styles together**. Buying or equipping
+a style adds its Discord role without removing other worn styles. Each owned
+style has an **Equip** or **Unequip** control in `/inventory`; changing whether it
+is worn spends no points and retains its purchase receipt. **Hide all styles**
+removes all worn purchased styles without deleting receipts. Paused listings
 remain usable by existing owners. These actions only manage that member's
-purchased shop roles; unrelated roles stay in place. Purchases do not reorder
-server roles. Higher existing roles may determine the visible name colour or
-icon, so staff and booster displays need testing alongside shop styles.
+purchased shop roles; unrelated roles stay in place. Refunding a style removes
+only that style's role and receipt.
+
+Discord determines the displayed colour and icon separately: the highest role
+with a colour supplies the colour or gradient, and the highest role with an icon
+supplies the icon. A colourless icon role can therefore combine with an iconless
+gradient role. To combine a coloured team icon role with an iconless gradient,
+place the gradient role above the team role. Equipping a role does not reorder
+server roles; role position, rather than the order of Equip clicks, determines
+what displays. Higher existing roles may override either appearance, so test
+staff and booster displays alongside shop styles.
 
 ## Staff points management
 
@@ -300,9 +309,10 @@ Alternatively, use `/currency add user:@YourTestMember amount:2 reason:Dev shop 
 Then test the flow:
 
 1. Open `/shop`, choose Other, and buy Test Blue. Its purchase result is private.
-2. Buy Test Red. Red replaces the worn blue style.
-3. Open `/inventory`. Both purchases remain owned; use its controls to equip
-   Test Blue, then hide shop styles. These changes spend no points.
+2. Buy Test Red. Both roles remain worn; Discord displays the higher role's colour.
+3. Open `/inventory`. Unequip Test Blue and confirm Test Red remains worn, then
+   equip Test Blue again. Use **Hide all styles** and confirm both roles are
+   removed while both purchases remain owned. These changes spend no points.
 4. Open `/refund`, choose Test Blue, review the one-point refund, and confirm.
    Repeat for Test Red. The picker, confirmation, and results remain private.
 5. Open `/balance`. The two purchase points have returned to the shared wallet.
@@ -356,7 +366,7 @@ member retry when role removal fails. Never delete a pending receipt manually.
 The event table retains payment reservations and completed refunds for audits.
 
 Selection uses permanent purchase receipts and the member's current Discord
-roles; no extra purchase or expiry record is needed. If a switch or clear fails
+roles; no extra purchase or expiry record is needed. If an equip, unequip, or clear fails
 partway through, fix the bot's role access and retry the control from a fresh
 `/inventory` view. Ownership
 and points are unchanged by these selection commands.
@@ -381,10 +391,17 @@ Before launch, use a test member to confirm:
   Purchases and refunds leave each activity's leaderboard scores unchanged.
 - Restarting the upgraded bot does not credit existing scores again. Resetting
   an activity leaderboard leaves the wallet balance unchanged.
-- Buying another style or using inventory's Equip control replaces the worn
-  shop style. Both purchases remain in inventory, and switching back costs no points.
-- Clearing the worn style hides purchased styles; equipping restores one. Existing unrelated
-  roles remain unchanged throughout.
+- Buying another style or using inventory's Equip control adds its role without
+  removing other worn styles. Unequip removes only the selected style, and
+  equipping it again costs no points. All purchases remain in inventory.
+- **Hide all styles** removes all worn purchased styles without deleting receipts.
+  Existing unrelated roles remain unchanged throughout.
+- An iconless gradient above a coloured team icon role supplies the gradient
+  while the team role supplies the icon. A colourless icon role also combines
+  with an iconless gradient. Confirm role position, rather than equip order,
+  determines which colour and icon display.
+- Refunding one style removes only that role and its receipt; other equipped
+  styles remain worn and owned.
 - Pausing stops new purchases while existing owners can still equip their item.
 - Missing Manage Roles or incorrect hierarchy produces a useful failure, and
   retrying a pending purchase after repair does not charge again.

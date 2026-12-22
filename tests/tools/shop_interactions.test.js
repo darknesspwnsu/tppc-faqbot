@@ -8,7 +8,7 @@ vi.mock("../../tools/shop_store.js", async importOriginal => ({
   buyInventoryItem: vi.fn(), refundInventoryItem: vi.fn(), balances: vi.fn(),
 }));
 vi.mock("../../tools/shop_actions.js", () => ({
-  purchase: vi.fn(), refund: vi.fn(), selectStyle: vi.fn(), withShopActionLock: vi.fn(),
+  purchase: vi.fn(), refund: vi.fn(), selectStyle: vi.fn(), unequipStyle: vi.fn(), withShopActionLock: vi.fn(),
 }));
 
 import { registerShopInteractions } from "../../tools/shop_interactions.js";
@@ -113,6 +113,7 @@ beforeEach(() => {
   store.balances.mockResolvedValue({ points: 60 });
   actions.purchase.mockResolvedValue("Purchased and equipped blue.");
   actions.selectStyle.mockResolvedValue("Equipped blue.");
+  actions.unequipStyle.mockResolvedValue("Unequipped blue.");
   actions.refund.mockResolvedValue("Refunded your purchase.");
   actions.withShopActionLock.mockImplementation(async (_guild, _user, run) => run());
 });
@@ -140,11 +141,12 @@ describe("shop slash panels", () => {
     expect(textOf(bought.payload)).toContain("Quantity: **3**");
     expect(fixture.guild.members.fetch).not.toHaveBeenCalled();
     expect(actions.purchase).not.toHaveBeenCalled();
-    for (const action of ["equip", "retry"]) {
+    for (const action of ["equip", "unequip", "retry"]) {
       const forged = fixture.interaction({ user: { id: OTHER }, customId: replaceControl(bought, action, ticket.item_id), message: { id: bought.messageId } });
       await fixture.dispatch(forged);
     }
     expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(actions.unequipStyle).not.toHaveBeenCalled();
     expect(actions.purchase).not.toHaveBeenCalled();
     expect(store.buyInventoryItem).toHaveBeenCalledTimes(1);
   });
@@ -238,6 +240,58 @@ describe("shop slash panels", () => {
     const picker = await fixture.open("refund");
     const options = flatten(picker.payload).find(row => row.custom_id?.endsWith(":refund_select")).options;
     expect(options[0].label).toBe("Blue Comet");
+  });
+
+  it("unequips the owner's selected role and refreshes all equipped states", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue), owned(red)]);
+    const fixture = setup({ equipped: ["123", "456"] });
+    const inventory = await fixture.open("inventory");
+    fixture.guild.members.fetch.mockResolvedValue({ roles: { cache: new Map([["456", {}]]) } });
+
+    const result = await fixture.click(inventory, "unequip", { value: "blue" });
+
+    expect(result.interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(actions.withShopActionLock).toHaveBeenCalledWith(GUILD, OWNER, expect.any(Function));
+    expect(actions.unequipStyle).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ author: expect.objectContaining({ id: OWNER }) }), "blue", "123"
+    );
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(textOf(result.payload)).toContain("Unequipped blue.");
+    expect(controlId(result, "equip", "blue")).toBeDefined();
+    expect(controlId(result, "unequip", "red")).toBeDefined();
+  });
+
+  it.each(["not-shown", "raffle-ticket", "pending", "refunding"])("rejects an Unequip request for %s without an owned cosmetic receipt", async itemId => {
+    store.listPurchases.mockResolvedValue([
+      owned(blue), owned(item("pending"), { state: "pending" }), owned(item("refunding"), { state: "refunding" }),
+    ]);
+    store.listInventoryItems.mockResolvedValue([ticketHolding]);
+    const fixture = setup();
+    const inventory = await fixture.open("inventory");
+    const forged = fixture.interaction({
+      customId: replaceControl(inventory, "unequip", itemId), message: { id: inventory.messageId },
+    });
+
+    const result = await fixture.dispatch(forged);
+
+    expect(textOf(result.payload)).toContain("Choose an owned style");
+    expect(actions.unequipStyle).not.toHaveBeenCalled();
+    expect(forged.deferUpdate).not.toHaveBeenCalled();
+  });
+
+  it("keeps an Unequip request bound to its displayed role when the current receipt changes", async () => {
+    store.listPurchases.mockResolvedValue([owned(blue)]);
+    const fixture = setup({ equipped: ["123", "999"] });
+    const inventory = await fixture.open("inventory");
+    store.listPurchases.mockResolvedValue([owned(blue, { role_id: "999" })]);
+    actions.unequipStyle.mockRejectedValueOnce(new store.ShopError("This style changed. Open /inventory again."));
+
+    const result = await fixture.click(inventory, "unequip", { value: "blue" });
+
+    expect(actions.unequipStyle).toHaveBeenCalledExactlyOnceWith(expect.anything(), "blue", "123");
+    expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(textOf(result.payload)).toContain("This style changed");
+    expect(controlId(result, "unequip", "blue")).toBeDefined();
   });
 
   it("opens /refund privately with only eligible receipts and waits for explicit confirmation", async () => {
@@ -432,6 +486,7 @@ describe("session ownership, context, and current policy", () => {
 
   it.each([
     ["equip", { value: "blue" }],
+    ["unequip", { value: "blue" }],
     ["clear", {}],
     ["retry", { value: "blue" }],
     ["inventory_page", { value: "1" }],
@@ -440,7 +495,7 @@ describe("session ownership, context, and current policy", () => {
       ...Array.from({ length: 5 }, (_, index) => owned(item(`owner-${index}`)))];
     store.listPurchases.mockImplementation(async (_guildId, userId) => userId === OWNER ? purchases : [owned(red)]);
     store.balances.mockImplementation(async (_guildId, userId) => ({ points: userId === OWNER ? 1000 : 7 }));
-    const fixture = setup({ equipped: action === "clear" ? ["123"] : [] });
+    const fixture = setup({ equipped: ["clear", "unequip"].includes(action) ? ["123"] : [] });
     const inventory = await fixture.open("inventory");
     const visitor = { id: OTHER, username: "Visitor" };
     const result = await fixture.click(inventory, action, { ...options, user: visitor, member: { displayName: "Visitor" } });
@@ -460,6 +515,7 @@ describe("session ownership, context, and current policy", () => {
     expect(actions.withShopActionLock).not.toHaveBeenCalled();
     expect(actions.purchase).not.toHaveBeenCalled();
     expect(actions.selectStyle).not.toHaveBeenCalled();
+    expect(actions.unequipStyle).not.toHaveBeenCalled();
     expect(actions.refund).not.toHaveBeenCalled();
     expect(store.buyInventoryItem).not.toHaveBeenCalled();
     expect(store.refundInventoryItem).not.toHaveBeenCalled();
@@ -589,6 +645,20 @@ describe("session ownership, context, and current policy", () => {
     const result = await fixture.click(shop, "buy", { value: "blue" });
     expect(textOf(result.payload)).toContain("not available in this channel");
     expect(actions.purchase).not.toHaveBeenCalled();
+  });
+
+  it.each(["exposure", "channel"])("rechecks current %s policy before unequipping a role", async policy => {
+    store.listPurchases.mockResolvedValue([owned(blue)]);
+    const fixture = setup({ equipped: ["123"] });
+    const inventory = await fixture.open("inventory");
+    if (policy === "exposure") SLASH_EXPOSURE_BY_GUILD[GUILD] = { inventory: "off" };
+    else COMMAND_CHANNEL_POLICY_BY_GUILD[GUILD] = { "shop.main": { deny: [CHANNEL] } };
+
+    const result = await fixture.click(inventory, "unequip", { value: "blue" });
+
+    expect(textOf(result.payload)).toContain("not available");
+    expect(result.interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(actions.unequipStyle).not.toHaveBeenCalled();
   });
 
   it.each(["shop", "inventory", "refund"])("blocks ordinary /%s outside the shop channel before loading data", async name => {

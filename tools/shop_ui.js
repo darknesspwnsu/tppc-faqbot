@@ -195,7 +195,7 @@ export function renderShop({
   for (const [index, item] of view.items.entries()) {
     if (index) container.addSeparatorComponents(divider());
     const refund = Number(item.refund_percent) > 0 ? `${item.refund_percent}% refund after purchase` : "Non-refundable";
-    const delivery = item.role_id === null ? "Adds one copy to your inventory." : `${roleName(item)} · One active shop style at a time`;
+    const delivery = item.role_id === null ? "Adds one copy to your inventory." : `${roleName(item)} · Wear alongside your other shop styles.`;
     const description = item.description ? text(item.description, 180) : delivery;
     const content = `### ${emojiFor(item)} ${text(itemName(item), 120)}\n**Price: ${points(item.price)} points**\n> ${description}\n-# ${refund}`;
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(display(content))
@@ -205,7 +205,7 @@ export function renderShop({
     ? "There are no items here yet. Staff can add a listing with `/shopadmin`."
     : "There are no items in this category. Choose All items to browse the rest of the shop."));
   container.addSeparatorComponents(divider());
-  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "item" : "items"}\n-# Purchases and balance checks are private.`));
+  container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "item" : "items"}\n-# Discord role order determines your displayed colour and icon.\n-# Purchases and balance checks are private.`));
   return payload(container, pagination(ids, "shop_page", view.page, view.pages, [
     button(ids, "inventory", undefined, "Inventory"), button(ids, "balance", undefined, "Balance"),
     ...(!view.total && view.category === "all" ? [button(ids, "shop", undefined, "Refresh shop")] : []),
@@ -257,17 +257,17 @@ export function renderInventory({ purchases = [], balance = 0, equippedRoleIds =
     const policy = purchase.state === "pending" ? "Full cancellation available" : Number(purchase.refund_percent) > 0 ? `${purchase.refund_percent}% of your purchase price` : "Non-refundable";
     const refund = refundablePurchases([purchase]).length ? `**Refund: ${points(refundAmount(purchase))} points** · ${policy}` : policy;
     const content = `### ${emojiFor(purchase)} ${text(itemName(purchase), 120)}\n**${state}** · ${roleName(purchase)}\nPaid: **${points(purchase.price)} points**\n${refund}`;
-    const action = purchase.state === "pending" ? "retry" : "equip";
-    const disabled = isEquipped || purchase.state === "refunding";
-    const label = purchase.state === "pending" ? "Retry purchase" : purchase.state === "refunding" ? "Refund pending" : isEquipped ? "Equipped" : "Equip";
+    const action = purchase.state === "pending" ? "retry" : isEquipped ? "unequip" : "equip";
+    const disabled = purchase.state === "refunding";
+    const label = purchase.state === "pending" ? "Retry purchase" : purchase.state === "refunding" ? "Refund pending" : isEquipped ? "Unequip" : "Equip";
     container.addSectionComponents(new SectionBuilder().addTextDisplayComponents(display(content))
-      .setButtonAccessory(button(ids, action, itemId(purchase), label, disabled ? ButtonStyle.Secondary : ButtonStyle.Primary, disabled)));
+      .setButtonAccessory(button(ids, action, itemId(purchase), label, disabled || isEquipped ? ButtonStyle.Secondary : ButtonStyle.Primary, disabled)));
   }
   if (!view.items.length) container.addTextDisplayComponents(display("Your collection is empty. Open the shop to browse items."));
   container.addSeparatorComponents(divider());
   container.addTextDisplayComponents(display(`-# Page ${view.page + 1} of ${view.pages} · ${view.total} ${view.total === 1 ? "item" : "items"}\n-# Refund amounts use your original purchase terms.`));
   return payload(container, pagination(ids, "inventory_page", view.page, view.pages, [
-    button(ids, "clear", undefined, "Hide style", ButtonStyle.Secondary, !purchases.some(row => row.state === "owned" && equipped.has(row.role_id))),
+    button(ids, "clear", undefined, "Hide all styles", ButtonStyle.Secondary, !purchases.some(row => row.state === "owned" && equipped.has(row.role_id))),
     button(ids, "refund", undefined, "Refunds", ButtonStyle.Secondary, !refundablePurchases(purchases).length),
     button(ids, "shop", undefined, "Shop"),
   ]));
