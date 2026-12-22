@@ -13,6 +13,7 @@ import { registerHigherOrLower } from "./higher_or_lower.js";
 import { registerRPS } from "./rps.js";
 import { registerHangman } from "./hangman.js";
 import { registerDealOrNoDeal } from "./deal_or_no_deal.js";
+import { registerWhiteElephant } from "./white_elephant.js";
 import { registerAuction } from "./auction.js";
 import { registerPokemonUnscramble } from "./pokemon_unscramble.js";
 import { registerMafia } from "./mafia.js";
@@ -29,6 +30,7 @@ const GAME_MODULES = [
   { id: "rps", register: registerRPS },
   { id: "hangman", register: registerHangman },
   { id: "deal_or_no_deal", register: registerDealOrNoDeal },
+  { id: "white_elephant", register: registerWhiteElephant },
   { id: "auction", register: registerAuction },
   { id: "pokemon_unscramble", register: registerPokemonUnscramble },
   { id: "mafia", register: registerMafia }

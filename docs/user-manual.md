@@ -832,6 +832,7 @@ Game commands generally follow a `!game` and `!game help` pattern. Many support 
 - `!bingo`
 - `!dond` (Deal or No Deal)
 - `!dondoffer <offer>` — post the formatted banker offer, then try to remove your command message. Manage Messages is optional; cleanup failures produce no warning.
+- `/whiteelephant` / `!we` — host-driven White Elephant gift exchange; see below.
 - `!sz` (Safari Zone) — aliases: `!safari`, `!safarizone`
 - `!ev` (Exploding Voltorbs) — alias: `!voltorb`
 - `!ee` (Exploding Electrode) — alias: `!electrode`
@@ -842,6 +843,28 @@ Game commands generally follow a `!game` and `!game help` pattern. Many support 
 
 **Invalid input:**
 - Wrong phase or missing params → prompt or help text.
+
+### White Elephant
+
+Start with `/whiteelephant players:@Matt @Aurey @Dghost`. Supply 2–25 distinct actual Discord user mentions in the `players` field. The listed order is preserved by default; `order:random` shuffles it. Gifts freeze after three lifetime steals by default; `steal_limit` accepts 1–10.
+
+The command opens a private modal for prizes, one per line in box-number order, with up to 100 characters per prize. Supply exactly one prize for each player. Identical prize descriptions are allowed as separate numbered gifts. Review the private draft, then click **Start game** or use `!we start` in the starting channel to publish the board and begin. One White Elephant game can run per server.
+
+Players make their choices in normal chat. The host, an admin, or a privileged user records the current player's choice:
+
+- `!we open <box>` — unwrap an available box for the player whose decision is pending.
+- `!we steal @holder` — take that player's eligible opened gift; the person who lost it chooses next.
+- `!we nudge` — remind the current player that a choice is pending.
+- `!we undo` — reverse the latest recorded move, including ownership, turn order and steal counts. Previously revealed contents remain publicly known.
+- `!we cancel` — cancel without declaring final winners.
+
+The board's gift dropdowns and move buttons are restricted to the host, admins and privileged users; **View rules** is available to everyone.
+
+Anyone can use `!we status`, `!we rules`, `!we help`, `!we history`, and `!we results`. Results are final only after the game completes. Commands stay bound to the starting channel.
+
+Each scheduled turn ends when someone opens a box. A steal passes the decision to its victim and keeps the same scheduled turn in progress. You cannot immediately steal back the gift just taken from you. A gift can change hands more than once in a theft chain; its third lifetime steal freezes it with its new owner under the default limit. There is no separate limit on how often a person can lose a gift. The last opening ends the game with one gift per player, without a bonus first-player turn.
+
+Game state is held in memory, like the other games; a bot restart clears it.
 
 ---
 

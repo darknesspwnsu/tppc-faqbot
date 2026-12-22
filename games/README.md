@@ -18,6 +18,7 @@ This folder contains the interactive game modules registered in `games/games.js`
 | Mafia | `!mafia` | Guild-scoped, start channel bound | Reaction join (✅) |
 | RPS | `!rps` | Guild-scoped, start channel bound | Solo or tag opponent |
 | Safari Zone | `!sz` | Guild-scoped, channel-agnostic | Tag list or reaction join |
+| White Elephant | `/whiteelephant` / `!we` | Guild-scoped, start channel bound | Ordered mentions + private prize-list modal; host records choices |
 
 ## Common Conventions
 

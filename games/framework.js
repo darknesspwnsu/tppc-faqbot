@@ -699,12 +699,12 @@ export function withGameSubcommands({
     const a = raw.toLowerCase();
 
     if (helpAliases.includes(a)) {
-      await reply({ message }, helpText || "No help available.");
+      await reply({ message }, (typeof helpText === "function" ? await helpText({ message }) : helpText) || "No help available.");
       return;
     }
 
     if (rulesAliases.includes(a)) {
-      await reply({ message }, rulesText || "No rules available.");
+      await reply({ message }, (typeof rulesText === "function" ? await rulesText({ message }) : rulesText) || "No rules available.");
       return;
     }
 
@@ -746,7 +746,7 @@ export function makeGameQoL(
   register(
     `!${id}help`,
     async ({ message }) => {
-      await reply({ message }, helpText || `No help text available for ${label}.`);
+      await reply({ message }, (typeof helpText === "function" ? await helpText({ message }) : helpText) || `No help text available for ${label}.`);
     },
     `• !${id}help — show ${label} help`,
     { helpTier: "normal" }
@@ -756,7 +756,7 @@ export function makeGameQoL(
   register(
     `!${id}rules`,
     async ({ message }) => {
-      await reply({ message }, rulesText || `No rules text available for ${label}.`);
+      await reply({ message }, (typeof rulesText === "function" ? await rulesText({ message }) : rulesText) || `No rules text available for ${label}.`);
     },
     `• !${id}rules — show ${label} rules`,
     { helpTier: "normal" }
