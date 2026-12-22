@@ -34,7 +34,10 @@ function action(customId, { message = card(), user = owner, channel = channelId,
     isButton: () => !values, isModalSubmit: () => Boolean(values),
     fields: { getTextInputValue: key => values[key] },
     showModal: vi.fn(), reply: vi.fn(), followUp: vi.fn(),
-    update: vi.fn(async () => { interaction.replied = true; }),
+    update: vi.fn(async payload => {
+      interaction.replied = true;
+      Object.assign(message, payload);
+    }),
     deferReply: vi.fn(),
     deferUpdate: vi.fn(async () => { interaction.deferred = true; }),
     editReply: vi.fn(async payload => {
@@ -72,9 +75,9 @@ function expectPrivateRejection(interaction) {
 }
 
 function expectInPlace(interaction) {
-  expect(interaction.deferUpdate).toHaveBeenCalledOnce();
-  expect(interaction.deferUpdate).toHaveBeenCalledBefore(interaction.editReply);
-  expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  expect(interaction.deferUpdate).not.toHaveBeenCalled();
+  expect(interaction.editReply).not.toHaveBeenCalled();
+  expect(interaction.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     embeds: [expect.objectContaining({ title: "Standings" })],
   }));
   expect(replyVisibility(interaction)).toEqual([]);
@@ -305,7 +308,7 @@ describe("public leaderboard and info shortcut lifetime", () => {
     const clicks = [action(LB), action(INFO)];
     await Promise.all(clicks.map(run));
     expect(dispatch).toHaveBeenCalledOnce();
-    const successful = clicks.find(click => click.editReply.mock.calls.length);
+    const successful = clicks.find(click => click.update.mock.calls.length);
     expectInPlace(successful);
     expectPrivateRejection(clicks.find(click => click !== successful));
   });

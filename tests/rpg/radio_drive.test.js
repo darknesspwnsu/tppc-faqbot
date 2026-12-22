@@ -86,12 +86,12 @@ describe("Radio Tower Drive", () => {
   });
 
   describe("shared page cache", () => {
-    const client = { fetchPage: vi.fn() };
+    let client;
     const now = Date.parse("2026-12-22T06:00:00Z");
     beforeEach(() => {
       vi.useFakeTimers();
       vi.setSystemTime(now);
-      client.fetchPage.mockResolvedValue(page);
+      client = { fetchPage: vi.fn().mockResolvedValue(page) };
     });
     afterEach(() => vi.useRealTimers());
 
@@ -106,7 +106,7 @@ describe("Radio Tower Drive", () => {
       vi.setSystemTime(now + 299_999);
       expect(await getRadioDrive(client)).toEqual(result);
       expect(client.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/radio_tower.php");
-      expect(storage.getLeaderboard).toHaveBeenCalledWith({ challenge: "radio:drive" });
+      expect(storage.getLeaderboard).toHaveBeenCalledExactlyOnceWith({ challenge: "radio:drive" });
     });
 
     it.each([["five minutes old", -300_000], ["in the future", 1_000]])("refreshes when the cache is %s", async (_, age) => {

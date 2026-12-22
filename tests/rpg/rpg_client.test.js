@@ -235,3 +235,93 @@ describe("RpgClient fetch helpers", () => {
     expect(client.login).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("shared TPPC session recovery", () => {
+  const config = { baseUrl: "https://example.test", username: "u", password: "p" };
+  const login = value => new Response(null, { status: 302, headers: {
+    location: "/profile.php", "set-cookie": "session=" + value + "; Path=/",
+  } });
+  const form = '<form action="/login.php"><input name="LoginID"><input name="NewPass"></form>';
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each(["redirect", "form"])("recovers once from a login %s without reusing an expired cookie", async kind => {
+    const fetch = vi.fn().mockResolvedValueOnce(login("old"))
+      .mockResolvedValueOnce(kind === "redirect"
+        ? new Response(null, { status: 302, headers: { location: "/login.php" } })
+        : new Response(form))
+      .mockResolvedValueOnce(login("new")).mockResolvedValueOnce(new Response("Standings"));
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient(config);
+    await expect(client.fetchPage("/safari_zone.php")).resolves.toBe("Standings");
+    expect(fetch.mock.calls.map(([, options]) => [options.method, options.headers.Cookie])).toEqual([
+      ["POST", undefined], ["GET", "session=old"], ["POST", undefined], ["GET", "session=new"],
+    ]);
+  });
+
+  it("stops when the refreshed session is also rejected", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(login("old")).mockResolvedValueOnce(new Response(form))
+      .mockResolvedValueOnce(login("new")).mockResolvedValueOnce(new Response(form));
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient(config);
+    await expect(client.fetchPage("/winners_circle.php")).rejects.toThrow("session refresh");
+    expect(client.loggedIn).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps a valid login past ten minutes and retries one dropped GET", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(login("current"))
+      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }))
+      .mockResolvedValueOnce(new Response("Speed Tower"));
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient(config);
+    await client.login();
+    vi.advanceTimersByTime(11 * 60_000);
+    expect(await client.fetchPage("/speed_tower.php")).toBe("Speed Tower");
+    expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "GET", "GET"]);
+  });
+
+  it("does not retry a dropped form submission or a rejected login", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(login("current"))
+      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "/login.php" } }));
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient(config);
+    await expect(client.fetchForm("/search.php", "x=y")).rejects.toThrow("fetch failed");
+    await expect(client.login({ force: true })).rejects.toThrow("login rejected");
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("limits queue wait and stalled bodies, then releases the session for other commands", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(login("current"))
+      .mockImplementationOnce(async (_, { signal }) => ({
+        ok: true, text: () => new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+      }))
+      .mockResolvedValueOnce(new Response("Next"));
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient({ ...config, timeoutMs: 100 });
+    const queued = new RpgClient({ ...config, timeoutMs: 50 });
+    const blocked = expect(client.fetchPage("/speed_tower.php")).rejects.toThrow("timed out");
+    const waiting = expect(queued.fetchPage("/safari_zone.php")).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(50);
+    await waiting;
+    await vi.advanceTimersByTimeAsync(50);
+    await blocked;
+    expect(await client.fetchPage("/winners_circle.php")).toBe("Next");
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("never forwards the shared cookie to another origin", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(login("current")).mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "https://other.example/challenge" } })
+    );
+    vi.stubGlobal("fetch", fetch);
+    const client = new RpgClient(config);
+    await expect(client.fetchPage("/speed_tower.php")).rejects.toThrow("Unexpected RPG origin");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

@@ -6,6 +6,7 @@ import { privateReply } from "./rewards_interactions.js";
 
 const LIFETIME_MS = 5 * 60_000;
 const COOLDOWN_MS = 2_000;
+const TAB_DEFER_MS = 750;
 
 // Only strip rows belonging entirely to these commands. Leave other controls
 // (including link buttons) alone.
@@ -108,21 +109,32 @@ async function switchTab(interaction, dispatchMessage, content, view) {
   const replies = [];
   const message = commandMessage(interaction, content, async payload => { replies.push(payload); });
   message.challengePage = view.page || 1;
-  let acknowledged = false;
+  // Most tabs can acknowledge the click and replace the card in one request.
+  // Start the fallback only after access checks, leaving time for Discord to
+  // acknowledge a slow RPG lookup before the interaction expires.
+  let timer;
+  let deferral;
   const result = await dispatchMessage(message, {
     skipMessageHooks: true,
-    beforeExecute: async () => {
-      await interaction.deferUpdate();
-      acknowledged = true;
+    beforeExecute: () => {
+      timer = setTimeout(() => {
+        deferral = interaction.deferUpdate().catch(error => {
+          logger.warn("leaderboard.tab.defer_failed", { messageId: interaction.message.id, code: error.code });
+        });
+      }, TAB_DEFER_MS);
     },
-  });
+  }).finally(() => clearTimeout(timer));
 
   const [payload] = replies;
-  if (!acknowledged) return privateReply(interaction, payload || "This command is unavailable here.");
+  if (!timer) return privateReply(interaction, payload || "This command is unavailable here.");
+  if (deferral) {
+    await deferral;
+    if (!interaction.deferred) return;
+  }
 
   // After deferUpdate, editReply targets the public card. Send errors and
   // personal spelling suggestions separately so the last good view stays put.
-  const notify = response => interaction.followUp({
+  const notify = response => !deferral ? privateReply(interaction, response) : interaction.followUp({
     ...(typeof response === "string" ? { content: response } : response),
     flags: MessageFlags.Ephemeral, allowedMentions: { parse: [], repliedUser: false },
   });
@@ -133,9 +145,10 @@ async function switchTab(interaction, dispatchMessage, content, view) {
     return notify("These buttons have expired. Run the command again for a fresh set.");
   }
   try {
-    return await interaction.editReply({
+    const update = {
       ...payload, content: null, attachments: [], allowedMentions: { parse: [], repliedUser: false },
-    });
+    };
+    return await (deferral ? interaction.editReply(update) : interaction.update(update));
   } catch (error) {
     logger.warn("leaderboard.tab.edit_failed", { messageId: interaction.message.id, code: error.code });
     return notify("This card could not be updated. Run the command again.");

@@ -27,11 +27,9 @@ import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 import { buildInfoReplies } from "../shared/info_embed.js";
 import { replyRadioDrive } from "./radio_drive_replies.js";
 import { getWinnersCircle, WINNERS_CIRCLE_TITLES, WINNERS_CIRCLE_URL } from "./winners_circle.js";
-import { tppcTime, trainingChallengeResetMs } from "./ranking_time.js";
+import { getText, getSpeedTiers, SPEED_PAGE } from "./challenge_pages.js";
+import { trainingChallengeResetMs } from "./ranking_time.js";
 
-const SPEED_URL = "https://www.tppcrpg.net/speed_tower.php";
-const SPEED_TIERS_KEY = "rpginfo:speed_tiers";
-const SPEED_TIERS_TTL_MS = 5 * 60_000;
 const TC_URL = "https://www.tppcrpg.net/training_challenge.php";
 const TC_INELIGIBLE_KEY = "rpginfo:tc_ineligible";
 
@@ -50,13 +48,6 @@ const TRAINING_GYMS_PATH = path.resolve("data/training_gyms.json");
 
 let evolutionBaseByName = null; // { normalizedName: normalizedBase }
 let trainingGymsCache = null;
-
-function getText(node) {
-  if (!node) return "";
-  return String(node.text || "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 function normalizeName(name) {
   return normalizeKey(String(name || ""));
@@ -252,46 +243,6 @@ function winnerReplies(topic, entries) {
   });
 }
 
-function validSpeedTiers(tiers) {
-  return Array.isArray(tiers) && tiers.length >= 3
-    && tiers.every(row => /^.+ Tier$/i.test(row?.tier) && /^\d[\d,]* moves? or fewer$/i.test(row?.limit))
-    && new Set(tiers.map(row => row.tier.toLowerCase())).size === tiers.length;
-}
-
-function parseSpeedTiers(html) {
-  const root = parse(String(html || ""));
-  const heading = root.querySelectorAll("h2").find(node => /^This Month['’]s Tiers$/i.test(getText(node)));
-  let table = heading?.nextElementSibling;
-  if (table?.classList.contains("content-intro")) table = table.nextElementSibling;
-  if (table?.tagName !== "TABLE" ||
-      table.querySelectorAll("th").map(getText).join("|").toLowerCase() !== "tier|best run of the month") {
-    throw new Error("Missing Speed Tower tier table.");
-  }
-  const tiers = table.querySelectorAll("tr").filter(row => !row.querySelector("th")).map(row => {
-    const cells = row.querySelectorAll("td");
-    if (cells.length !== 2) throw new Error("Invalid Speed Tower tier row.");
-    return { tier: getText(cells[0]), limit: getText(cells[1]) };
-  });
-  if (!validSpeedTiers(tiers)) throw new Error("Incomplete Speed Tower tiers.");
-  return tiers;
-}
-
-async function getSpeedTiers(client) {
-  // A faster run can shift every cutoff during the month.
-  const cached = await getLeaderboard({ challenge: SPEED_TIERS_KEY });
-  const now = tppcTime();
-  const monthStart = now.startOf("month").toMillis();
-  if (cached?.updatedAt >= monthStart && now.toMillis() - cached.updatedAt < SPEED_TIERS_TTL_MS
-      && validSpeedTiers(cached.payload?.tiers)) return cached.payload.tiers;
-
-  const tiers = parseSpeedTiers(await client.fetchPage(SPEED_URL));
-  if (tppcTime().startOf("month").toMillis() !== monthStart) {
-    throw new Error("Speed Tower month changed while loading tiers.");
-  }
-  await upsertLeaderboard({ challenge: SPEED_TIERS_KEY, payload: { tiers } });
-  return tiers;
-}
-
 function parseTrainingChallengeIneligible(html) {
   const root = parse(String(html || ""));
   for (const item of root.querySelectorAll("li, p")) {
@@ -406,7 +357,7 @@ export function registerRpgInfo(register) {
         }
         const replies = buildInfoReplies({
           title: "Speed Tower — This Month’s Tiers",
-          url: SPEED_URL,
+          url: SPEED_PAGE.url,
           fields: tiers.map(({ tier, limit }) => ({ name: escapeMarkdown(tier), value: limit, inline: true })),
           footer: "TPPC · Best run of the month",
         });

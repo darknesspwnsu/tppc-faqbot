@@ -5,6 +5,11 @@
 import { parse } from "node-html-parser";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
+import { loadChallengeView, rememberStandings } from "./challenge_cache.js";
+import {
+  SPEED_PAGE, SAFARI_PAGE, ROULETTE_PAGE, getText, normalizeHtml, parseTrainerCell, eventTableRows,
+  parseSpeedTower, parseSpeedHallOfFame, parseSafariZone, parseRoulette,
+} from "./challenge_pages.js";
 import { findPokedexEntry, parsePokemonQuery } from "./pokedex.js";
 import { createRpgClientFactory } from "./client_factory.js";
 import { replyRadioDrive } from "./radio_drive_replies.js";
@@ -47,7 +52,10 @@ const CHALLENGES = {
     key: "gauntlet",
     name: "Battle Gauntlet",
     emptyText: "No one has completed the Battle Gauntlet today.",
-    url: "https://www.tppcrpg.net/gauntlet.php",
+    page: {
+      url: "https://www.tppcrpg.net/gauntlet.php",
+      parsers: { gauntlet: html => ({ rows: parseGauntlet(html) }) },
+    },
     ttlMs: 5 * 60_000,
   },
   tc: {
@@ -62,7 +70,7 @@ const CHALLENGES = {
     name: "Safari Zone",
     period: "daily",
     emptyText: "No Pokémon have been submitted to the Catching Contest today.",
-    url: "https://www.tppcrpg.net/safari_zone.php",
+    page: SAFARI_PAGE,
     ttlMs: 5 * 60_000,
   },
   safarizone_weekly: {
@@ -70,41 +78,41 @@ const CHALLENGES = {
     name: "Safari Zone (Weekly)",
     period: "weekly",
     emptyText: "No Pokémon have been submitted to the Catching Contest this week.",
-    url: "https://www.tppcrpg.net/safari_zone.php",
+    page: SAFARI_PAGE,
     ttlMs: 5 * 60_000,
   },
   speedtower: {
     key: "speedtower",
     name: "Speed Tower",
     emptyText: "No Speed Tower runs have been posted today.",
-    url: "https://www.tppcrpg.net/speed_tower.php",
+    page: SPEED_PAGE,
     ttlMs: 5 * 60_000,
   },
   speed_hof: {
     key: "speed_hof",
     name: "Speed Tower Hall of Fame",
-    url: "https://www.tppcrpg.net/speed_tower.php",
+    page: SPEED_PAGE,
     ttlMs: 5 * 60_000,
   },
   roulette: {
     key: "roulette",
     name: "Battle Roulette",
     period: "daily",
-    url: "https://www.tppcrpg.net/roulette.php",
+    page: ROULETTE_PAGE,
     ttlMs: 5 * 60_000,
   },
   roulette_weekly: {
     key: "roulette_weekly",
     name: "Battle Roulette (Weekly)",
     period: "weekly",
-    url: "https://www.tppcrpg.net/roulette.php",
+    page: ROULETTE_PAGE,
     ttlMs: 5 * 60_000,
   },
   roulette_monthly: {
     key: "roulette_monthly",
     name: "Battle Roulette (Monthly)",
     period: "monthly",
-    url: "https://www.tppcrpg.net/roulette.php",
+    page: ROULETTE_PAGE,
     ttlMs: 5 * 60_000,
   },
   trainers: {
@@ -169,17 +177,6 @@ function resolveChallengeKey(sub, args) {
   return CHALLENGES[key]?.period === period ? key : null;
 }
 
-function getText(node) {
-  if (!node) return "";
-  return String(node.text || "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function normalizeHtml(html) {
-  return String(html || "").replace(/<a\s+[^>]*>[^<]*?(?=<\/td>)/gi, (m) => `${m}</a>`);
-}
-
 function isHeaderRank(rankText) {
   const value = String(rankText || "").trim().toLowerCase();
   return value === "standing" || value === "rank";
@@ -197,14 +194,6 @@ function isHeaderRow(row) {
   return false;
 }
 
-function parseTrainerCell(cell) {
-  const link = cell?.querySelector?.("a");
-  const name = getText(link || cell);
-  const href = link?.getAttribute?.("href") || "";
-  const m = /profile\.php\?id=(\d+)/i.exec(href);
-  return { trainerId: m?.[1] || null, name };
-}
-
 function parseRanksTable(html, { minCells, parseRow }) {
   const root = parse(normalizeHtml(html));
   const table = root.querySelector("table.ranks");
@@ -219,63 +208,6 @@ function parseRanksTable(html, { minCells, parseRow }) {
     const parsed = parseRow(cells);
     if (parsed) out.push(parsed);
   }
-  return out;
-}
-
-function parseSpeedTower(html) {
-  const rows = eventTableRows(html, /^Today's Fastest$/i, "standing|trainer name|faction|total moves|total time");
-  if (rows.length === 1 && rows[0].length === 1 &&
-      /^Set today['’]s fastest time and get a special prize!$/i.test(getText(rows[0][0]))) return [];
-  return rows.map(cells => {
-    const rank = /^Today['’]s #(\d+)$/i.exec(getText(cells[0]))?.[1];
-    const { trainerId, name } = parseTrainerCell(cells[1]);
-    const moves = getText(cells[3]);
-    const time = getText(cells[4]);
-    if (cells.length !== 5 || !rank || !name || !/^\d+$/.test(moves) || !time) {
-      throw new Error("Invalid Speed Tower standings row.");
-    }
-    return { rank, trainer: name, trainerId, faction: getText(cells[2]), moves, time };
-  });
-}
-
-// Each event page has several tables with the same CSS class. On Roulette
-// even the columns are identical for weekly and monthly results.
-function eventTableRows(html, heading, columns) {
-  const root = parse(normalizeHtml(html));
-  const table = root.querySelectorAll("table.content-table, table.ranks").find(candidate => {
-    if (heading && !heading.test(getText(candidate.previousElementSibling).replace(/’/g, "'"))) return false;
-    const headers = candidate.querySelectorAll("th").map(cell => getText(cell).toLowerCase().replace("pokémon", "pokemon"));
-    return headers.join("|") === columns;
-  });
-  if (!table) throw new Error("Missing challenge standings table.");
-  const rows = table.querySelectorAll("tr").map(row => row.querySelectorAll("td")).filter(cells => cells.length);
-  if (!rows.length) throw new Error("Missing challenge standings rows.");
-  return rows;
-}
-
-function parseSpeedHallOfFame(html) {
-  const rows = eventTableRows(html, /^Records$/i, "standing|trainer name|faction|total moves|total time");
-  const out = [];
-  let foundRecord = false;
-  for (const cells of rows) {
-    const standing = getText(cells[0]).replace(/’/g, "'");
-    let kind;
-    if (/^Fastest Ever$/i.test(standing)) kind = "ever";
-    else if (/^Yesterday's Fastest$/i.test(standing)) kind = "yesterday";
-    else if (/^(January|February|March|April|May|June|July|August|September|October|November|December|This Month)'s Fastest$/i.test(standing)) kind = "month";
-    else continue; // Never include the signed-in trainer's personal record.
-
-    foundRecord = true;
-    if (cells.length === 2 && cells[1].getAttribute("colspan") === "4") continue;
-    const { trainerId, name } = parseTrainerCell(cells[1]);
-    const moves = getText(cells[3]);
-    const time = getText(cells[4]);
-    if (cells.length !== 5 || !name || !/^\d+$/.test(moves) || !time) {
-      throw new Error("Invalid Speed Tower record.");
-    }
-    out.push({ standing, kind, trainer: name, trainerId, faction: getText(cells[2]), moves, time });
-  }
-  if (!foundRecord) throw new Error("Missing public Speed Tower records.");
   return out;
 }
 
@@ -304,46 +236,6 @@ function parseGauntlet(html) {
   }
   if (!rows.length) throw new Error("Battle Gauntlet standings missing.");
   return rows;
-}
-
-function parseScoreTable(html, heading, scoreKey, dated = false) {
-  const columns = "standing|trainer name|faction|" + (dated ? "battle date|" : "") + scoreKey;
-  const rows = eventTableRows(html, heading, columns);
-  if (rows.length === 1 && rows[0].length === 1) {
-    const notice = getText(rows[0][0]);
-    if (/^(?:no (?:pok[eé]mon|one|trainers?|scores?|battles?|entries|results|standings|winners?|runs?)\b|nobody\b)/i.test(notice)) {
-      return [];
-    }
-  }
-  return rows.map(cells => {
-    const rank = getText(cells[0]);
-    const { trainerId, name } = parseTrainerCell(cells[1]);
-    const score = getText(cells.at(-1));
-    if (cells.length !== (dated ? 5 : 4) || !/^#?\d+$/.test(rank) || !name ||
-        !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(score)) {
-      throw new Error("Invalid challenge standings row.");
-    }
-    return {
-      rank, trainer: name, trainerId, faction: getText(cells[2]),
-      ...(dated ? { battleDate: getText(cells[3]) } : {}),
-      [scoreKey]: score,
-    };
-  });
-}
-
-function parseSafariZone(html, period = "daily") {
-  const heading = period === "weekly" ? /^This Week's Standings$/i : /^Today's Standings$/i;
-  return parseScoreTable(html, heading, "points");
-}
-
-const ROULETTE_HEADINGS = {
-  daily: /^Standings for [a-z]+ \d{1,2}, \d{4}$/i,
-  weekly: /^Standings for [a-z]+ \d{1,2}, \d{4} through [a-z]+ \d{1,2}, \d{4}$/i,
-  monthly: /^Standings for [a-z]+ \d{4}$/i,
-};
-
-function parseRoulette(html, period = "daily") {
-  return parseScoreTable(html, ROULETTE_HEADINGS[period], "wins", period !== "daily");
 }
 
 // v9 uses the same five-column layout for several rankings. Match both
@@ -647,26 +539,18 @@ function consumeQuotedToken(raw) {
   return { token: match[1], rest: (match[2] || "").trim(), quoted: false };
 }
 
-// These boards change at TPPC midnight and distinguish an empty table from a failed read.
-function isEventBoard(challenge) {
-  return Boolean(challenge.period) || ["gauntlet", "speedtower", "speed_hof"].includes(challenge.key);
-}
-
 async function fetchAndStore(challenge, client) {
   const started = tppcTime();
-  const html = await client.fetchPage(challenge.url);
-  if (isEventBoard(challenge) && !started.hasSame(tppcTime(), "day")) {
+  const html = await client.fetchPage(challenge.page?.url ?? challenge.url);
+  if (challenge.page && !started.hasSame(tppcTime(), "day")) {
     throw new Error("TPPC day changed while fetching standings.");
   }
   let rows = [];
-  if (challenge.key === "speedtower") rows = parseSpeedTower(html);
-  else if (challenge.key === "speed_hof") rows = parseSpeedHallOfFame(html);
-  else if (challenge.key === "gauntlet") rows = parseGauntlet(html);
-  else if (challenge.key.startsWith("safarizone")) rows = parseSafariZone(html, challenge.period);
-  else if (challenge.key.startsWith("roulette")) rows = parseRoulette(html, challenge.period);
+  if (challenge.page) rows = challenge.page.parsers[challenge.key](html).rows;
   else if (challenge.key === "tc" || challenge.key === "pokemon_overall") rows = parsePokemonRanks(html);
   else if (challenge.key === "trainers" || challenge.key === "faction") rows = parseTrainerRanks(html);
   else if (challenge.key === "factionpoints") rows = parseFactionPoints(html);
+  if (challenge.page) rememberStandings(client, challenge.key, rows);
   await upsertLeaderboard({ challenge: challenge.key, payload: { rows } });
   return rows;
 }
@@ -736,16 +620,20 @@ async function getCachedOrFetch(challengeKey, client) {
   const challenge = CHALLENGES[challengeKey];
   if (!challenge) return null;
 
+  if (challenge.page) {
+    const { payload, updatedAt } = await loadChallengeView(
+      client, challenge.page, challenge.key, data => Array.isArray(data?.rows), challenge.ttlMs
+    );
+    return { challenge, rows: payload.rows, updatedAt };
+  }
   const cached = await getLeaderboard({ challenge: challenge.key });
   const now = Date.now();
-  const event = isEventBoard(challenge);
   const stale =
     !cached?.updatedAt || cached.updatedAt > now ||
     (challenge.ttlMs && now - cached.updatedAt >= challenge.ttlMs) ||
-    (event && cached.updatedAt < tppcTime(now).startOf("day").toMillis()) ||
     (challenge.snapshotHour && cached.updatedAt < rankingSnapshotMs(challenge.snapshotHour, now));
   const cachedRows = cached?.payload?.rows;
-  if (stale || !Array.isArray(cachedRows) || (!event && !cachedRows.length)) {
+  if (stale || !Array.isArray(cachedRows) || !cachedRows.length) {
     const rows = await fetchAndStore(challenge, client);
     return { challenge, rows, updatedAt: Date.now() };
   }
@@ -917,8 +805,9 @@ export function registerLeaderboard(register) {
       const keyword = normalizeCommandToken(subRaw);
       const trainerLimit = CHALLENGES[keyword]?.maxRows;
       const radio = keyword === "radio" || keyword === "radiotower";
-      // An existing challenge card must stay on its RPG even if a custom board shares the name.
-      const useRpg = !firstToken.quoted && (message.challengePage || trainerLimit || keyword === "gauntlet" || radio);
+      // Reserved RPG names need no custom-board query, including on the first command.
+      const useRpg = !firstToken.quoted && (message.challengePage || trainerLimit || radio ||
+        ALIASES.has(keyword) || keyword === "pokemon" || keyword === "poke");
       const custom = useRpg ? null : await fetchCustomLeaderboardForGuild({
         guildId: message.guildId,
         name: subRaw,

@@ -238,7 +238,7 @@ results split into numbered pages without dropping participants.
   - `!lb <customlb> [participant]` — custom leaderboard (top 5; quote names with spaces)
   - Admin: `!lb <customlb> --all` or `!lb <customlb> --10` (quote names with spaces)
 - Safari Zone and Battle Roulette accept `daily` explicitly and show every trainer tied in the top five places.
-- Trainer, faction and Pokémon rankings show five results by default. If your server already has a custom board named `radio`, `radiotower`, `gauntlet`, `faction` or `factionpoints`, use quotes to select it, as in `!lb "gauntlet"`.
+- Trainer, faction and Pokémon rankings show five results by default. If a custom board shares an RPG command name, use quotes to select it, as in `!lb "safari"`.
 - **History** counts first-place finishes since v9. Each trainer listed at rank 1 gets one title per snapshot. A run that takes the lead after the snapshot can be missed. All times below use TPPC time.
   - `!lb gauntlet history`, `!lb speed history` (or `!lb speedtower history`) and `!lb br history` (or `!lb roulette history`) — daily standings at 11:58 PM
   - `!lb br weekly history` or `!lb roulette weekly history` — Saturday’s weekly standings at 11:58 PM

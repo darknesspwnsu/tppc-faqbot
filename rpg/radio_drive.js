@@ -1,10 +1,8 @@
 import { parse } from "node-html-parser";
-import { tppcTime } from "./ranking_time.js";
-import { getLeaderboard, upsertLeaderboard } from "./storage.js";
+import { loadChallengeView } from "./challenge_cache.js";
 
 export const RADIO_DRIVE_URL = "https://www.tppcrpg.net/radio_tower.php";
 const CACHE_KEY = "radio:drive";
-const CACHE_MS = 5 * 60_000;
 
 function text(node) {
   return (node?.text || "").replace(/\s+/g, " ").trim();
@@ -102,16 +100,9 @@ export function parseRadioDrive(html) {
   return data;
 }
 
+const RADIO_PAGE = { url: RADIO_DRIVE_URL, parsers: { [CACHE_KEY]: parseRadioDrive } };
+
 export async function getRadioDrive(client) {
-  const cached = await getLeaderboard({ challenge: CACHE_KEY });
-  const now = tppcTime();
-  if (cached?.updatedAt >= now.startOf("day").toMillis() && cached.updatedAt <= now.toMillis() &&
-      now.toMillis() - cached.updatedAt < CACHE_MS && validDrive(cached.payload)) {
-    return { data: cached.payload, updatedAt: cached.updatedAt };
-  }
-  const data = parseRadioDrive(await client.fetchPage(RADIO_DRIVE_URL));
-  const updatedAt = Date.now();
-  if (!now.hasSame(tppcTime(updatedAt), "day")) throw new Error("TPPC day changed while fetching Radio Tower.");
-  await upsertLeaderboard({ challenge: CACHE_KEY, payload: data });
-  return { data, updatedAt };
+  const { payload, updatedAt } = await loadChallengeView(client, RADIO_PAGE, CACHE_KEY, validDrive);
+  return { data: payload, updatedAt };
 }

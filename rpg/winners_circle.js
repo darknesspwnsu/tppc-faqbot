@@ -1,6 +1,5 @@
 import { parse } from "node-html-parser";
-import { tppcTime } from "./ranking_time.js";
-import { getLeaderboard, upsertLeaderboard } from "./storage.js";
+import { loadChallengeView } from "./challenge_cache.js";
 
 export const WINNERS_CIRCLE_URL = "https://www.tppcrpg.net/winners_circle.php";
 export const WINNERS_CIRCLE_TITLES = {
@@ -39,18 +38,15 @@ export function parseWinnersCircle(html) {
   return results;
 }
 
+const WINNERS_PAGE = {
+  url: WINNERS_CIRCLE_URL,
+  parsers: { [CACHE_KEY]: parseWinnersCircle },
+  // Results fetched during rollover can be displayed once, but never saved.
+  allowUncachedRollover: true,
+};
+
 export async function getWinnersCircle(client, topic) {
-  const cached = await getLeaderboard({ challenge: CACHE_KEY });
-  const now = tppcTime();
-  if (cached?.payload?.[topic]?.length && cached.updatedAt >= now.startOf("day").toMillis() &&
-      cached.updatedAt <= now.toMillis() && now.toMillis() - cached.updatedAt < CACHE_MS) {
-    return cached.payload[topic];
-  }
-  const payload = parseWinnersCircle(await client.fetchPage(WINNERS_CIRCLE_URL));
-  if (!payload[topic]?.length) throw new Error("Missing challenge on Winner’s Circle.");
-  // A request spanning TPPC midnight should not populate the new day's cache.
-  if (now.hasSame(tppcTime(), "day")) {
-    await upsertLeaderboard({ challenge: CACHE_KEY, payload });
-  }
+  const { payload } = await loadChallengeView(client, WINNERS_PAGE, CACHE_KEY,
+    data => Array.isArray(data?.[topic]) && data[topic].length > 0, CACHE_MS);
   return payload[topic];
 }

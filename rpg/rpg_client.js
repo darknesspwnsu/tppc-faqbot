@@ -10,10 +10,24 @@ const MAX_RPG_REDIRECTS = 5;
 
 let rpgFetchQueue = Promise.resolve();
 
-function withRpgLock(fn) {
-  const next = rpgFetchQueue.then(fn, fn);
+// One deadline covers queueing, login, redirects, and reading the response body.
+// A slow upstream must not give every queued command a new full timeout.
+function withRpgLock(timeoutMs, fn) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const next = rpgFetchQueue.then(() => {
+    signal.throwIfAborted();
+    return fn(signal);
+  });
   rpgFetchQueue = next.catch(() => {});
-  return next;
+  let timer;
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort(new DOMException("RPG request timed out.", "TimeoutError"));
+      reject(signal.reason);
+    }, timeoutMs);
+  });
+  return Promise.race([next, expired]).finally(() => clearTimeout(timer));
 }
 
 function ensureFetch() {
@@ -60,7 +74,7 @@ export class RpgClient {
     baseUrl = "https://www.tppcrpg.net",
     username = process.env.RPG_USERNAME,
     password = process.env.RPG_PASSWORD,
-    timeoutMs = 30_000,
+    timeoutMs = 8_000,
   } = {}) {
     ensureFetch();
 
@@ -75,7 +89,6 @@ export class RpgClient {
 
     this.cookies = new Map(); // name -> value
     this.loggedIn = false;
-    this._lastLoginAtMs = 0;
   }
 
   _cookieHeader() {
@@ -93,27 +106,23 @@ export class RpgClient {
     }
   }
 
-  async _fetch(pathOrUrl, { method = "GET", headers = {}, body = null } = {}) {
-    const url = String(pathOrUrl).startsWith("http")
-      ? String(pathOrUrl)
-      : `${this.baseUrl}${pathOrUrl.startsWith("/") ? "" : "/"}${pathOrUrl}`;
-
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), this.timeoutMs);
-
+  async _fetch(pathOrUrl, { method = "GET", headers = {}, body = null, signal } = {}) {
+    const url = new URL(pathOrUrl, this.baseUrl);
+    if (url.origin !== new URL(this.baseUrl).origin) throw new Error("Unexpected RPG origin.");
+    signal ??= AbortSignal.timeout(this.timeoutMs);
+    signal.throwIfAborted();
+    const cookie = this._cookieHeader();
     try {
-      const cookie = this._cookieHeader();
-      const res = await fetch(url, {
+      const res = await fetch(url.href, {
         method,
         headers: {
-          "User-Agent":
-            "Mozilla/5.0 (compatible; SpectreonBot/1.0; +https://www.tppcrpg.net/)",
+          "User-Agent": "Mozilla/5.0 (compatible; SpectreonBot/1.0; +https://www.tppcrpg.net/)",
           ...(cookie ? { Cookie: cookie } : {}),
           ...headers,
         },
         body,
         redirect: "manual",
-        signal: controller.signal,
+        signal,
       });
       void metrics.increment("rpg.fetch", { status: "ok", method });
       void metrics.incrementExternalFetch("rpg", "ok");
@@ -123,19 +132,17 @@ export class RpgClient {
       void metrics.increment("rpg.fetch", { status: "error", method });
       void metrics.incrementExternalFetch("rpg", "error");
       logger.error("rpg.fetch.error", {
-        url,
-        method,
-        error: logger.serializeError(err),
+        path: url.pathname, method, error: logger.serializeError(err),
       });
       throw err;
-    } finally {
-      clearTimeout(t);
     }
   }
 
-  async login({ force = false } = {}) {
-    const now = Date.now();
-    if (!force && this.loggedIn && now - this._lastLoginAtMs < 10 * 60_000) return true;
+  async login({ force = false, signal } = {}) {
+    // Reuse the server session until TPPC actually asks us to sign in again.
+    if (!force && this.loggedIn) return true;
+    this.loggedIn = false;
+    if (force) this.cookies.clear();
 
     const form = new URLSearchParams();
     form.set("LoginID", this.username);
@@ -145,74 +152,89 @@ export class RpgClient {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: form.toString(),
+      signal,
     });
 
     const ok = res.status === 200 || res.status === 302;
     if (!ok) {
-      this.loggedIn = false;
+      await res.body?.cancel();
       logger.error("rpg.login.error", {
         status: res.status,
       });
       throw new Error(`RPG login failed (HTTP ${res.status}).`);
     }
 
-    let bodyText = "";
-    try {
-      bodyText = await res.text();
-    } catch {}
-    if (bodyText && !bodyText.includes("Logout")) {
-      this.loggedIn = false;
+    const bodyText = await res.text();
+    if ((bodyText && !bodyText.includes("Logout")) || /login\.php/i.test(res.headers?.get?.("location") ?? "")) {
       logger.error("rpg.login.error", {
         status: res.status,
-        reason: "invalid-credentials",
+        reason: "login-rejected",
       });
-      throw new Error("RPG login rejected (invalid username/password).");
+      throw new Error("RPG login rejected.");
     }
 
     this.loggedIn = true;
-    this._lastLoginAtMs = Date.now();
     return true;
   }
 
   async fetchPage(pathOrUrl) {
-    return withRpgLock(async () => {
-      await this.login();
-      const res = await this._fetch(pathOrUrl, { method: "GET" });
-      return this._resolveResponse(res, {
-        pathOrUrl,
-        method: "GET",
-        headers: {},
-        body: null,
-        allowLoginRetry: true,
-        redirectsRemaining: MAX_RPG_REDIRECTS,
-      });
+    return withRpgLock(this.timeoutMs, async signal => {
+      await this.login({ signal });
+      const ctx = {
+        pathOrUrl, method: "GET", headers: {}, body: null, signal,
+        allowLoginRetry: true, redirectsRemaining: MAX_RPG_REDIRECTS,
+      };
+      let res;
+      try {
+        res = await this._fetch(pathOrUrl, ctx);
+      } catch (error) {
+        // Retry one dropped read connection within the original deadline.
+        // Never retry a login, form submission or HTTP rejection here.
+        const code = error.cause?.code ?? error.code;
+        if (signal.aborted || !["ECONNRESET", "EPIPE", "EAI_AGAIN", "UND_ERR_SOCKET"].includes(code)) throw error;
+        res = await this._fetch(pathOrUrl, ctx);
+      }
+      return this._resolveResponse(res, ctx);
     });
   }
 
   async fetchForm(pathOrUrl, form) {
-    return withRpgLock(async () => {
-      await this.login();
-      const body = typeof form === "string" ? form : form?.toString?.() ?? "";
-      const headers = { "Content-Type": "application/x-www-form-urlencoded" };
-      const res = await this._fetch(pathOrUrl, {
-        method: "POST",
-        headers,
-        body,
-      });
-      return this._resolveResponse(res, {
-        pathOrUrl,
-        method: "POST",
-        headers,
-        body,
-        allowLoginRetry: true,
-        redirectsRemaining: MAX_RPG_REDIRECTS,
-      });
+    return withRpgLock(this.timeoutMs, async signal => {
+      await this.login({ signal });
+      const ctx = {
+        pathOrUrl, method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: typeof form === "string" ? form : form?.toString?.() ?? "", signal,
+        allowLoginRetry: true, redirectsRemaining: MAX_RPG_REDIRECTS,
+      };
+      return this._resolveResponse(await this._fetch(pathOrUrl, ctx), ctx);
+    });
+  }
+
+  async _retryLogin(ctx) {
+    this.loggedIn = false;
+    if (!ctx.allowLoginRetry || ctx.redirectsRemaining <= 0) {
+      throw new Error("TPPC returned to login after a session refresh.");
+    }
+    await this.login({ force: true, signal: ctx.signal });
+    const retry = await this._fetch(ctx.pathOrUrl, ctx);
+    return this._resolveResponse(retry, {
+      ...ctx, allowLoginRetry: false, redirectsRemaining: ctx.redirectsRemaining - 1,
     });
   }
 
   async _resolveResponse(res, ctx) {
-    if (res.ok) return await res.text();
+    if (res.ok) {
+      const html = await res.text();
+      // An expired session can also land directly on the sign-in form.
+      // Only replay reads when the response itself is a login page.
+      if (ctx.method === "GET" && /<input\b[^>]*\bname\s*=\s*["']?LoginID\b/i.test(html)
+          && /<form\b[^>]*\baction\s*=\s*["']?[^>]*login\.php/i.test(html)) {
+        return this._retryLogin(ctx);
+      }
+      return html;
+    }
 
+    await res.body?.cancel();
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers?.get?.("location");
       if (location && ctx.redirectsRemaining <= 0) {
@@ -222,28 +244,18 @@ export class RpgClient {
         });
         throw new Error(`RPG fetch exceeded redirect limit (${MAX_RPG_REDIRECTS}).`);
       }
-      if (location && /login\.php/i.test(location) && ctx.allowLoginRetry) {
-        await this.login({ force: true });
-        const retry = await this._fetch(ctx.pathOrUrl, {
-          method: ctx.method,
-          headers: ctx.headers,
-          body: ctx.body,
-        });
-        return this._resolveResponse(retry, {
-          ...ctx,
-          allowLoginRetry: false,
-          redirectsRemaining: ctx.redirectsRemaining - 1,
-        });
+      if (location && /login\.php/i.test(location)) {
+        return this._retryLogin(ctx);
       }
 
       if (location) {
-        const nextRes = await this._fetch(location, { method: "GET" });
+        const nextRes = await this._fetch(location, { method: "GET", signal: ctx.signal });
         return this._resolveResponse(nextRes, {
-          pathOrUrl: location,
+          pathOrUrl: location, signal: ctx.signal,
           method: "GET",
           headers: {},
           body: null,
-          allowLoginRetry: false,
+          allowLoginRetry: ctx.allowLoginRetry,
           redirectsRemaining: ctx.redirectsRemaining - 1,
         });
       }

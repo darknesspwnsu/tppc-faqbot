@@ -4,6 +4,15 @@ import { registerLeaderboardButtons } from "../../shared/leaderboard_interaction
 
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged: i => i.admin }));
 
+function tabResponse(payload, delay = 0) {
+  return async (message, { beforeExecute }) => {
+    await beforeExecute();
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    await message.reply(payload);
+    return { ok: true };
+  };
+}
+
 function setup(customId, values, admin = false) {
   const routes = new Map();
   const dispatch = vi.fn(async (message, { beforeExecute }) => {
@@ -18,6 +27,7 @@ function setup(customId, values, admin = false) {
     message: { id: "card", createdTimestamp: Date.now() },
     isButton: () => !values, isModalSubmit: () => Boolean(values),
     fields: { getTextInputValue: name => values[name] },
+    update: vi.fn(async () => { interaction.replied = true; }),
     deferUpdate: vi.fn(async () => { interaction.deferred = true; }),
     deferReply: vi.fn(async () => { interaction.deferred = true; }),
     editReply: vi.fn(async () => { interaction.replied = true; }),
@@ -29,7 +39,10 @@ function setup(customId, values, admin = false) {
 
 describe("leaderboard and info navigation", () => {
   beforeEach(() => { vi.stubEnv("ALLOWED_CHANNEL_IDS", ""); });
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
 
   it.each([
     ["lb_nav:roulette:winners:u132456789012345678", "!info br"],
@@ -51,15 +64,14 @@ describe("leaderboard and info navigation", () => {
   ])("switches %s on the same public card", async (id, content, values) => {
     const { run, dispatch, interaction } = setup(id, values);
     const response = { embeds: [{ title: "New view" }], components: [{ components: [{ label: "Standings" }] }] };
-    dispatch.mockImplementationOnce(async (message, { beforeExecute }) => {
-      await beforeExecute();
-      await message.reply(response);
-      return { ok: true };
-    });
+    dispatch.mockImplementationOnce(tabResponse(response));
     await run();
     expect(dispatch.mock.calls[0][0]).toMatchObject({ content, challengePage: id.includes(":p2") ? 2 : 1 });
-    expect(interaction.deferUpdate).toHaveBeenCalledOnce();
-    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(response));
+    expect(interaction.update).toHaveBeenCalledExactlyOnceWith({
+      ...response, content: null, attachments: [], allowedMentions: { parse: [], repliedUser: false },
+    });
+    expect(interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
     expect(interaction.reply).not.toHaveBeenCalled();
     expect(interaction.deferReply).not.toHaveBeenCalled();
     expect(interaction.followUp).not.toHaveBeenCalled();
@@ -111,13 +123,13 @@ describe("leaderboard and info navigation", () => {
     });
     await Promise.all([run(), run(other)]);
     expect(dispatch).toHaveBeenCalledOnce();
-    expect(interaction.editReply).toHaveBeenCalledOnce();
+    expect(interaction.update).toHaveBeenCalledOnce();
     expect(other.reply).toHaveBeenCalledWith(expect.objectContaining({ flags: MessageFlags.Ephemeral }));
-    expect(other.editReply).not.toHaveBeenCalled();
+    expect(other.update).not.toHaveBeenCalled();
     const next = setup("lb_nav:speedtower:tiers:u132456789012345678").interaction;
     next.admin = true;
     await run(next);
-    expect(next.editReply).toHaveBeenCalledOnce();
+    expect(next.update).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -125,16 +137,75 @@ describe("leaderboard and info navigation", () => {
     ["a spelling suggestion", { content: "Did you mean?", components: [{ components: [{ label: "Pikachu" }] }] }],
   ])("keeps the last good card intact on %s", async (_, payload) => {
     const { run, dispatch, interaction } = setup("lb_nav:tc:find:u132456789012345678", { query: "Pikchu" });
-    dispatch.mockImplementationOnce(async (message, { beforeExecute }) => {
-      await beforeExecute();
-      await message.reply(payload);
-      return { ok: true };
-    });
+    dispatch.mockImplementationOnce(tabResponse(payload));
     await run();
+    expect(interaction.update).not.toHaveBeenCalled();
     expect(interaction.editReply).not.toHaveBeenCalled();
-    expect(interaction.followUp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(interaction.reply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       ...(typeof payload === "string" ? { content: payload } : payload), flags: MessageFlags.Ephemeral,
     }));
+  });
+
+  it("cancels the fallback before a fast tab starts its Discord update", async () => {
+    vi.useFakeTimers();
+    const { run, dispatch, interaction } = setup("lb_nav:speedtower:tiers:u132456789012345678");
+    dispatch.mockImplementationOnce(tabResponse({ embeds: [{ title: "Tiers" }] }));
+    interaction.update.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 2_000)));
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await pending;
+    expect(interaction.update).toHaveBeenCalledOnce();
+    expect(interaction.deferUpdate).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it("waits for an in-flight deferral before editing a slow tab", async () => {
+    vi.useFakeTimers();
+    const { run, dispatch, interaction } = setup("lb_nav:speedtower:winners:u132456789012345678");
+    const payload = { embeds: [{ title: "Winner’s Circle" }] };
+    dispatch.mockImplementationOnce(tabResponse(payload, 1_000));
+    interaction.deferUpdate.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      interaction.deferred = true;
+    });
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    await pending;
+    expect(interaction.editReply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(payload));
+    expect(interaction.update).not.toHaveBeenCalled();
+  });
+
+  it("sends slow lookup errors privately after deferring the public update", async () => {
+    vi.useFakeTimers();
+    const { run, dispatch, interaction } = setup("lb_nav:speedtower:tiers:u132456789012345678");
+    dispatch.mockImplementationOnce(tabResponse("Unable to load tiers.", 3_500));
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(interaction.deferUpdate).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2_500);
+    await pending;
+    expect(interaction.followUp).toHaveBeenCalledExactlyOnceWith({
+      content: "Unable to load tiers.", flags: MessageFlags.Ephemeral, allowedMentions: { parse: [], repliedUser: false },
+    });
+    expect(interaction.update).not.toHaveBeenCalled();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(interaction.reply).not.toHaveBeenCalled();
+  });
+
+  it("leaves the public card intact when Discord rejects the deferral", async () => {
+    vi.useFakeTimers();
+    const { run, dispatch, interaction } = setup("lb_nav:speedtower:tiers:u132456789012345678");
+    dispatch.mockImplementationOnce(tabResponse({ embeds: [{ title: "Tiers" }] }, 1_500));
+    interaction.deferUpdate.mockRejectedValueOnce(new Error("Unknown interaction"));
+    const pending = run();
+    await vi.advanceTimersByTimeAsync(1_500);
+    await pending;
+    expect(interaction.deferUpdate).toHaveBeenCalledOnce();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+    expect(interaction.update).not.toHaveBeenCalled();
   });
 
   it("checks the bot channel list before opening a form", async () => {

@@ -9,13 +9,14 @@ import { logger } from "../shared/logger.js";
 import { metrics } from "../shared/metrics.js";
 import { startTimeout } from "../shared/timer_utils.js";
 import { getUserTextRow, setUserText } from "../db.js";
-import { RpgClient } from "../rpg/rpg_client.js";
+import { createRpgClientFactory } from "../rpg/client_factory.js";
 
 // Store promo as a global text in user_texts using a sentinel guild_id/user_id.
 const PROMO_KIND = "promo";
 const PROMO_USER_ID = "__guild__";
 const PROMO_GUILD_ID = "__global__";
 const PROMO_URL = "https://www.tppcrpg.net/team.php";
+const getRpgClient = createRpgClientFactory();
 const PROMO_TIMEZONE = "America/New_York";
 const PROMO_REFRESH_MAX_ATTEMPTS = 4;
 const PROMO_REFRESH_RETRY_DELAYS_MS = [30, 60, 120].map((minutes) => minutes * 60_000);
@@ -208,8 +209,7 @@ async function fetchAndStorePromo(reason) {
   }
   let promo = "";
   try {
-    const client = new RpgClient();
-    promo = await fetchCurrentPromo(client);
+    promo = await fetchCurrentPromo(getRpgClient());
   } catch (err) {
     logger.warn("promo.fetch.error", { reason, error: logger.serializeError(err) });
     console.warn(`[promo] failed to fetch current promo (${reason}):`, err);
