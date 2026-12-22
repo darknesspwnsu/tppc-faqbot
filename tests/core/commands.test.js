@@ -109,6 +109,61 @@ describe("commands registry", () => {
       return { registry: buildCommandRegistry({}), handlers, hook };
     }
 
+    function click(customId, guildId = "g0") {
+      vi.stubEnv("ALLOWED_CHANNEL_IDS", "");
+      const interaction = {
+        customId, guildId, guild: { id: guildId }, channelId: "c1", user: { id: "reader" },
+        message: { createdTimestamp: Date.now() },
+        isButton: () => true,
+        deferReply: vi.fn(async () => { interaction.deferred = true; }),
+        reply: vi.fn(), editReply: vi.fn(), update: vi.fn(),
+      };
+      return interaction;
+    }
+
+    it("declines a retired leaderboard shortcut without invoking the command or passive listeners", async () => {
+      const { registry, handlers, hook } = setup();
+      const interaction = click("lb_nav:trivia:5");
+      await registry.dispatchInteraction(interaction);
+      expect(handlers.trivia).not.toHaveBeenCalled();
+      expect(hook).not.toHaveBeenCalled();
+      expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ flags: MessageFlags.Ephemeral }));
+      expect(interaction.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["lb_retry", false], ["rpginfo_retry", false],
+      ["lb_retry", true], ["rpginfo_retry", true],
+    ])("preserves the original audience for %s with private = %s", async (prefix, isPrivate) => {
+      vi.stubEnv("RPG_USERNAME", "test");
+      vi.stubEnv("RPG_PASSWORD", "test");
+      const { registry, hook } = setup();
+      const interaction = click(prefix + ":help");
+      interaction.message.flags = { has: flag => isPrivate && flag === MessageFlags.Ephemeral };
+      interaction.deferUpdate = vi.fn(async () => { interaction.replied = true; });
+      interaction.followUp = vi.fn();
+      await registry.dispatchInteraction(interaction);
+      expect(hook).not.toHaveBeenCalled();
+      expect(interaction.followUp).toHaveBeenCalledWith(expect.objectContaining({
+        content: expect.stringContaining("options"),
+      }));
+      expect(interaction.followUp.mock.calls[0][0].flags).toBe(isPrivate ? MessageFlags.Ephemeral : undefined);
+    });
+
+    it.each(["g2", "g3"])("declines retired size form submissions in %s", async guildId => {
+      const { registry, handlers, hook } = setup();
+      const interaction = click("lb_nav:points:size", guildId);
+      interaction.isButton = () => false;
+      interaction.isModalSubmit = () => true;
+      interaction.fields = { getTextInputValue: () => "7" };
+      await registry.dispatchInteraction(interaction);
+
+      expect(handlers.walletleaderboard).not.toHaveBeenCalled();
+      expect(hook).not.toHaveBeenCalled();
+      expect(interaction.deferReply).not.toHaveBeenCalled();
+      expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: expect.any(String), flags: MessageFlags.Ephemeral }));
+    });
+
     it.each([
       ["!LB 3", "3"], ["!lb points", ""], ["!lb POINTS 25", "25"],
     ])("routes %s to the wallet board without changing the message", async (content, rest) => {

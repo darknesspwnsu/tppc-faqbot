@@ -26,8 +26,11 @@ export async function upsertLeaderboard({ challenge, payload }) {
 
 export async function getLeaderboard({ challenge }) {
   const db = getDb();
+  // Read both caches as epoch milliseconds so mysql2 never interprets the
+  // database's wall clock in the bot host's time zone.
   const [rows] = await db.execute(
-    `SELECT challenge, payload, updated_at FROM rpg_leaderboards WHERE challenge = ? LIMIT 1`,
+    `SELECT challenge, payload, UNIX_TIMESTAMP(updated_at) * 1000 AS updated_at_ms
+     FROM rpg_leaderboards WHERE challenge = ? LIMIT 1`,
     [challenge]
   );
   const row = rows?.[0];
@@ -41,7 +44,7 @@ export async function getLeaderboard({ challenge }) {
   return {
     challenge: row.challenge,
     payload,
-    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : null,
+    updatedAt: row.updated_at_ms == null ? null : Number(row.updated_at_ms),
   };
 }
 
@@ -63,7 +66,8 @@ export async function upsertPokedexEntry({ entryKey, payload }) {
 export async function getPokedexEntry({ entryKey }) {
   const db = getDb();
   const [rows] = await db.execute(
-    `SELECT entry_key, payload, updated_at FROM rpg_pokedex WHERE entry_key = ? LIMIT 1`,
+    `SELECT entry_key, payload, UNIX_TIMESTAMP(updated_at) * 1000 AS updated_at_ms
+     FROM rpg_pokedex WHERE entry_key = ? LIMIT 1`,
     [String(entryKey)]
   );
   const row = rows?.[0];
@@ -77,8 +81,14 @@ export async function getPokedexEntry({ entryKey }) {
   return {
     entryKey: row.entry_key,
     payload,
-    updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : null,
+    updatedAt: row.updated_at_ms == null ? null : Number(row.updated_at_ms),
   };
+}
+
+// The old rows are cumulative. Filtering by updated_at would count v8 wins
+// whenever a returning trainer places first again.
+function historyKey(challenge) {
+  return `v9:${challenge}`;
 }
 
 export async function incrementLeaderboardHistory({ challenge, trainerId, trainerName }, connection) {
@@ -95,33 +105,27 @@ export async function incrementLeaderboardHistory({ challenge, trainerId, traine
       wins = wins + 1,
       updated_at = CURRENT_TIMESTAMP
   `,
-    [String(challenge), key, name || null]
+    [historyKey(challenge), key, name || null]
   );
-}
-
-export function recordGauntletDay(result) {
-  return recordDatedWinners("gauntlet", result);
-}
-
-export function recordTrainingChallengeWeek(result) {
-  return recordDatedWinners("tc", result);
 }
 
 // Lock each challenge's result date and count all tied winners in one transaction.
 // A retry after a crash sees either the entire result or none of it.
-async function recordDatedWinners(challenge, { date, winners }) {
+export async function recordDatedWinners(challenge, { date, winners }) {
   if (!date || DateTime.fromISO(date, { zone: "UTC" }).toISODate() !== date) {
     throw new RangeError("Expected a result date in YYYY-MM-DD format.");
   }
   if (!winners?.length) return false;
+  // Preserve the name fallback on boards that can omit the profile link.
+  const allowName = ["speedtower", "safarizone", "roulette", "roulette_weekly"].includes(challenge);
   const unique = new Map();
   for (const { trainerId, trainerName } of winners) {
-    const id = String(trainerId ?? "").trim();
+    const id = String(trainerId ?? "").trim() || (allowName ? String(trainerName ?? "").trim() : "");
     if (!id) throw new Error("Missing winner ID.");
     if (!unique.has(id)) unique.set(id, trainerName);
   }
 
-  const marker = `${challenge}:last_day`;
+  const marker = `${historyKey(challenge)}:last_day`;
   const connection = await getDb().getConnection();
   try {
     await connection.beginTransaction();
@@ -166,7 +170,7 @@ export async function getLeaderboardHistoryTop({ challenge, limit = 5 }) {
     ORDER BY wins DESC, trainer_id ASC
     LIMIT ${capped}
   `,
-    [String(challenge)]
+    [historyKey(challenge)]
   );
   return rows || [];
 }

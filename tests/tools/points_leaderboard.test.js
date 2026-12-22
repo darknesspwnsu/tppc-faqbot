@@ -39,6 +39,20 @@ describe("public wallet leaderboard", () => {
     });
   });
 
+  it("uses typed counts for the points leaderboard", async () => {
+    const { message, run } = setup();
+    message.author = { id: "123" };
+    message.content = "!lb points";
+    await run("");
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+
+    for (const [content, rest] of [["!lb points 3", "3"], ["!lb 3", "3"], ["!walletleaderboard", ""]]) {
+      message.content = content;
+      await run(rest);
+      expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+    }
+  });
+
   it("reads fresh balances from the invoking server on each request", async () => {
     const { message, run } = setup();
     await run("");

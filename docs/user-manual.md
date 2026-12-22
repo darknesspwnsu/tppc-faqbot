@@ -212,6 +212,11 @@ See **Admin Appendix**.
 ### `!leaderboard` (aliases: `!ld`, `!lb`, `!leader`)
 Bare `!lb` or `!leaderboard` shows a short guide to `!lb yap`, `!lb points`,
 and `!lb help`. Run `!lb help` for all options, including TPPC RPG leaderboards.
+Only Battle Gauntlet, Safari Zone, Speed Tower, Battle Roulette, Radio Tower and Training Challenge use tabbed cards. Other leaderboards use typed commands.
+
+Everyone can see a challenge card. Only the person who ran the command can switch tabs, change pages or use its forms. Run the same command to open your own card. For example, `!lb speed` starts on **Standings** and `!info speed` starts on **Winner’s Circle**. Both cards also have **Hall of Fame** and **Tiers**. Use **Previous** and **Next** for long lists.
+
+Buttons expire five minutes after the card appears. The two-second cooldown applies per person per channel across `!lb` and `!info`. Admins and privileged users skip the cooldown. Ownership still applies to everyone. Custom boards keep their usual access rules.
 TPPC standings, challenge history, Hall of Fame, and custom boards use the shared
 gold embed style. Source ranks and cache ages stay visible; long custom `--all`
 results split into numbered pages without dropping participants.
@@ -220,6 +225,9 @@ results split into numbered pages without dropping participants.
   - `!lb safari` — today’s Safari Zone points. Use `!lb safari weekly` for this week. `safarizone` and `sz` also work.
   - `!lb tc` — top five places in the [Training Challenge rankings](https://www.tppcrpg.net/ranks_training.php), including ties. The RPG updates these rankings daily around 7 AM TPPC time.
   - `!lb roulette` or `!lb br` — today’s Battle Roulette wins. Add `weekly` or `monthly` for standings with battle dates.
+  - `!lb radio [1-10]` — this week’s [Radio Tower](https://www.tppcrpg.net/radio_tower.php) trainers, points and factions. Defaults to five places including ties. The antenna total and goal appear above the standings.
+  - `!lb radio factions` or `!lb radio teams` — all factions ranked by this week’s points
+  - `!lb radio lastweek` — last week’s raffle winner, winning team and antenna result. Unannounced results show as pending.
   - `!lb speed` or `!lb speedtower` — today’s Speed Tower standings with moves and time
   - `!lb speed hof` — public Speed Tower records for all time, this month and yesterday
   - `!lb trainers [1-20]` — [trainers by team level](https://www.tppcrpg.net/ranks_team.php), calculated from the combined experience of each trainer’s starting six
@@ -230,14 +238,13 @@ results split into numbered pages without dropping participants.
   - `!lb <customlb> [participant]` — custom leaderboard (top 5; quote names with spaces)
   - Admin: `!lb <customlb> --all` or `!lb <customlb> --10` (quote names with spaces)
 - Safari Zone and Battle Roulette accept `daily` explicitly and show every trainer tied in the top five places.
-- Trainer, faction and Pokémon rankings show five results by default. If your server already has a custom board named `gauntlet`, `faction` or `factionpoints`, use quotes to select it, as in `!lb "gauntlet"`.
-- **History:**
-  - `!lb gauntlet history` — daily titles recorded from Winner’s Circle. Each tied winner gets one win.
-  - `!lb safari history` or `!lb safari weekly history` — recorded weekly contest wins
-  - `!lb tc history` — first-place finishes recorded from the Sunday rankings
-  - `!lb roulette history`
-  - `!lb roulette weekly history`
-  - `!lb speedtower history`
+- Trainer, faction and Pokémon rankings show five results by default. If your server already has a custom board named `radio`, `radiotower`, `gauntlet`, `faction` or `factionpoints`, use quotes to select it, as in `!lb "gauntlet"`.
+- **History** counts first-place finishes since v9. Each trainer listed at rank 1 gets one title per snapshot. A run that takes the lead after the snapshot can be missed. All times below use TPPC time.
+  - `!lb gauntlet history`, `!lb speed history` (or `!lb speedtower history`) and `!lb br history` (or `!lb roulette history`) — daily standings at 11:58 PM
+  - `!lb br weekly history` or `!lb roulette weekly history` — Saturday’s weekly standings at 11:58 PM
+  - `!lb safari history` or `!lb safari weekly history` — Saturday’s weekly contest at 10 PM
+  - `!lb tc history` — Sunday’s Training Challenge rankings at 9 AM
+- Event standings refresh on request after five minutes or at TPPC midnight. **Winner’s Circle** on Gauntlet, Safari Zone, Speed Tower and Battle Roulette opens the matching `!info` card. Use the typed commands above for history.
 
 **Invalid input:**
 - Unknown subcommand → usage block
@@ -284,17 +291,22 @@ Sends the trainer’s Pokémon box to you by DM. The header identifies the train
 - If your DMs are closed, the bot tells you privately.
 
 ### `!rpginfo` / `!info`
+Challenge cards use the same public tabs and time limits as `!lb`. **Tiers** on `!info speed` shows monthly move limits. **Check Eligibility** on `!info tc` opens a form for a Pokémon name. For a direct lookup, type `!info swap Pikachu` or `!info gym 10`.
+
 These commands show the latest results from [Winner’s Circle](https://www.tppcrpg.net/winners_circle.php).
 - `!info gauntlet` → Battle Gauntlet daily winners and all-time record
-- `!info safar` or `!info safari` → Safari Zone daily and weekly winners
+- `!info safari` → Safari Zone daily and weekly winners
 - `!info speed` → Speed Tower daily and monthly winners and all-time record
 - `!info radio` → Radio Tower Drive weekly winner, winning team and raffle winner
 - `!info br` → Battle Roulette daily, weekly and monthly winners and all-time record
 
 Other RPG lookups
+- `!info radio requests` → today’s Pokémon, baby and item requests with their point multipliers and the donation limit. Use `!info radio pokemon` or `!info radio item` to see one category. The bot only reads public requests. Make donations on the [Radio Tower page](https://www.tppcrpg.net/radio_tower.php).
+- `!info radio antenna` → this week’s antenna points, goal and status. Use `!info radio lastweek` for the previous week’s results.
 - `!info speed tiers` → this month’s move limits for each tier on the [Speed Tower page](https://www.tppcrpg.net/speed_tower.php). The bot checks for changes when you ask, using results cached for up to five minutes.
 - `!info tc` → Pokémon excluded from the [Training Challenge](https://www.tppcrpg.net/training_challenge.php) because they won in the past year. The challenge resets Sunday at 9 AM TPPC time.
 - `!info tc eligible <pokemon>` (or `iseligible`) → checks the Pokémon’s base evolution against the current list
+- `!info gym [count]` → lists training gyms by experience per battle. Defaults to five gyms and shows up to 25. `gyms` and `traininggyms` also work.
 - `!info swap <pokemon>` (aliases: `swap`, `isswap`, `secretswap`, `issecretswap`, `isss`, `ss`) → checks Secret Swap status with swap/map/former-swap notes
 
 **Eligibility logic:**
@@ -461,6 +473,7 @@ leaderboard directory use the same layout.
 | Battle Gauntlet | ⚔️ |
 | Training Challenge | 🧤 |
 | Battle Roulette, including weekly and monthly | 🎰 |
+| Radio Tower trainers and factions | 📻 |
 | Pokémon / Poke | 🐲 |
 | Faction leaders and faction points | 🚩 |
 | Unlisted boards, including custom boards | 🏆 (fallback) |

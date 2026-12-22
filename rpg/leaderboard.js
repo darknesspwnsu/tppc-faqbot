@@ -7,8 +7,8 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import { findPokedexEntry, parsePokemonQuery } from "./pokedex.js";
 import { createRpgClientFactory } from "./client_factory.js";
-import { captureGauntletDay } from "./winners_circle.js";
-import { tppcTime, rankingSnapshotMs, TRAINING_CHALLENGE_RESET_HOUR } from "./ranking_time.js";
+import { replyRadioDrive } from "./radio_drive_replies.js";
+import { formatCacheAge, tppcTime, rankingSnapshotMs, TRAINING_CHALLENGE_RESET_HOUR } from "./ranking_time.js";
 import { normalizeKey } from "../shared/pokename_utils.js";
 import {
   buildDidYouMeanButtons,
@@ -17,8 +17,7 @@ import {
   enforceDidYouMeanUser,
 } from "../shared/did_you_mean.js";
 import {
-  getLeaderboard, upsertLeaderboard, incrementLeaderboardHistory,
-  getLeaderboardHistoryTop, recordTrainingChallengeWeek,
+  getLeaderboard, upsertLeaderboard, getLeaderboardHistoryTop, recordDatedWinners,
 } from "./storage.js";
 import { logger } from "../shared/logger.js";
 import { metrics } from "../shared/metrics.js";
@@ -31,6 +30,7 @@ import {
 } from "../contests/custom_leaderboard.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
+import { challengeCard } from "../shared/leaderboard_buttons.js";
 
 const USER_MENTION_ONLY = { allowedMentions: { parse: ["users"] } };
 
@@ -76,6 +76,7 @@ const CHALLENGES = {
   speedtower: {
     key: "speedtower",
     name: "Speed Tower",
+    emptyText: "No Speed Tower runs have been posted today.",
     url: "https://www.tppcrpg.net/speed_tower.php",
     ttlMs: 5 * 60_000,
   },
@@ -137,8 +138,6 @@ const CHALLENGES = {
     ttlMs: 5 * 60_000,
   },
 };
-
-const HISTORY_CAPTURE_WINDOW_MINUTES = 10;
 
 const pokemonCache = new Map(); // Pokédex key -> { entry, rows, updatedAt }
 
@@ -224,25 +223,19 @@ function parseRanksTable(html, { minCells, parseRow }) {
 }
 
 function parseSpeedTower(html) {
-  const root = parse(normalizeHtml(html));
-  const rows = root.querySelectorAll("tr");
-  const out = [];
-  for (const row of rows) {
-    const cells = row.querySelectorAll("td");
-    if (cells.length < 5) continue;
-    const rankText = getText(cells[0]);
-    if (!rankText.toLowerCase().includes("today")) continue;
+  const rows = eventTableRows(html, /^Today's Fastest$/i, "standing|trainer name|faction|total moves|total time");
+  if (rows.length === 1 && rows[0].length === 1 &&
+      /^Set today['’]s fastest time and get a special prize!$/i.test(getText(rows[0][0]))) return [];
+  return rows.map(cells => {
+    const rank = /^Today['’]s #(\d+)$/i.exec(getText(cells[0]))?.[1];
     const { trainerId, name } = parseTrainerCell(cells[1]);
-    out.push({
-      rank: rankText,
-      trainer: name,
-      trainerId,
-      faction: getText(cells[2]),
-      moves: getText(cells[3]),
-      time: getText(cells[4]),
-    });
-  }
-  return out;
+    const moves = getText(cells[3]);
+    const time = getText(cells[4]);
+    if (cells.length !== 5 || !rank || !name || !/^\d+$/.test(moves) || !time) {
+      throw new Error("Invalid Speed Tower standings row.");
+    }
+    return { rank, trainer: name, trainerId, faction: getText(cells[2]), moves, time };
+  });
 }
 
 // Each event page has several tables with the same CSS class. On Roulette
@@ -560,13 +553,16 @@ function standingsRows(challengeKey, rows, limit = 5) {
   });
 }
 
-async function replyLeaderboard(message, options) {
-  for (const payload of buildLeaderboardReplies(options)) await message.reply(payload);
+async function replyLeaderboard(message, options, challenge, active) {
+  const pages = buildLeaderboardReplies(options);
+  if (challenge) return message.reply(challengeCard(message, challenge, active, pages));
+  for (const payload of pages) await message.reply(payload);
 }
 
-async function replyStandings(message, { title, key, rows, count = 5, updatedAt, emptyText }) {
+async function replyStandings(message, { title, key, rows, count = 5, updatedAt, emptyText, challenge }) {
   const shown = standingsRows(key, rows || [], count);
   const hour = CHALLENGES[key === "pokemon" ? "pokemon_overall" : key]?.snapshotHour;
+  const period = CHALLENGES[key]?.period;
   await replyLeaderboard(message, {
     title,
     leaderboardType: key,
@@ -577,10 +573,10 @@ async function replyStandings(message, { title, key, rows, count = 5, updatedAt,
       hour ? `Rankings updated daily around ${hour} AM TPPC time` : "TPPC RPG",
       formatCacheAge(updatedAt),
     ].filter(Boolean).join(" · "),
-  });
+  }, challenge, period && period !== "daily" ? period : "standings");
 }
 
-async function replyRanking(message, client, key, count, entry = null, variant = "") {
+async function replyRanking(message, client, key, count, { entry, variant } = {}) {
   const source = key === "pokemon" ? "pokemon_overall" : key;
   const title = entry ? formatVariantName(variant, entry.name) : CHALLENGES[source].name;
   let result;
@@ -629,19 +625,6 @@ function getEtMonthLabel() {
   return `${month}'s Fastest`;
 }
 
-function formatCacheAge(updatedAtMs) {
-  if (!updatedAtMs) return "";
-  const diffMs = Date.now() - updatedAtMs;
-  if (!Number.isFinite(diffMs) || diffMs < 0) return "";
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return "cached just now";
-  if (mins < 60) return `cached ${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `cached ${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `cached ${days}d ago`;
-}
-
 function normalizeCommandToken(token) {
   return String(token ?? "")
     .normalize("NFKD")
@@ -664,8 +647,17 @@ function consumeQuotedToken(raw) {
   return { token: match[1], rest: (match[2] || "").trim(), quoted: false };
 }
 
+// These boards change at TPPC midnight and distinguish an empty table from a failed read.
+function isEventBoard(challenge) {
+  return Boolean(challenge.period) || ["gauntlet", "speedtower", "speed_hof"].includes(challenge.key);
+}
+
 async function fetchAndStore(challenge, client) {
+  const started = tppcTime();
   const html = await client.fetchPage(challenge.url);
+  if (isEventBoard(challenge) && !started.hasSame(tppcTime(), "day")) {
+    throw new Error("TPPC day changed while fetching standings.");
+  }
   let rows = [];
   if (challenge.key === "speedtower") rows = parseSpeedTower(html);
   else if (challenge.key === "speed_hof") rows = parseSpeedHallOfFame(html);
@@ -679,13 +671,9 @@ async function fetchAndStore(challenge, client) {
   return rows;
 }
 
-async function recordChallengeWinner({ challengeKey, rows }) {
-  if (!rows?.length || challengeKey === "gauntlet") return false;
-  const trainerId = String(rows[0].trainerId || "").trim();
-  const trainerName = String(rows[0].trainer || "").trim();
-  if (!trainerId && !trainerName) return false;
-  await incrementLeaderboardHistory({ challenge: challengeKey, trainerId, trainerName });
-  return true;
+function firstPlaceTrainers(rows) {
+  return rows.filter(row => /^#?1$/.test(row.rank))
+    .map(row => ({ trainerId: row.trainerId, trainerName: row.trainer }));
 }
 
 function getEtDayOfWeek() {
@@ -697,107 +685,51 @@ function getEtDayOfWeek() {
   return map[short] ?? null;
 }
 
-function isHistoryScheduleDue({ hour, minute }, schedule, windowMinutes = 0) {
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return false;
-  const scheduleHour = Number(schedule?.hour);
-  const scheduleMinute = Number(schedule?.minute);
-  if (!Number.isFinite(scheduleHour) || !Number.isFinite(scheduleMinute)) return false;
-  if (hour < scheduleHour) return false;
-  const safeWindow = Math.max(0, Number(windowMinutes) || 0);
-  const minuteWindow = Math.min(safeWindow, Math.max(0, scheduleMinute));
-  const minMinute = Math.max(0, scheduleMinute - minuteWindow);
-  if (hour === scheduleHour && minute < minMinute) return false;
-  return true;
-}
-
 function scheduleHistoryCapture(client) {
   const schedules = [
+    { key: "gauntlet", hour: 23, minute: 58 },
     { key: "speedtower", hour: 23, minute: 58 },
     { key: "roulette", hour: 23, minute: 58 },
-    // The existing Safari history records Saturday's weekly contest.
-    { key: "safarizone_weekly", historyKey: "safarizone", hour: 22, minute: 0, days: [6] },
-    { key: "roulette_weekly", hour: 23, minute: 58, days: [6] },
+    // Keep the existing Saturday weekly histories and their storage keys.
+    { key: "safarizone_weekly", historyKey: "safarizone", hour: 22, minute: 0, saturday: true },
+    { key: "roulette_weekly", hour: 23, minute: 58, saturday: true },
   ];
 
   const lastRunByKey = new Map();
-  let nextGauntletCheck = 0;
-
-  function getEtTimeParts() {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date());
-    const hour = Number(parts.find((p) => p.type === "hour")?.value);
-    const minute = Number(parts.find((p) => p.type === "minute")?.value);
-    return { hour, minute };
-  }
-
-  function getEtDateKey() {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  }
-
   async function tick() {
-    const { hour, minute } = getEtTimeParts();
-    if (Number.isNaN(hour) || Number.isNaN(minute)) return;
-    const day = getEtDayOfWeek();
-    const dateKey = getEtDateKey();
-
-    for (const schedule of schedules) {
-      if (schedule.days && !schedule.days.includes(day)) continue;
-      if (!isHistoryScheduleDue({ hour, minute }, schedule, HISTORY_CAPTURE_WINDOW_MINUTES)) {
-        continue;
-      }
-
-      const lastKey = lastRunByKey.get(schedule.key);
-      if (lastKey === dateKey) continue;
-      lastRunByKey.set(schedule.key, dateKey);
+    const now = tppcTime();
+    const date = now.toISODate();
+    for (const { key, historyKey = key, hour, minute, saturday } of schedules) {
+      if (saturday && now.weekday !== 6) continue;
+      if (now.hour < hour || (now.hour === hour && now.minute < minute)) continue;
+      if (lastRunByKey.get(key) === date) continue;
+      if (!now.hasSame(tppcTime(), "day")) break;
+      lastRunByKey.set(key, date);
+      const canRetry = now.hour === hour && now.minute === minute;
 
       try {
-        const rows = await fetchAndStore(CHALLENGES[schedule.key], client);
-        const recorded = await recordChallengeWinner({ challengeKey: schedule.historyKey || schedule.key, rows });
-        logger.info("leaderboard.history.refresh.ok", {
-          challenge: schedule.key,
-          rows: rows?.length || 0,
-          recorded,
-        });
-        if (!rows?.length) {
-          logger.warn("leaderboard.history.refresh.empty", { challenge: schedule.key });
+        // Always fetch the actual standings, even if a command just cached them.
+        const rows = await fetchAndStore(CHALLENGES[key], client);
+        const winners = firstPlaceTrainers(rows);
+        if (!winners.length) {
+          logger.warn("leaderboard.history.refresh.empty", { challenge: key, date });
+          if (canRetry) lastRunByKey.delete(key);
+          continue;
         }
+        const recorded = await recordDatedWinners(historyKey, { date, winners });
+        logger.info("leaderboard.history.refresh.ok", { challenge: key, date, rows: rows.length, recorded });
       } catch (err) {
+        if (canRetry) lastRunByKey.delete(key);
         logger.error("leaderboard.history.refresh.error", {
-          challenge: schedule.key,
-          error: logger.serializeError(err),
+          challenge: key, date, error: logger.serializeError(err),
         });
-        console.error(`[rpg] failed to refresh ${schedule.key} history:`, err);
       }
-    }
-
-    // Winner’s Circle publishes the completed day after the standings reset.
-    // Check on startup and after midnight, then hourly if results are delayed.
-    if (lastRunByKey.get("gauntlet") === dateKey || Date.now() < nextGauntletCheck) return;
-    nextGauntletCheck = Date.now() + 60 * 60_000;
-    try {
-      if (await captureGauntletDay(client)) {
-        lastRunByKey.set("gauntlet", dateKey);
-        nextGauntletCheck = 0;
-      }
-    } catch (err) {
-      logger.error("leaderboard.history.refresh.error", {
-        challenge: "gauntlet",
-        error: logger.serializeError(err),
-      });
     }
   }
 
+  // A ten-minute poll could take the final snapshot as early as 11:48 PM.
   tick();
-  setInterval(tick, 10 * 60_000);
+  setInterval(tick, 60_000);
 }
 
 async function getCachedOrFetch(challengeKey, client) {
@@ -806,16 +738,14 @@ async function getCachedOrFetch(challengeKey, client) {
 
   const cached = await getLeaderboard({ challenge: challenge.key });
   const now = Date.now();
+  const event = isEventBoard(challenge);
   const stale =
-    !cached?.updatedAt || (challenge.ttlMs && now - cached.updatedAt > challenge.ttlMs) ||
+    !cached?.updatedAt || cached.updatedAt > now ||
+    (challenge.ttlMs && now - cached.updatedAt >= challenge.ttlMs) ||
+    (event && cached.updatedAt < tppcTime(now).startOf("day").toMillis()) ||
     (challenge.snapshotHour && cached.updatedAt < rankingSnapshotMs(challenge.snapshotHour, now));
-  // These parsers distinguish a confirmed empty period from a failed page read.
-  const validated = Boolean(challenge.period) || challenge.key === "gauntlet" || challenge.key === "speed_hof";
-  const newDay = validated && !stale &&
-    new Date(cached.updatedAt).toLocaleDateString("en-US", { timeZone: "America/New_York" }) !==
-    new Date(now).toLocaleDateString("en-US", { timeZone: "America/New_York" });
   const cachedRows = cached?.payload?.rows;
-  if (stale || newDay || !Array.isArray(cachedRows) || (!validated && !cachedRows.length)) {
+  if (stale || !Array.isArray(cachedRows) || (!event && !cachedRows.length)) {
     const rows = await fetchAndStore(challenge, client);
     return { challenge, rows, updatedAt: Date.now() };
   }
@@ -907,9 +837,8 @@ function scheduleTrainingChallenge(client) {
       // Keep using the Sunday rankings snapshot for history. Only the published
       // rank counts, as trainers on the same level can have different ranks.
       if (now.weekday === 7) {
-        const winners = rows.filter(row => /^#?1$/.test(row.rank))
-          .map(row => ({ trainerId: row.trainerId, trainerName: row.trainer }));
-        if (winners.length) await recordTrainingChallengeWeek({ date: dateKey, winners });
+        const winners = firstPlaceTrainers(rows);
+        if (winners.length) await recordDatedWinners("tc", { date: dateKey, winners });
       }
       lastRunDate = dateKey;
       void metrics.increment("leaderboard.refresh", { kind: "training", status: "ok" });
@@ -957,14 +886,18 @@ export function registerLeaderboard(register) {
         await message.reply(
           [
             "**Leaderboard options:**",
+            "Everyone can see the card. Only you can change its tabs for 5 minutes. Buttons have a 2-second cooldown unless you’re an admin or privileged user.",
             "• `!lb points [1-25]` — Current Spectreon wallet balances (default: top 10)",
             "• `!lb trivia|pokeword|loot [limit]` — Game scores, identical to each game's leaderboard",
             "• `!lb yap [overall]` or `!lb count [overall]` — Message counts, identical to `!yap lb [overall]`",
             `• \`${primaryCmd} gauntlet\` — daily Battle Gauntlet standings`,
-            `• \`${primaryCmd} gauntlet history\` — recorded daily Gauntlet wins`,
+            "• `!lb gauntlet history`, `!lb speed history`, `!lb br history` — daily titles at the 11:58 PM TPPC check",
+            "• `!lb safari history`, `!lb tc history`, `!lb br weekly history` — weekly titles",
             "• `!lb safari [daily|weekly]` — Safari Zone standings, daily by default",
             "• `!lb tc` — top five Training Challenge ranks from the daily snapshot",
             "• `!lb roulette [daily|weekly|monthly]` or `!lb br` — Battle Roulette standings, daily by default",
+            "• `!lb radio [1-10]` — weekly trainers, `!lb radio factions` — team standings, `!lb radio lastweek` — previous results",
+            "• `!info radio requests` — today’s donation multipliers, `!info radio antenna` — progress",
             "• `!lb speed` or `!lb speedtower` — today’s Speed Tower standings with moves and time",
             "• `!lb speed hof` — all-time, this month and yesterday’s Speed Tower records",
             "• `!info speed tiers` — this month’s Speed Tower move limits",
@@ -983,7 +916,9 @@ export function registerLeaderboard(register) {
       // Quoting it still selects that guild's custom board.
       const keyword = normalizeCommandToken(subRaw);
       const trainerLimit = CHALLENGES[keyword]?.maxRows;
-      const useRpg = !firstToken.quoted && (trainerLimit || keyword === "gauntlet");
+      const radio = keyword === "radio" || keyword === "radiotower";
+      // An existing challenge card must stay on its RPG even if a custom board shares the name.
+      const useRpg = !firstToken.quoted && (message.challengePage || trainerLimit || keyword === "gauntlet" || radio);
       const custom = useRpg ? null : await fetchCustomLeaderboardForGuild({
         guildId: message.guildId,
         name: subRaw,
@@ -1079,7 +1014,7 @@ export function registerLeaderboard(register) {
       }
 
       if (wantsHistory) {
-        if (trainerLimit || sub === "pokemon") {
+        if (trainerLimit || sub === "pokemon" || radio) {
           await message.reply("❌ History is not tracked for this challenge.");
           return;
         }
@@ -1098,18 +1033,23 @@ export function registerLeaderboard(register) {
         const safari = requested === "safarizone" || requested === "safarizone_weekly";
         const key = safari ? "safarizone" : requested;
         const historyName = CHALLENGES[safari ? "safarizone_weekly" : key].name;
+        const period = safari || key === "tc" || key === "roulette_weekly" ? "weekly" : "daily";
+        const check = safari ? "Saturday at 10 PM" : key === "tc" ? "Sunday at 9 AM" : "11:58 PM";
 
         const rows = await getLeaderboardHistoryTop({ challenge: key, limit: 5 });
         await replyLeaderboard(message, {
           title: `${historyName} — History`,
           leaderboardType: key,
           rows: rows.map(row => ({ name: row.trainer_name || row.trainer_id, value: row.wins })),
-          unit: "wins",
+          unit: `${period} titles`,
+          singularUnit: `${period} title`,
           emptyText: `No history recorded yet for ${historyName}.`,
-          footer: "Recorded challenge wins · TPPC RPG",
+          footer: `TPPC v9 · First-place snapshots · ${check} TPPC time`,
         });
         return;
       }
+
+      if (radio) return replyRadioDrive(message, parts.slice(1), getClient());
 
       if (trainerLimit) {
         if (parts.length > 2) {
@@ -1172,7 +1112,7 @@ export function registerLeaderboard(register) {
           return;
         }
 
-        await replyRanking(message, getClient(), "pokemon", count, result.entry, filter);
+        await replyRanking(message, getClient(), "pokemon", count, { entry: result.entry, variant: filter });
         return;
       }
 
@@ -1238,11 +1178,11 @@ export function registerLeaderboard(register) {
           leaderboardType: key,
           rows: hallOfFameRows(res.rows),
           footer: ["TPPC RPG", formatCacheAge(res.updatedAt)].filter(Boolean).join(" · "),
-        });
+        }, "speedtower", "hof");
         return;
       }
       await replyStandings(message, {
-        title: res.challenge.name, key, rows: res.rows, updatedAt: res.updatedAt,
+        title: res.challenge.name, key, rows: res.rows, updatedAt: res.updatedAt, challenge: ALIASES.get(sub),
         emptyText: res.challenge.emptyText,
       });
     },
@@ -1289,8 +1229,6 @@ export const __testables = {
   parsePokemonPageCount,
   standingsRows,
   buildPokemonSuggestions,
-  recordChallengeWinner,
   scheduleHistoryCapture,
   scheduleTrainingChallenge,
-  isHistoryScheduleDue,
 };

@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const storageMocks = vi.hoisted(() => ({
   getLeaderboard: vi.fn(),
   upsertLeaderboard: vi.fn(),
-  recordGauntletDay: vi.fn(),
+  recordDatedWinners: vi.fn(),
+  incrementLeaderboardHistory: vi.fn(),
 }));
 
 const pokedexMocks = vi.hoisted(() => ({
@@ -48,6 +49,7 @@ function getHandler(register, name) {
 function makeMessage() {
   return {
     guildId: "g1",
+    author: { id: "123456789012345678" },
     reply: vi.fn(async () => ({})),
   };
 }
@@ -118,6 +120,12 @@ async function runInfo(rest) {
   return message.reply.mock.calls[0][0];
 }
 
+function expectButtons(reply, ...labels) {
+  const actual = reply.components.flatMap(row => row.components.map(button => button.label));
+  expect(actual.some(label => /history/i.test(label))).toBe(false);
+  for (const label of labels) expect(actual).toContainEqual(expect.stringContaining(label));
+}
+
 const TEST_SWAP_DB = {
   metadata: {
     generatedAt: "2026-03-16T06:28:33.458Z",
@@ -159,7 +167,8 @@ describe("rpginfo command", () => {
     vi.resetModules();
     storageMocks.getLeaderboard.mockReset();
     storageMocks.upsertLeaderboard.mockReset();
-    storageMocks.recordGauntletDay.mockReset();
+    storageMocks.recordDatedWinners.mockReset();
+    storageMocks.incrementLeaderboardHistory.mockReset();
     pokedexMocks.findPokedexEntry.mockReset();
     pokedexMocks.parsePokemonQuery.mockReset();
     rpgMocks.fetchPage.mockReset();
@@ -182,8 +191,9 @@ describe("rpginfo command", () => {
       ["Daily Winner", "December 21st", "Ash", "Red", "100 wins"],
       ["All-Time Record Holder", "Set December 20th, 2026", "Green", "120 wins"],
     ]],
-    ["safar", "Safari Zone Catching Contest", safariResults],
     ["safari", "Safari Zone Catching Contest", safariResults],
+    ["safarizone", "Safari Zone Catching Contest", safariResults],
+    ["sz", "Safari Zone Catching Contest", safariResults],
     ["speed", "Speed Tower", [
       ["Daily Winner", "December 21st", "Silver", "25 moves", "00:41"],
       ["Monthly Winner", "No winner yet"],
@@ -202,11 +212,20 @@ describe("rpginfo command", () => {
     ]],
   ])("shows the Winner's Circle card for !info %s", async (rest, title, results) => {
     rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
-    const { embeds: [embed] } = await runInfo(rest);
+    const reply = await runInfo(rest);
+    const [embed] = reply.embeds;
+    expect(embed.footer.text).toBe("TPPC · Winner’s Circle");
+    const selected = reply.components.flatMap(row => row.components).filter(button => button.disabled);
+    expect(selected.map(button => button.label)).toEqual(["Winner’s Circle"]);
+    if (rest === "radio") expectButtons(reply, "Requests", "Antenna");
+    else if (rest === "speed") expectButtons(reply, "Standings", "Tiers");
+    else expectButtons(reply, rest === "gauntlet" ? "Standings" : "Daily");
     expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(WINNERS_URL);
     expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ challenge: WINNERS_KEY })
     );
+    expect(storageMocks.recordDatedWinners).not.toHaveBeenCalled();
+    expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
     expect(embed.title).toContain(title);
     expect(embed.url).toBe(WINNERS_URL);
     expect(embed.fields).toHaveLength(results.length);
@@ -217,9 +236,31 @@ describe("rpginfo command", () => {
     }
   });
 
+  it.each(["saf", "safar", "SAFAR", "safarizon"])("rejects the partial Safari topic !info %s", async rest => {
+    const reply = await runInfo(rest);
+    expect(reply).toContain("Usage:");
+    expect(reply).toContain("|safari|");
+    expect(reply).not.toContain("|safar|");
+    expect(storageMocks.getLeaderboard).not.toHaveBeenCalled();
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+  });
+
+  it.each(["br weekly", "roulette invalid", "battleroulette monthly"])(
+    "directs !info %s to the standings command before reading Winner's Circle", async rest => {
+      const reply = await runInfo(rest);
+      expect(reply).toContain("!info br");
+      expect(reply).toContain("!lb br [daily|weekly|monthly]");
+      expect(storageMocks.getLeaderboard).not.toHaveBeenCalled();
+      expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    }
+  );
+
   it("shows the monthly tier table separately from Speed Tower winners and records", async () => {
     rpgMocks.fetchPage.mockResolvedValueOnce(SPEED_TIERS_HTML).mockResolvedValueOnce(WINNERS_HTML);
-    const { embeds: [embed] } = await runInfo("speed tiers");
+    const reply = await runInfo("speed tiers");
+    expectButtons(reply, "Standings", "Hall of Fame", "Tiers", "Winner’s Circle");
+    expect(reply.components[0].components.find(button => button.disabled).label).toBe("Tiers");
+    const [embed] = reply.embeds;
     expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(SPEED_URL);
     expect(embed.url).toBe(SPEED_URL);
     expect(embed.title).toContain("This Month’s Tiers");
@@ -288,43 +329,82 @@ describe("rpginfo command", () => {
     expect(storageMocks.upsertLeaderboard).toHaveBeenCalledTimes(1);
   });
 
-  it("refreshes at TPPC midnight and counts only the completed day's tied winners", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-22T05:01:00Z"));
-    storageMocks.getLeaderboard.mockResolvedValueOnce({
-      payload: { gauntlet: [{ label: "Daily Winner", date: "Sunday, December 20th" }] },
-      updatedAt: Date.parse("2026-12-22T04:59:00Z"),
+  it("shows the same Gauntlet score under both published records without crediting history", async () => {
+    const score = '<a href="/profile.php?id=101">Runner 30</a> with 100 wins';
+    rpgMocks.fetchPage.mockResolvedValueOnce(winnerCard("Battle Gauntlet", `
+      <p><strong>Daily Winner</strong> &middot; Monday, December 21st<br />${score}</p>
+      <p><strong>All-Time Record Holder</strong> &middot; Set December 21st, 2026<br />${score}</p>`));
+    const { embeds: [embed] } = await runInfo("gauntlet");
+    expect(embed.fields).toEqual([
+      { name: "Daily Winner · Monday, December 21st", value: "Runner 30 with 100 wins" },
+      { name: "All-Time Record Holder · Set December 21st, 2026", value: "Runner 30 with 100 wins" },
+    ]);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
+      challenge: WINNERS_KEY,
+      payload: { gauntlet: [
+        { label: "Daily Winner", date: "Monday, December 21st", result: "Runner 30 with 100 wins" },
+        { label: "All-Time Record Holder", date: "Set December 21st, 2026", result: "Runner 30 with 100 wins" },
+      ] },
     });
-    rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
-    const { captureGauntletDay } = await import("../../rpg/winners_circle.js");
-    expect(await captureGauntletDay(rpgMocks)).toBe(true);
-    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(WINNERS_URL);
-    expect(storageMocks.recordGauntletDay).toHaveBeenCalledExactlyOnceWith({
-      date: "2026-12-21",
-      winners: [{ trainerId: "101", trainerName: "Ash" }, { trainerId: "102", trainerName: "Red" }],
-    });
+    expect(storageMocks.recordDatedWinners).not.toHaveBeenCalled();
+    expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["an older result", WINNERS_HTML.replace("Monday, December 21st", "Sunday, December 20th")],
-    ["a pending result", WINNERS_HTML.replace(/<a href="\/profile.php\?id=101">.*?100 wins/, "No winner yet")],
-    ["today's result", WINNERS_HTML.replace("Monday, December 21st", "Tuesday, December 22nd")],
-  ])("does not record %s or accidentally count the all-time record", async (_, html) => {
+    ["after ten minutes", "2026-12-22T04:50:00Z", "2026-12-22T04:40:00Z"],
+    ["at TPPC midnight", "2026-12-22T05:00:00Z", "2026-12-22T04:59:00Z"],
+  ])("refreshes Winner's Circle %s and preserves tied names", async (_, now, cachedAt) => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-22T05:05:00Z"));
-    rpgMocks.fetchPage.mockResolvedValueOnce(html);
-    const { captureGauntletDay } = await import("../../rpg/winners_circle.js");
-    expect(await captureGauntletDay(rpgMocks)).toBe(false);
-    expect(storageMocks.recordGauntletDay).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date(now));
+    storageMocks.getLeaderboard.mockResolvedValueOnce({
+      payload: { gauntlet: [{ label: "Daily Winner", date: "Sunday, December 20th", result: "Old score" }] },
+      updatedAt: Date.parse(cachedAt),
+    });
+    rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
+    const { embeds: [embed] } = await runInfo("gauntlet");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(WINNERS_URL);
+    expect(embed.fields[0]).toEqual({
+      name: "Daily Winner · Monday, December 21st", value: "Ash and Red with 100 wins",
+    });
+    expect(storageMocks.recordDatedWinners).not.toHaveBeenCalled();
+  });
+
+  it("skips caching a Winner's Circle request that spans TPPC midnight", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T04:59:59Z"));
+    rpgMocks.fetchPage.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date("2026-12-22T05:00:01Z"));
+      return WINNERS_HTML;
+    });
+    expect((await runInfo("gauntlet")).embeds[0].url).toBe(WINNERS_URL);
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Sunday, December 20th", "Ash with 70 wins"],
+    ["", "No winner yet"],
+  ])("preserves the published Gauntlet date %s and result %s", async (date, result) => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(winnerCard("Battle Gauntlet", `
+      <p><strong>Daily Winner</strong>${date ? " &middot; " + date : ""}<br />${result}</p>
+      <p><strong>All-Time Record Holder</strong><br />Green with 120 wins</p>`));
+    const { embeds: [embed] } = await runInfo("gauntlet");
+    expect(embed.fields).toEqual([
+      { name: date ? `Daily Winner · ${date}` : "Daily Winner", value: result },
+      { name: "All-Time Record Holder", value: "Green with 120 wins" },
+    ]);
+    expect(storageMocks.recordDatedWinners).not.toHaveBeenCalled();
+    expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
   });
 
   it.each([
     ["a missing card", WINNERS_HTML.replace("Battle Gauntlet", "Other Contest")],
+    ["a missing score", winnerCard("Battle Gauntlet", "<p><strong>Daily Winner</strong><br /></p>")],
     ["a login page", '<form action="/login.php"><input name="LoginID"></form>'],
   ])("reports %s without saving an invalid Winner's Circle snapshot", async (_, html) => {
     rpgMocks.fetchPage.mockResolvedValueOnce(html);
     expect(await runInfo("gauntlet")).toContain("Unable to load");
     expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+    expect(storageMocks.recordDatedWinners).not.toHaveBeenCalled();
   });
 
   it("retires ssanne without redirecting to the Gauntlet", async () => {
@@ -343,6 +423,11 @@ describe("rpginfo command", () => {
 
     const call = register.calls.find((c) => c.name === "!rpginfo");
     expect(call?.opts?.aliases || []).toContain("!info");
+  });
+
+  const swapAliases = ["swap", "swaps", "isswap", "secretswap", "issecretswap", "isss", "ss"];
+  it.each(swapAliases)("shows plain usage for !info %s without a Pokémon", async (rest) => {
+    expect(await runInfo(rest)).toBe("Usage: `!info swap <pokemon>`");
   });
 
   it("shows swap status and acquisition details without a repeated summary", async () => {
@@ -371,10 +456,11 @@ describe("rpginfo command", () => {
       ],
     });
     expect(payload.embeds[0]).not.toHaveProperty("description");
+    expect(payload).not.toHaveProperty("components");
     expect(payload.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 
-  it("accepts swap aliases (swap/isswap/secretswap/issecretswap/isss/ss)", async () => {
+  it.each(swapAliases)("shows swap results without buttons for !info %s pikachu", async (alias) => {
     fsMocks.readFile.mockImplementation((filePath) => {
       if (String(filePath).includes("swap_status.json")) {
         return Promise.resolve(JSON.stringify(TEST_SWAP_DB));
@@ -382,20 +468,12 @@ describe("rpginfo command", () => {
       return Promise.resolve(JSON.stringify({ base_by_name: {} }));
     });
 
-    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
-    const register = makeRegister();
-    registerRpgInfo(register);
-    const handler = getHandler(register, "!rpginfo");
-
-    const variants = ["swap", "isswap", "secretswap", "issecretswap", "isss", "ss"];
-    for (const variant of variants) {
-      const message = makeMessage();
-      await handler({ message, rest: `${variant} pikachu` });
-      const embed = message.reply.mock.calls[0][0].embeds[0];
-      expect(embed).not.toHaveProperty("description");
-      expect(embed.fields).toContainEqual({ name: "Matched Pokémon", value: "Pikachu", inline: true });
-      expect(embed.fields).toContainEqual({ name: "Other acquisition and history", value: "• this pokemon is obtainable via Victory Path map" });
-    }
+    const reply = await runInfo(`${alias} pikachu`);
+    expect(reply).not.toHaveProperty("components");
+    const [embed] = reply.embeds;
+    expect(embed).not.toHaveProperty("description");
+    expect(embed.fields).toContainEqual({ name: "Matched Pokémon", value: "Pikachu", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Other acquisition and history", value: "• this pokemon is obtainable via Victory Path map" });
   });
 
   it("returns former-swap footnote when not currently swappable", async () => {
@@ -414,7 +492,9 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "swap Absol" });
 
-    const embed = message.reply.mock.calls[0][0].embeds[0];
+    const reply = message.reply.mock.calls[0][0];
+    expect(reply).not.toHaveProperty("components");
+    const [embed] = reply.embeds;
     expect(embed).not.toHaveProperty("description");
     expect(embed.fields).toContainEqual({ name: "Matched Pokémon", value: "Absol", inline: true });
     expect(embed.fields).toContainEqual({ name: "Current Secret Swap status", value: "**Not available**", inline: true });
@@ -458,7 +538,8 @@ describe("rpginfo command", () => {
 
     const reply = message.reply.mock.calls[0][0];
     expect(reply).toContain("`!rpginfo gauntlet`");
-    for (const topic of ["safar", "safari", "speed", "speed tiers", "radio", "br"]) {
+    expect(reply).not.toContain("`!info safar`");
+    for (const topic of ["safari", "speed", "speed tiers", "radio", "br"]) {
       expect(reply).toContain(`\`!info ${topic}\``);
     }
     expect(reply).not.toContain("ssanne");
@@ -470,7 +551,8 @@ describe("rpginfo command", () => {
     expect(reply).not.toContain("`!rpginfo traininggyms [count]`");
   });
 
-  it("lists top training gyms", async () => {
+  const gymAliases = ["gym", "gyms", "traininggyms"];
+  it.each(gymAliases)("lists top training gyms without buttons for !info %s", async (alias) => {
     fsMocks.readFile.mockImplementation((filePath) => {
       if (String(filePath).includes("training_gyms.json")) {
         return Promise.resolve(
@@ -489,16 +571,9 @@ describe("rpginfo command", () => {
       return Promise.resolve(JSON.stringify({ base_by_name: {} }));
     });
 
-    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
-    const register = makeRegister();
-    registerRpgInfo(register);
-    const handler = getHandler(register, "!rpginfo");
-
-    const message = makeMessage();
-    await handler({ message, rest: "traininggyms" });
-
-    const reply = message.reply.mock.calls[0][0];
+    const reply = await runInfo(alias);
     expect(reply.embeds[0].title).toBe("🏆 Training gym leaderboard");
+    expect(reply).not.toHaveProperty("components");
     const description = reply.embeds[0].description;
     expect(description).toContain("GymB");
     expect(description).toContain("GymC");
@@ -511,7 +586,7 @@ describe("rpginfo command", () => {
     expect(reply.allowedMentions).toEqual({ parse: [], repliedUser: false });
   });
 
-  it("supports a custom count for training gym aliases", async () => {
+  it.each(gymAliases)("respects the count without buttons for !info %s 2", async (alias) => {
     fsMocks.readFile.mockImplementation((filePath) => {
       if (String(filePath).includes("training_gyms.json")) {
         return Promise.resolve(
@@ -527,15 +602,8 @@ describe("rpginfo command", () => {
       return Promise.resolve(JSON.stringify({ base_by_name: {} }));
     });
 
-    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
-    const register = makeRegister();
-    registerRpgInfo(register);
-    const handler = getHandler(register, "!rpginfo");
-
-    const message = makeMessage();
-    await handler({ message, rest: "gym 2" });
-
-    const reply = message.reply.mock.calls[0][0];
+    const reply = await runInfo(`${alias} 2`);
+    expect(reply).not.toHaveProperty("components");
     expect(reply.embeds[0].description).toContain("GymB");
     expect(reply.embeds[0].description).toContain("GymC");
     expect(reply.embeds[0].description).not.toContain("GymA");
@@ -559,6 +627,7 @@ describe("rpginfo command", () => {
     const message = makeMessage();
     await handler({ message, rest: "gyms 1" });
 
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
     const embed = message.reply.mock.lastCall[0].embeds[0];
     expect(embed.description).toContain(`🥇 ${firstGym}`);
     expect(embed.description).toContain(`${exp} EXP/battle`);
@@ -569,6 +638,7 @@ describe("rpginfo command", () => {
   it("reads v9 past winners without swallowing the rule or stripping form punctuation", async () => {
     rpgMocks.fetchPage.mockResolvedValueOnce(TC_HTML);
     const reply = await runInfo("trainingchallenge");
+    expectButtons(reply, "Check Eligibility");
     expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(TC_URL);
     expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
       challenge: TC_KEY, payload: { list: TC_NAMES },
@@ -582,7 +652,9 @@ describe("rpginfo command", () => {
       .mockResolvedValueOnce({ entry: { name: "Slaking" } });
     pokedexMocks.parsePokemonQuery.mockReturnValue({ base: "Slaking", variant: "golden" });
     fsMocks.readFile.mockResolvedValueOnce(JSON.stringify({ base_by_name: { slaking: "Slakoth" } }));
-    const { embeds: [embed] } = await runInfo("training iseligible GoldenSlaking");
+    const reply = await runInfo("training iseligible GoldenSlaking");
+    expectButtons(reply, "Standings", "Restrictions", "Check Eligibility");
+    const [embed] = reply.embeds;
     expect(embed.fields).toContainEqual({ name: "Base evolution", value: "Slakoth", inline: true });
     expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Ineligible**" });
   });
@@ -698,7 +770,7 @@ describe("rpginfo command", () => {
 
   it("paginates compact Training Challenge restrictions without splitting names", async () => {
     const list = Array.from({ length: 250 }, (_, index) => `Pokemon ${index + 1} with a lengthy name`);
-    storageMocks.getLeaderboard.mockResolvedValueOnce({
+    storageMocks.getLeaderboard.mockResolvedValue({
       challenge: "rpginfo:tc_ineligible",
       payload: { list },
       updatedAt: Date.now(),
@@ -708,9 +780,19 @@ describe("rpginfo command", () => {
     registerRpgInfo(register);
     const message = makeMessage();
 
-    await getHandler(register, "!rpginfo")({ message, rest: "tc" });
-
-    const payloads = message.reply.mock.calls.map(([payload]) => payload);
+    const payloads = [];
+    for (let page = 1; page <= 10; page++) {
+      message.challengePage = page;
+      await getHandler(register, "!rpginfo")({ message, rest: "tc" });
+      expect(message.reply).toHaveBeenCalledTimes(page);
+      const payload = message.reply.mock.calls.at(-1)[0];
+      payloads.push(payload);
+      expectButtons(payload, "Check Eligibility", "Previous", "Next");
+      const [previous, next] = payload.components.at(-1).components;
+      expect(previous.disabled).toBe(page === 1);
+      if (next.disabled) break;
+      expect(next.custom_id).toBe(`lb_nav:tc:restrictions:u${message.author.id}:p${page + 1}`);
+    }
     expect(payloads.length).toBeGreaterThan(1);
     const descriptions = payloads.map((payload) => payload.embeds[0].description);
     for (const name of list) expect(descriptions.some((description) => description.includes(name))).toBe(true);

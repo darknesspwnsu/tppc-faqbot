@@ -309,6 +309,20 @@ describe("tools/message_counts", () => {
     for (const [sql] of execute.mock.calls) expect(sql).not.toMatch(/\bLIMIT\b/i);
   });
 
+  it.each(["yap", "count"])("keeps !lb %s and the overall results free of panels", async name => {
+    dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[]]) });
+    const register = makeRegister();
+    registerMessageCounts(register);
+    const cmd = register.calls.bang.find(c => c.name === "!count");
+    const message = makeMessage({ content: `!lb ${name}` });
+    await cmd.handler({ message, rest: "lb" });
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+
+    message.content += " overall";
+    await cmd.handler({ message, rest: "lb overall" });
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+  });
+
   it("keeps zero overall counts unranked", async () => {
     fs.readFile.mockResolvedValueOnce(JSON.stringify({ g1: { "123": 0 } }));
     dbMocks.getDb.mockReturnValue({ execute: vi.fn(async () => [[{ user_id: "123", count: 0 }]]) });
@@ -342,6 +356,7 @@ describe("tools/message_counts", () => {
 
     expect(execute).toHaveBeenCalledWith(expect.stringContaining("SELECT user_id, count"), ["g1"]);
     const output = message.reply.mock.calls[0][0];
+    expect(output).not.toHaveProperty("components");
     expect(output.embeds[0].title).toBe("🗣️ Yap leaderboard");
     expect(output.embeds[0].description).toContain("🥇 user-u1 — **");
     expect(output.embeds[0].description).not.toContain("<@");

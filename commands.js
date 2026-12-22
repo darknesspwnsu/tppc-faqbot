@@ -39,6 +39,7 @@ import { registerVerification } from "./verification/verification.js";
 
 import { handleRarityInteraction } from "./tools/rarity.js";
 import { handleLeaderboardInteraction } from "./rpg/leaderboard.js";
+import { registerLeaderboardButtons } from "./shared/leaderboard_interactions.js";
 import { handlePokedexInteraction } from "./rpg/pokedex.js";
 import { handleRpgInfoInteraction } from "./rpg/rpginfo.js";
 import { isAdminOrPrivileged } from "./auth.js";
@@ -531,6 +532,10 @@ export function buildCommandRegistry({ client } = {}) {
   registerTools(withCategory(register, "Tools"));
   registerVerification(withCategory(register, "Info"));
   registerRpg(withCategory(register, "Rpg"));
+  registerLeaderboardButtons(register, dispatchMessage, {
+    "lb_retry:": handleLeaderboardInteraction,
+    "rpginfo_retry:": handleRpgInfoInteraction,
+  });
   registerContests(withCategory(register, "Contests"));
   registerGames(withCategory(register, "Games"));
   registerToybox(withCategory(register, "Fun"));
@@ -758,7 +763,7 @@ export function buildCommandRegistry({ client } = {}) {
     return Boolean(entry?.allowOutsideAllowedChannels && preflightBangCommand(message, cmd, entry).ok);
   }
 
-  async function dispatchMessage(message, { skipMessageHooks = false } = {}) {
+  async function dispatchMessage(message, { skipMessageHooks = false, beforeExecute } = {}) {
     const dryRun = Boolean(message?.__dryRun || message?.__preflightOnly);
     const { isBang, isQ, cmd, rest, entry, aprilFoolsBypass } = parseMessageCommand(message);
 
@@ -823,6 +828,7 @@ export function buildCommandRegistry({ client } = {}) {
     const startedAt = Date.now();
 
     try {
+      if (beforeExecute) await beforeExecute();
       await entry.handler({ message, cmd, rest, aprilFoolsBypass: Boolean(aprilFoolsBypass) });
       void metrics.increment("command.invoked", {
         type: "bang",
@@ -1073,36 +1079,6 @@ export function buildCommandRegistry({ client } = {}) {
         }
       }
 
-      // Special-case leaderboard "did you mean" buttons.
-      if (customId.startsWith("lb_retry:")) {
-        try {
-          const rerun = await handleLeaderboardInteraction(interaction);
-          if (rerun && rerun.cmd) {
-            const entry = bang.get(String(rerun.cmd).toLowerCase());
-            if (entry?.handler) {
-              const messageLike = {
-                guild: interaction.guild,
-                guildId: interaction.guildId,
-                channel: interaction.channel,
-                channelId: interaction.channelId,
-                author: interaction.user,
-                member: interaction.member,
-                reply: (payload) => interaction.followUp(payload),
-              };
-
-              await entry.handler({
-                message: messageLike,
-                cmd: rerun.cmd,
-                rest: rerun.rest ?? "",
-              });
-            }
-          }
-          return;
-        } catch (err) {
-          console.error("[COMMANDS] leaderboard retry handler error:", err);
-        }
-      }
-
       // Special-case pokedex "did you mean" buttons.
       if (customId.startsWith("pokedex_retry:")) {
         try {
@@ -1130,36 +1106,6 @@ export function buildCommandRegistry({ client } = {}) {
           return;
         } catch (err) {
           console.error("[COMMANDS] pokedex retry handler error:", err);
-        }
-      }
-
-      // Special-case rpginfo "did you mean" buttons.
-      if (customId.startsWith("rpginfo_retry:")) {
-        try {
-          const rerun = await handleRpgInfoInteraction(interaction);
-          if (rerun && rerun.cmd) {
-            const entry = bang.get(String(rerun.cmd).toLowerCase());
-            if (entry?.handler) {
-              const messageLike = {
-                guild: interaction.guild,
-                guildId: interaction.guildId,
-                channel: interaction.channel,
-                channelId: interaction.channelId,
-                author: interaction.user,
-                member: interaction.member,
-                reply: (payload) => interaction.followUp(payload),
-              };
-
-              await entry.handler({
-                message: messageLike,
-                cmd: rerun.cmd,
-                rest: rerun.rest ?? "",
-              });
-            }
-          }
-          return;
-        } catch (err) {
-          console.error("[COMMANDS] rpginfo retry handler error:", err);
         }
       }
 

@@ -1,6 +1,6 @@
 // rpg/rpginfo.js
 //
-// Winner’s Circle results, Speed Tower tiers, Training Challenge restrictions, gyms and swaps.
+// Winner’s Circle results, Radio Tower Drive, Speed Tower tiers, Training Challenge restrictions, gyms and swaps.
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -22,8 +22,10 @@ import {
 } from "../shared/did_you_mean.js";
 import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
+import { challengeCard } from "../shared/leaderboard_buttons.js";
 import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 import { buildInfoReplies } from "../shared/info_embed.js";
+import { replyRadioDrive } from "./radio_drive_replies.js";
 import { getWinnersCircle, WINNERS_CIRCLE_TITLES, WINNERS_CIRCLE_URL } from "./winners_circle.js";
 import { tppcTime, trainingChallengeResetMs } from "./ranking_time.js";
 
@@ -233,7 +235,7 @@ function isBaseEvolution(name, baseByName) {
 }
 
 const WINNER_ALIASES = new Map([
-  ["safar", "safari"], ["safarizone", "safari"], ["sz", "safari"],
+  ["safarizone", "safari"], ["sz", "safari"],
   ["speedtower", "speed"], ["radiotower", "radio"],
   ["roulette", "br"], ["battleroulette", "br"],
 ]);
@@ -367,11 +369,14 @@ export function registerRpgInfo(register) {
         await message.reply(
           [
             "**RPG info options:**",
+            "Everyone can see the card. Only you can change its tabs for 5 minutes. Buttons have a 2-second cooldown unless you’re an admin or privileged user.",
             `• \`${cmd} gauntlet\` — Battle Gauntlet daily winners and all-time record`,
-            "• `!info safar` or `!info safari` — Safari Zone daily and weekly winners",
+            "• `!info safari` — Safari Zone daily and weekly winners",
             "• `!info speed` — Speed Tower daily and monthly winners and all-time record",
             "• `!info speed tiers` — this month’s Speed Tower move limits",
             "• `!info radio` — Radio Tower Drive weekly winner, team and raffle",
+            "• `!info radio requests` — today’s donation multipliers, filter with `!info radio pokemon` or `!info radio item`",
+            "• `!info radio antenna` — progress and status, `!lb radio` — weekly standings",
             "• `!info br` — Battle Roulette daily, weekly and monthly winners and all-time record",
             `• \`${cmd} tc\` — Training Challenge ineligible list`,
             `• \`${cmd} tc eligible <pokemon>\` — Check Training Challenge eligibility`,
@@ -383,6 +388,9 @@ export function registerRpgInfo(register) {
       }
 
       const topic = WINNER_ALIASES.get(sub) || sub;
+      if (topic === "radio" && parts.length > 1) {
+        return replyRadioDrive(message, parts.slice(1), getClient());
+      }
       if (topic === "speed" && parts[1]?.toLowerCase() === "tiers") {
         if (parts.length !== 2) {
           await message.reply("Usage: `!info speed tiers`");
@@ -402,10 +410,15 @@ export function registerRpgInfo(register) {
           fields: tiers.map(({ tier, limit }) => ({ name: escapeMarkdown(tier), value: limit, inline: true })),
           footer: "TPPC · Best run of the month",
         });
-        for (const reply of replies) await message.reply(reply);
+        await message.reply(challengeCard(message, "speed", "tiers", replies));
         return;
       }
       if (Object.hasOwn(WINNERS_CIRCLE_TITLES, topic)) {
+        if (parts.length !== 1) {
+          const standings = topic === "br" ? " For standings, use `!lb br [daily|weekly|monthly]`." : "";
+          await message.reply(`Usage: \`!info ${topic}\`.${standings}`);
+          return;
+        }
         let entries;
         try {
           entries = await getWinnersCircle(getClient(), topic);
@@ -414,7 +427,7 @@ export function registerRpgInfo(register) {
           await message.reply("❌ Unable to load Winner’s Circle results right now.");
           return;
         }
-        for (const reply of winnerReplies(topic, entries)) await message.reply(reply);
+        await message.reply(challengeCard(message, topic, "winners", winnerReplies(topic, entries)));
         return;
       }
 
@@ -556,12 +569,12 @@ export function registerRpgInfo(register) {
               ],
               footer: "Current Training Challenge · Eligibility is checked using the base evolution",
             });
-            for (const reply of replies) await message.reply(reply);
+            await message.reply(challengeCard(message, "tc", "find", replies));
             return;
           }
 
           const list = await getTrainingChallengeIneligible(client);
-          for (const reply of trainingChallengeRestrictionReplies(list)) await message.reply(reply);
+          await message.reply(challengeCard(message, "tc", "restrictions", trainingChallengeRestrictionReplies(list)));
         } catch (err) {
           logger.error("rpginfo.tc.error", { error: logger.serializeError(err) });
           console.error("[rpg] failed to load Training Challenge info:", err);
@@ -571,10 +584,10 @@ export function registerRpgInfo(register) {
       }
 
       await message.reply(
-        `Usage: \`${cmd} gauntlet|safar|safari|speed|radio|br|tc|trainingchallenge|swap|gym\` or \`${cmd} tc eligible <pokemon>\``
+        `Usage: \`${cmd} gauntlet|safari|speed|radio|br|tc|trainingchallenge|swap|gym\` or \`${cmd} tc eligible <pokemon>\``
       );
     },
-    `${cmd} <topic> — show Winner’s Circle results, Speed Tower tiers, Training Challenge, Secret Swap or gym info`,
+    `${cmd} <topic> — show Winner’s Circle results, Radio Tower requests, Speed Tower tiers, Training Challenge, Secret Swap or gym info`,
     { aliases: ["!info"] }
   );
 }

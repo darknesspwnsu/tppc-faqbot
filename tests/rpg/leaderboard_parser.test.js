@@ -16,23 +16,25 @@ const {
 const { parsePokemonQuery } = pokedexTestables;
 
 describe("rpg leaderboard parsing", () => {
-  it("parses speed tower rows", () => {
+  it("extracts numeric ranks from the v9 Speed Tower daily table", () => {
     const html = `
-      <table>
+      <h2 class="event-subhead">Today’s Fastest</h2>
+      <table class="content-table" aria-label="Today's Speed Tower standings">
+        <thead><tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Total Moves</th><th>Total Time</th></tr></thead>
         <tbody>
           <tr class="r0">
             <td>Today's #1</td>
             <td><a href="profile.php?id=3181487">the infinity stones</a></td><td>Team TPPC</td><td>45</td><td>00:40</td>
           </tr>
           <tr class="r1">
-            <td>Today's #2</td>
+            <td>Today’s #2</td>
             <td><a href="profile.php?id=3489027">Fried Shrimp</a></td><td>Team TPPC</td><td>46</td><td>01:16</td>
           </tr>
         </tbody>
       </table>
     `;
     const rows = parseSpeedTower(html);
-    expect(rows.length).toBe(2);
+    expect(rows.map(row => row.rank)).toEqual(["1", "2"]);
     expect(rows[0].trainerId).toBe("3181487");
     expect(rows[0]).toMatchObject({ moves: "45", time: "00:40" });
     expect(rows[0]).not.toHaveProperty("floor");

@@ -8,6 +8,7 @@ export const LEADERBOARD_ICONS = Object.freeze({
   loot: "🪎",
   speedtower: "⏱️",
   speed_hof: "⏱️",
+  radio: "📻",
   swarm: "🐝",
   trainers: "🥊",
   gauntlet: "⚔️",

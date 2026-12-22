@@ -54,6 +54,20 @@ describe.each([
     expect(reply.mock.calls[0][0]).toEqual(reply.mock.calls[1][0]);
   });
 
+  it("keeps game rankings free of panels at every size", async () => {
+    const message = { guildId: "guild", content: `!!lb ${name}`, author: { id: "123" }, reply: vi.fn() };
+    await command({ message, rest: "lb", cmd: `!${name}` });
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+
+    message.content = `!lb ${name} 3`;
+    await command({ message, rest: "lb 3", cmd: `!${name}` });
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+
+    message.content = `!${name} lb`;
+    await command({ message, rest: "lb", cmd: `!${name}` });
+    expect(message.reply.mock.lastCall[0]).not.toHaveProperty("components");
+  });
+
   it("keeps the empty leaderboard inside the shared embed", async () => {
     mocks.execute.mockResolvedValueOnce([[]]);
     const reply = vi.fn();

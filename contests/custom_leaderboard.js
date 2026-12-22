@@ -27,6 +27,8 @@ const RESERVED_LEADERBOARD_NAMES = new Set([
   "sz",
   "speedtower",
   "speed",
+  "radio",
+  "radiotower",
   "roulette",
   "battleroulette",
   "br",

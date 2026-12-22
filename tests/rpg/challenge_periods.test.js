@@ -31,6 +31,9 @@ const rouletteMonth = table("Standings for December 2026",
   ["Battle Date", "Wins"], row("Gold", "Magma", ["December 8, 2026", "81"]));
 const speedHeaders = ["Total Moves", "Total Time"];
 const speedDay = table("Today's Fastest", speedHeaders, row("TodayOnly", "Rocket", ["39", "00:55"], "Today's #1"));
+const speedRecords = table("Records", speedHeaders, row("Storm Training", "Galactic", ["25", "00:41"], "Yesterday's Fastest"));
+const emptySpeedDay = table("Today's Fastest", speedHeaders,
+  `<tr><td colspan="5">Set today's fastest time and get a special prize!</td></tr>`);
 
 async function run(rest, html) {
   mocks.fetchPage.mockResolvedValue(html);
@@ -89,10 +92,99 @@ describe("v9 challenge standings", () => {
     for (const [url] of mocks.fetchPage.mock.calls) expect(url).toBe("https://www.tppcrpg.net/roulette.php");
   });
 
+  it.each([
+    ["the previous TPPC day", "2026-12-22T04:54:29Z"],
+    ["a timestamp shifted eight hours ahead", "2026-12-22T12:54:29Z"],
+  ])("replaces the empty !lb br cache from %s with the current Roulette standings", async (_, timestamp) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T08:07:00Z"));
+    mocks.getLeaderboard.mockResolvedValueOnce({
+      challenge: "roulette", updatedAt: Date.parse(timestamp), payload: { rows: [] },
+    });
+    const daily = table("Standings for December 22, 2026", ["Wins"], [
+      row("Endless Waltz", "Magma", ["55"]),
+      row("Suou", "TPPC", ["26"], "2"),
+      row("Two Door Cinema Club", "Rocket", ["21"], "3"),
+    ].join(""));
+    const body = await run("br", daily + rouletteWeek + rouletteMonth);
+    expect(body).toContain("🥇 Endless Waltz — **55 wins** · (Team Magma)");
+    expect(body).toContain("🥈 Suou — **26 wins** · (Team TPPC)");
+    expect(body).toContain("🥉 Two Door Cinema Club — **21 wins** · (Team Rocket)");
+    expect(body).not.toMatch(/Blue|Gold|Dec 2/);
+    expect(await run("roulette daily")).toBe(body);
+    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/roulette.php");
+    expect(mocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
+      challenge: "roulette", payload: { rows: expect.any(Array) },
+    });
+  });
+
+  it.each([
+    ["weekly", "Standings for December 20, 2026 through December 26, 2026"],
+    ["monthly", "Standings for December 2026"],
+  ])("shows all six trainers in the top five !lb br %s ranks, including tied third place", async (period, heading) => {
+    const dated = table(heading, ["Battle Date", "Wins"], [
+      row("Endless Waltz", "Magma", ["December 22, 2026", "55"]),
+      row("kobk", "Aqua", ["December 21, 2026", "50"], "2"),
+      row("Put It All On Red", "TPPC", ["December 20, 2026", "37"], "3"),
+      row("donaldbain", "TPPC", ["December 20, 2026", "37"], "3"),
+      row("Braixen", "TPPC", ["December 20, 2026", "33"], "4"),
+      row("Hypocharge", "Rocket", ["December 20, 2026", "28"], "5"),
+    ].join(""));
+    const body = await run(`br ${period}`, rouletteDay + dated);
+    expect(body).toContain("Top 5");
+    expect(body.match(/\*\*\d+ wins\*\*/g)).toHaveLength(6);
+    expect(body).toContain("🥉 Put It All On Red — **37 wins** · (Team TPPC) • Dec 20, 2026");
+    expect(body).toContain("🥉 donaldbain — **37 wins** · (Team TPPC) • Dec 20, 2026");
+    expect(body).toContain("**#5** Hypocharge — **28 wins** · (Team Rocket) • Dec 20, 2026");
+    expect(mocks.upsertLeaderboard.mock.calls[0][0].challenge).toBe(`roulette_${period}`);
+  });
+
   it.each(["speed", "speedtower"])("labels daily moves and preserves the run time for !lb %s", async alias => {
-    const body = await run(alias, speedDay);
+    const body = await run(alias, speedRecords + speedDay);
     expect(body).toContain("TodayOnly — **39 moves** · (Team Rocket) • 00:55");
-    expect(mocks.upsertLeaderboard.mock.calls[0][0].payload.rows[0]).toMatchObject({ moves: "39", time: "00:55" });
+    expect(body).not.toMatch(/Storm Training|Today's #1/);
+    expect(mocks.upsertLeaderboard.mock.calls[0][0].payload.rows[0]).toMatchObject({ rank: "1", moves: "39", time: "00:55" });
+  });
+
+  it.each(["2026-12-22T05:00:00Z", "2026-07-22T04:00:00Z"])(
+    "expires a one-minute-old Speed Tower result at TPPC midnight (%s) and caches the empty day for five minutes",
+    async timestamp => {
+      const midnight = Date.parse(timestamp);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(midnight - 60_000);
+      const priorDay = table("Today's Fastest", speedHeaders, row("Storm Training", "Galactic", ["25", "00:41"], "Today's #1"));
+      expect(await run("speed", priorDay)).toContain("Storm Training");
+
+      clock.mockReturnValue(midnight);
+      const empty = await run("speedtower", speedRecords + emptySpeedDay);
+      expect(empty).toContain("No Speed Tower runs have been posted today.");
+      expect(mocks.upsertLeaderboard).toHaveBeenLastCalledWith({ challenge: "speedtower", payload: { rows: [] } });
+
+      clock.mockReturnValue(midnight + 5 * 60_000 - 1);
+      expect(await run("speed", speedDay)).toBe(empty);
+      expect(mocks.fetchPage).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(midnight + 5 * 60_000);
+      expect(await run("speed", speedDay)).toContain("TodayOnly");
+      expect(mocks.fetchPage).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  it("rejects a Speed Tower cache timestamp that appears to be in the future", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T07:58:00Z"));
+    mocks.getLeaderboard.mockResolvedValueOnce({
+      updatedAt: Date.parse("2026-12-22T12:54:29Z"),
+      payload: { rows: [{ rank: "Today's #1", trainer: "Storm Training", moves: "25", time: "00:41" }] },
+    });
+    expect(await run("speed", speedDay)).toContain("TodayOnly");
+    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/speed_tower.php");
+  });
+
+  it("does not serve or cache a Speed Tower response spanning TPPC midnight", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T04:59:59Z"));
+    mocks.fetchPage.mockImplementationOnce(async () => {
+      clock.mockReturnValue(Date.parse("2026-12-22T05:00:01Z"));
+      return speedDay;
+    });
+    expect(await run("speed")).toContain("Unable to load Speed Tower");
+    expect(mocks.upsertLeaderboard).not.toHaveBeenCalled();
   });
 
   it("uses the singular for a one-move run", async () => {
@@ -124,7 +216,9 @@ describe("v9 challenge standings", () => {
   it.each([
     ["sz weekly", safariDay], ["safari", safariWeek], ["br weekly", rouletteMonth + rouletteDay],
     ["br monthly", rouletteWeek], ["speed hof", speedDay],
-  ])("reports a missing !lb %s table without caching another period", async (rest, html) => {
+    ["speed", speedRecords], ["speed", "<form>Login</form>"],
+    ["speed", table("Today's Fastest", speedHeaders, '<tr><td colspan="5">Unknown result</td></tr>')],
+  ])("reports a missing or unreadable !lb %s table without caching another period", async (rest, html) => {
     expect(await run(rest, html)).toMatch(/unable|couldn.t|unavailable|try again|failed/i);
     expect(mocks.upsertLeaderboard).not.toHaveBeenCalled();
   });
