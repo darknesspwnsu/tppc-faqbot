@@ -7,6 +7,7 @@ import { parse } from "node-html-parser";
 
 import { createRpgClientFactory } from "./client_factory.js";
 import { requireRpgCredentials } from "./credentials.js";
+import { parseProfileHeading } from "./profile.js";
 
 const FIND_MY_ID_URL = "https://www.tppcrpg.net/view_profile.php";
 
@@ -18,26 +19,43 @@ function getText(node) {
 }
 
 function parseIdFromHref(href) {
-  const match = /[?&]id=(\d+)/i.exec(String(href || ""));
-  return match ? match[1] : "";
+  try {
+    const url = new URL(href, FIND_MY_ID_URL);
+    if (!/^(?:www\.)?tppcrpg\.net$/i.test(url.hostname) || url.pathname !== "/profile.php") return "";
+    const id = url.searchParams.get("id");
+    return /^\d+$/.test(id) ? id : "";
+  } catch {
+    return "";
+  }
 }
 
 function parseFindMyIdMatches(html) {
   const root = parse(String(html || ""));
-  const table = root.querySelector("table.m");
-  if (!table) return [];
+  let results = root.querySelector("ul.trainer-matches");
+  if (!results) {
+    // A v9 search with zero matches has only the heading. Never pick up
+    // unrelated profile links from the navigation or the logged-in trainer.
+    if (root.querySelector("h2.trainer-search-heading")) return [];
+    const profile = parseProfileHeading(root);
+    if (profile) return [profile];
+    results = root.querySelector("table.m");
+    if (!results) {
+      if (/\bno (?:trainer )?matches\b/i.test(getText(root))) return [];
+      throw new Error("Trainer search results missing.");
+    }
+  }
 
   const matches = [];
   const seen = new Set();
-  for (const link of table.querySelectorAll("a")) {
+  for (const link of results.querySelectorAll("a")) {
     const name = getText(link);
     const id = parseIdFromHref(link.getAttribute("href"));
     if (!name || !id) continue;
-    const key = `${name}::${id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(id)) continue;
+    seen.add(id);
     matches.push({ name, id });
   }
+  if (!matches.length && results.querySelector("li")) throw new Error("Unreadable trainer matches.");
   return matches;
 }
 
@@ -81,45 +99,37 @@ export function registerFindMyId(register) {
         return;
       }
 
-      try {
-        if (!requireRpgCredentials("/findmyid")) {
-          await interaction.reply({
-            content: "❌ RPG credentials are not configured.",
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-
-        const matches = await fetchFindMyIdMatches(getClient(), name);
-        if (!matches.length) {
-          await interaction.reply({
-            content: `❌ No trainer matches found for "${name}".`,
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-
-        if (matches.length === 1) {
-          const match = matches[0];
-          await interaction.reply({
-            content: `✅ Match found! ${match.name} — ${match.id}`,
-            flags: MessageFlags.Ephemeral,
-          });
-          return;
-        }
-
-        const lines = matches.map((m) => `• ${m.name} — ${m.id}`);
+      if (!requireRpgCredentials("/findmyid")) {
         await interaction.reply({
-          content: `☑️ Matches found!\n${lines.join("\n")}`,
+          content: "❌ RPG credentials are not configured.",
           flags: MessageFlags.Ephemeral,
         });
+        return;
+      }
+
+      // The shared RPG client may need to queue and log in before searching.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      let matches;
+      try {
+        matches = await fetchFindMyIdMatches(getClient(), name);
       } catch (err) {
         console.error("[rpg] findmyid failed:", err);
-        await interaction.reply({
+        await interaction.editReply({
           content: "Failed to fetch trainer matches. Please try again later.",
-          flags: MessageFlags.Ephemeral,
         });
+        return;
       }
+
+      let content;
+      if (!matches.length) {
+        content = `❌ No trainer matches found for "${name}".`;
+      } else if (matches.length === 1) {
+        content = `✅ Match found! ${matches[0].name} — ${matches[0].id}`;
+      } else {
+        const lines = matches.map((m) => `• ${m.name} — ${m.id}`);
+        content = `☑️ Matches found!\n${lines.join("\n")}`;
+      }
+      await interaction.editReply({ content, allowedMentions: { parse: [] } });
     }
   );
 }

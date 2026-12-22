@@ -2,6 +2,7 @@
 //
 // DB helpers for leaderboard caching.
 
+import { DateTime } from "luxon";
 import { getDb } from "../db.js";
 
 function sanitizeJsonText(text) {
@@ -80,12 +81,12 @@ export async function getPokedexEntry({ entryKey }) {
   };
 }
 
-export async function incrementLeaderboardHistory({ challenge, trainerId, trainerName }) {
+export async function incrementLeaderboardHistory({ challenge, trainerId, trainerName }, connection) {
   const id = String(trainerId || "").trim();
   const name = String(trainerName || "").trim();
   const key = id || name;
   if (!key) return;
-  const db = getDb();
+  const db = connection ?? getDb();
   await db.execute(
     `
     INSERT INTO rpg_leaderboard_history (challenge, trainer_id, trainer_name, wins)
@@ -96,6 +97,62 @@ export async function incrementLeaderboardHistory({ challenge, trainerId, traine
   `,
     [String(challenge), key, name || null]
   );
+}
+
+export function recordGauntletDay(result) {
+  return recordDatedWinners("gauntlet", result);
+}
+
+export function recordTrainingChallengeWeek(result) {
+  return recordDatedWinners("tc", result);
+}
+
+// Lock each challenge's result date and count all tied winners in one transaction.
+// A retry after a crash sees either the entire result or none of it.
+async function recordDatedWinners(challenge, { date, winners }) {
+  if (!date || DateTime.fromISO(date, { zone: "UTC" }).toISODate() !== date) {
+    throw new RangeError("Expected a result date in YYYY-MM-DD format.");
+  }
+  if (!winners?.length) return false;
+  const unique = new Map();
+  for (const { trainerId, trainerName } of winners) {
+    const id = String(trainerId ?? "").trim();
+    if (!id) throw new Error("Missing winner ID.");
+    if (!unique.has(id)) unique.set(id, trainerName);
+  }
+
+  const marker = `${challenge}:last_day`;
+  const connection = await getDb().getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute(
+      `INSERT INTO rpg_leaderboards (challenge, payload) VALUES (?, '{}')
+       ON DUPLICATE KEY UPDATE challenge = challenge`,
+      [marker]
+    );
+    const [rows] = await connection.execute(
+      "SELECT payload FROM rpg_leaderboards WHERE challenge = ? FOR UPDATE",
+      [marker]
+    );
+    const lastDate = JSON.parse(rows[0].payload).date;
+    const isNew = !lastDate || date > lastDate;
+    if (isNew) {
+      for (const [trainerId, trainerName] of unique) {
+        await incrementLeaderboardHistory({ challenge, trainerId, trainerName }, connection);
+      }
+      await connection.execute(
+        "UPDATE rpg_leaderboards SET payload = ? WHERE challenge = ?",
+        [JSON.stringify({ date }), marker]
+      );
+    }
+    await connection.commit();
+    return isNew;
+  } catch (err) {
+    await connection.rollback().catch(() => {});
+    throw err;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function getLeaderboardHistoryTop({ challenge, limit = 5 }) {

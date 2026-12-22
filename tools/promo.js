@@ -107,14 +107,24 @@ function isPromoStale(updatedAtMs, now = Date.now()) {
 
 function parsePromoPrize(html) {
   const root = parse(String(html || ""));
-  const table = root.querySelector("table.ranks.facrew");
-  if (!table) return "";
-  const row = table.querySelector("tbody tr");
-  if (!row) return "";
-  const tds = row.querySelectorAll("td");
-  if (tds.length < 2) return "";
-  const prize = String(tds[1].text || "").replace(/\s+/g, " ").trim();
-  return prize;
+  const text = (cell) => (cell?.text || "").replace(/\s+/g, " ").trim();
+
+  // v9 shares the content-table class across unrelated sections of the team page.
+  for (const table of root.querySelectorAll("table.content-table")) {
+    const headers = table.querySelectorAll("th").map((cell) => text(cell).toLowerCase());
+    const rank = headers.indexOf("required rank");
+    const prize = headers.indexOf("prize");
+    if (rank < 0 || prize < 0 || !headers.includes("team points")) continue;
+
+    for (const row of table.querySelectorAll("tr")) {
+      const cells = row.querySelectorAll("td");
+      if (text(cells[rank]).toLowerCase() === "trainer") return text(cells[prize]);
+    }
+  }
+
+  // Legacy reward tables have no column headings.
+  const legacyRow = root.querySelector("table.ranks.facrew tbody tr");
+  return text(legacyRow?.querySelectorAll("td")[1]);
 }
 
 async function fetchCurrentPromo(client) {

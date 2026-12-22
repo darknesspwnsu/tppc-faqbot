@@ -1,6 +1,6 @@
 // rpg/rpginfo.js
 //
-// Fetch and cache RPG info helpers (SS Anne + Training Challenge).
+// Winner’s Circle results, Speed Tower tiers, Training Challenge restrictions, gyms and swaps.
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -24,14 +24,15 @@ import { logger } from "../shared/logger.js";
 import { registerScheduler } from "../shared/scheduler_registry.js";
 import { buildLeaderboardReplies } from "../shared/leaderboard_embed.js";
 import { buildInfoReplies } from "../shared/info_embed.js";
+import { getWinnersCircle, WINNERS_CIRCLE_TITLES, WINNERS_CIRCLE_URL } from "./winners_circle.js";
+import { tppcTime, trainingChallengeResetMs } from "./ranking_time.js";
 
-const SS_ANNE_URL = "https://www.tppcrpg.net/ss_anne.php";
+const SPEED_URL = "https://www.tppcrpg.net/speed_tower.php";
+const SPEED_TIERS_KEY = "rpginfo:speed_tiers";
+const SPEED_TIERS_TTL_MS = 5 * 60_000;
 const TC_URL = "https://www.tppcrpg.net/training_challenge.php";
-const SS_ANNE_KEY = "rpginfo:ssanne";
 const TC_INELIGIBLE_KEY = "rpginfo:tc_ineligible";
 
-const SS_ANNE_TTL_MS = 24 * 60 * 60_000;
-const TC_INELIGIBLE_TTL_MS = 7 * 24 * 60 * 60_000;
 const SWAP_SUBCOMMANDS = new Set([
   "swap",
   "swaps",
@@ -231,114 +232,113 @@ function isBaseEvolution(name, baseByName) {
   return base === norm;
 }
 
-function parseBattleThreshold(html) {
+const WINNER_ALIASES = new Map([
+  ["safar", "safari"], ["safarizone", "safari"], ["sz", "safari"],
+  ["speedtower", "speed"], ["radiotower", "radio"],
+  ["roulette", "br"], ["battleroulette", "br"],
+]);
+
+function winnerReplies(topic, entries) {
+  return buildInfoReplies({
+    title: WINNERS_CIRCLE_TITLES[topic],
+    url: WINNERS_CIRCLE_URL,
+    fields: entries.map(({ label, date, result }) => ({
+      name: [label, date].filter(Boolean).join(" · "),
+      value: escapeMarkdown(result),
+    })),
+    footer: "TPPC · Winner’s Circle",
+  });
+}
+
+function validSpeedTiers(tiers) {
+  return Array.isArray(tiers) && tiers.length >= 3
+    && tiers.every(row => /^.+ Tier$/i.test(row?.tier) && /^\d[\d,]* moves? or fewer$/i.test(row?.limit))
+    && new Set(tiers.map(row => row.tier.toLowerCase())).size === tiers.length;
+}
+
+function parseSpeedTiers(html) {
   const root = parse(String(html || ""));
-  const text = getText(root);
-  const match = /more than\s+([\d,]+)\s+battles/i.exec(text);
-  if (!match) return null;
-  const count = Number(String(match[1]).replace(/,/g, ""));
-  if (!Number.isFinite(count)) return null;
-  return count + 1;
+  const heading = root.querySelectorAll("h2").find(node => /^This Month['’]s Tiers$/i.test(getText(node)));
+  let table = heading?.nextElementSibling;
+  if (table?.classList.contains("content-intro")) table = table.nextElementSibling;
+  if (table?.tagName !== "TABLE" ||
+      table.querySelectorAll("th").map(getText).join("|").toLowerCase() !== "tier|best run of the month") {
+    throw new Error("Missing Speed Tower tier table.");
+  }
+  const tiers = table.querySelectorAll("tr").filter(row => !row.querySelector("th")).map(row => {
+    const cells = row.querySelectorAll("td");
+    if (cells.length !== 2) throw new Error("Invalid Speed Tower tier row.");
+    return { tier: getText(cells[0]), limit: getText(cells[1]) };
+  });
+  if (!validSpeedTiers(tiers)) throw new Error("Incomplete Speed Tower tiers.");
+  return tiers;
+}
+
+async function getSpeedTiers(client) {
+  // A faster run can shift every cutoff during the month.
+  const cached = await getLeaderboard({ challenge: SPEED_TIERS_KEY });
+  const now = tppcTime();
+  const monthStart = now.startOf("month").toMillis();
+  if (cached?.updatedAt >= monthStart && now.toMillis() - cached.updatedAt < SPEED_TIERS_TTL_MS
+      && validSpeedTiers(cached.payload?.tiers)) return cached.payload.tiers;
+
+  const tiers = parseSpeedTiers(await client.fetchPage(SPEED_URL));
+  if (tppcTime().startOf("month").toMillis() !== monthStart) {
+    throw new Error("Speed Tower month changed while loading tiers.");
+  }
+  await upsertLeaderboard({ challenge: SPEED_TIERS_KEY, payload: { tiers } });
+  return tiers;
 }
 
 function parseTrainingChallengeIneligible(html) {
   const root = parse(String(html || ""));
-  const paragraphs = root.querySelectorAll("p");
-  for (const p of paragraphs) {
-    const text = getText(p);
-    if (!text) continue;
-    const lower = text.toLowerCase();
-    if (!lower.includes("ineligible") || !lower.includes("training challenge")) continue;
-    const idx = text.indexOf(":");
-    if (idx === -1) continue;
-    const listText = text.slice(idx + 1).trim();
-    if (!listText) continue;
-    return listText
-      .split(",")
-      .map((name) => name.trim())
-      .filter(Boolean);
+  for (const item of root.querySelectorAll("li, p")) {
+    const text = getText(item);
+    // v9 has two colons before the names. A name like Type: Null can contain another.
+    const rule = /^Past winners\s*:\s*[^:]*cannot be entered\s*:\s*(.+)$/i.exec(text);
+    const legacy = item.tagName === "P" && /ineligible/i.test(text) && /training challenge/i.test(text);
+    const names = rule?.[1] ?? (legacy ? /^[^:]+:\s*(.+)$/.exec(text)?.[1] : null);
+    if (!names) continue;
+    const list = names.replace(/\.$/, "").split(",").map(name => name.trim());
+    if (list.every(Boolean)) return list;
   }
   return null;
 }
 
-function isStale(updatedAtMs, ttlMs) {
-  if (!updatedAtMs) return true;
-  return Date.now() - updatedAtMs > ttlMs;
-}
+async function getTrainingChallengeIneligible(client) {
+  const cached = await getLeaderboard({ challenge: TC_INELIGIBLE_KEY });
+  const weekStart = trainingChallengeResetMs();
+  const saved = cached?.payload?.list;
+  if (cached?.updatedAt >= weekStart && Array.isArray(saved) && saved.length) return saved;
 
-async function getCachedPayload(key, ttlMs) {
-  const cached = await getLeaderboard({ challenge: key });
-  if (!cached?.payload) return null;
-  if (ttlMs && isStale(cached.updatedAt, ttlMs)) return null;
-  return { payload: cached.payload, updatedAt: cached.updatedAt };
-}
-
-async function fetchAndStoreSsAnne(client) {
-  const html = await client.fetchPage(SS_ANNE_URL);
-  const battles = parseBattleThreshold(html);
-  if (!battles) throw new Error("SS Anne battle threshold not found.");
-  await upsertLeaderboard({ challenge: SS_ANNE_KEY, payload: { battles } });
-  return battles;
-}
-
-async function fetchAndStoreTrainingChallengeIneligible(client) {
   const html = await client.fetchPage(TC_URL);
   const list = parseTrainingChallengeIneligible(html);
-  if (!list || !list.length) {
+  if (!list?.length) {
     throw new Error("Training Challenge ineligible list not found.");
+  }
+  if (trainingChallengeResetMs() !== weekStart) {
+    throw new Error("Training Challenge reset while loading the restrictions.");
   }
   await upsertLeaderboard({ challenge: TC_INELIGIBLE_KEY, payload: { list } });
   return list;
 }
 
-async function getSsAnneBattles(client) {
-  const cached = await getCachedPayload(SS_ANNE_KEY, SS_ANNE_TTL_MS);
-  if (cached?.payload?.battles) return cached.payload.battles;
-  return await fetchAndStoreSsAnne(client);
-}
-
-async function getTrainingChallengeIneligible(client) {
-  const cached = await getCachedPayload(TC_INELIGIBLE_KEY, TC_INELIGIBLE_TTL_MS);
-  if (cached?.payload?.list?.length) return cached.payload.list;
-  return await fetchAndStoreTrainingChallengeIneligible(client);
-}
-
-function getEtDateKey() {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
-function getEtHour() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const hourPart = parts.find((p) => p.type === "hour");
-  return hourPart ? Number(hourPart.value) : null;
-}
-
 function scheduleTrainingChallengeIneligible(client) {
-  let lastRunDate = null;
+  let refreshedWeek = null;
+  let refreshing = false;
 
   async function tick() {
-    const hour = getEtHour();
-    if (hour == null || hour < 9) return;
-    const dateKey = getEtDateKey();
-    if (lastRunDate === dateKey) return;
-    lastRunDate = dateKey;
-
+    const weekStart = trainingChallengeResetMs();
+    if (refreshing || refreshedWeek === weekStart) return;
+    refreshing = true;
     try {
-      const cached = await getLeaderboard({ challenge: TC_INELIGIBLE_KEY });
-      if (cached?.updatedAt && !isStale(cached.updatedAt, TC_INELIGIBLE_TTL_MS)) return;
-      await fetchAndStoreTrainingChallengeIneligible(client);
+      await getTrainingChallengeIneligible(client);
+      refreshedWeek = weekStart;
     } catch (err) {
       logger.error("rpginfo.tc.refresh.error", { error: logger.serializeError(err) });
       console.error("[rpg] failed to refresh training challenge ineligible list:", err);
+    } finally {
+      refreshing = false;
     }
   }
 
@@ -367,13 +367,54 @@ export function registerRpgInfo(register) {
         await message.reply(
           [
             "**RPG info options:**",
-            `• \`${cmd} ssanne\` — SS Anne Golden Volcanion requirement`,
+            `• \`${cmd} gauntlet\` — Battle Gauntlet daily winners and all-time record`,
+            "• `!info safar` or `!info safari` — Safari Zone daily and weekly winners",
+            "• `!info speed` — Speed Tower daily and monthly winners and all-time record",
+            "• `!info speed tiers` — this month’s Speed Tower move limits",
+            "• `!info radio` — Radio Tower Drive weekly winner, team and raffle",
+            "• `!info br` — Battle Roulette daily, weekly and monthly winners and all-time record",
             `• \`${cmd} tc\` — Training Challenge ineligible list`,
             `• \`${cmd} tc eligible <pokemon>\` — Check Training Challenge eligibility`,
             "• `!info swap <pokemon>` — Check Secret Swap availability",
             `• \`${cmd} gym [count]\` — Top training gyms by exp`,
           ].join("\n")
         );
+        return;
+      }
+
+      const topic = WINNER_ALIASES.get(sub) || sub;
+      if (topic === "speed" && parts[1]?.toLowerCase() === "tiers") {
+        if (parts.length !== 2) {
+          await message.reply("Usage: `!info speed tiers`");
+          return;
+        }
+        let tiers;
+        try {
+          tiers = await getSpeedTiers(getClient());
+        } catch (err) {
+          logger.error("rpginfo.speed_tiers.error", { error: logger.serializeError(err) });
+          await message.reply("❌ Unable to load this month’s Speed Tower tiers right now.");
+          return;
+        }
+        const replies = buildInfoReplies({
+          title: "Speed Tower — This Month’s Tiers",
+          url: SPEED_URL,
+          fields: tiers.map(({ tier, limit }) => ({ name: escapeMarkdown(tier), value: limit, inline: true })),
+          footer: "TPPC · Best run of the month",
+        });
+        for (const reply of replies) await message.reply(reply);
+        return;
+      }
+      if (Object.hasOwn(WINNERS_CIRCLE_TITLES, topic)) {
+        let entries;
+        try {
+          entries = await getWinnersCircle(getClient(), topic);
+        } catch (err) {
+          logger.error("rpginfo.winners_circle.error", { topic, error: logger.serializeError(err) });
+          await message.reply("❌ Unable to load Winner’s Circle results right now.");
+          return;
+        }
+        for (const reply of winnerReplies(topic, entries)) await message.reply(reply);
         return;
       }
 
@@ -410,20 +451,6 @@ export function registerRpgInfo(register) {
         });
         for (const reply of replies) {
           await message.reply(reply);
-        }
-        return;
-      }
-
-      if (sub === "ssanne") {
-        try {
-          const battles = await getSsAnneBattles(getClient());
-          await message.reply(
-            `Number of battles required to win GoldenVolcanion: ${battles.toLocaleString("en-US")}`
-          );
-        } catch (err) {
-          logger.error("rpginfo.ssanne.error", { error: logger.serializeError(err) });
-          console.error("[rpg] failed to load SS Anne info:", err);
-          await message.reply("❌ Unable to load SS Anne info right now.");
         }
         return;
       }
@@ -544,10 +571,10 @@ export function registerRpgInfo(register) {
       }
 
       await message.reply(
-        `Usage: \`${cmd} ssanne|tc|trainingchallenge|swap|gym\` or \`${cmd} tc eligible <pokemon>\``
+        `Usage: \`${cmd} gauntlet|safar|safari|speed|radio|br|tc|trainingchallenge|swap|gym\` or \`${cmd} tc eligible <pokemon>\``
       );
     },
-    `${cmd} <topic> — show SS Anne, Training Challenge, or Secret Swap info`,
+    `${cmd} <topic> — show Winner’s Circle results, Speed Tower tiers, Training Challenge, Secret Swap or gym info`,
     { aliases: ["!info"] }
   );
 }
@@ -574,7 +601,6 @@ export async function handleRpgInfoInteraction(interaction) {
 }
 
 export const __testables = {
-  parseBattleThreshold,
   parseTrainingChallengeIneligible,
   isBaseEvolution,
   normalizeName,

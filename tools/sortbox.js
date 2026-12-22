@@ -8,21 +8,18 @@ import { MessageFlags } from "discord.js";
 
 import { sendDmBatch } from "../shared/dm.js";
 import { fetchFindMyIdMatches } from "../rpg/findmyid.js";
+import { fetchViewboxEntries } from "../rpg/profile.js";
 import { createRpgClientFactory } from "../rpg/client_factory.js";
 import { requireRpgCredentials } from "../rpg/credentials.js";
 import { loadUserIds as loadStoredUserIds } from "../shared/user_ids.js";
 import { isAdminOrPrivileged } from "../auth.js";
-import { __testables as viewboxTestables } from "../rpg/viewbox.js";
 
 const DATA_DIR = new URL("./sortbox_data/", import.meta.url);
 const SORTBOX_FEATURE = "sortbox";
-const VIEWBOX_URL = "https://www.tppcrpg.net/profile.php";
 const IDS_KIND = "ids";
 const COOLDOWN_MS = 60_000;
 
 const userCooldowns = new Map(); // userId -> lastMs
-
-const { parseViewboxEntries } = viewboxTestables;
 
 // Gen 7 Legends & Mythicals + Zeraora (matches organizer defaults)
 const DEFAULT_LEGENDS_MYTHICALS_GEN7 = [
@@ -534,12 +531,6 @@ function buildLegendSet(rawText) {
   return new Set(lines.map(normalize));
 }
 
-async function fetchViewboxEntries(client, id) {
-  const url = `${VIEWBOX_URL}?id=${encodeURIComponent(String(id))}&View=All`;
-  const html = await client.fetchPage(url);
-  return parseViewboxEntries(html);
-}
-
 async function sendSortboxDm({ user, outputs }) {
   const messages = outputs.map(({ label, output, filename }) => ({
     content: label ? `✅ Sorted box BBCode for ${label}.` : "✅ Sorted box BBCode attached.",
@@ -687,7 +678,13 @@ export function registerSortbox(register) {
       if (idRaw || idsRaw) {
         resolvedIds = parseIdList([idRaw, idsRaw].filter(Boolean).join(" "));
       } else if (rpgUsername) {
-        const matches = await fetchFindMyIdMatches(getClient(), rpgUsername);
+        let matches;
+        try {
+          matches = await fetchFindMyIdMatches(getClient(), rpgUsername);
+        } catch {
+          await editResponse({ content: "❌ Failed to fetch trainer matches. Please try again later." });
+          return;
+        }
         if (!matches.length) {
           await editResponse({ content: `❌ No trainer matches found for "${rpgUsername}".` });
           return;
@@ -742,12 +739,13 @@ export function registerSortbox(register) {
       const junkLists = opts.filterJunk ? await loadJunkSets() : null;
 
       let combinedEntries = [];
+      const combinedIds = [];
       const perIdOutputs = [];
       const failures = [];
 
       for (const id of resolvedIds) {
         try {
-          const rawEntries = await fetchViewboxEntries(getClient(), id);
+          const { entries: rawEntries } = await fetchViewboxEntries(getClient(), id);
           if (!rawEntries.length) {
             failures.push({ id, reason: "no Pokemon found" });
             continue;
@@ -776,6 +774,7 @@ export function registerSortbox(register) {
             });
           } else {
             combinedEntries = combinedEntries.concat(entries);
+            combinedIds.push(id);
           }
         } catch {
           failures.push({ id, reason: "fetch failed" });
@@ -813,9 +812,9 @@ export function registerSortbox(register) {
           await editResponse({ content: "❌ No output was generated from those IDs." });
           return;
         }
-        const multiple = resolvedIds.length > 1;
-        label = multiple ? `${resolvedIds.length} IDs` : `ID ${resolvedIds[0]}`;
-        const filename = multiple ? "sorted-box.txt" : `sorted-box-${resolvedIds[0]}.txt`;
+        const multiple = combinedIds.length > 1;
+        label = multiple ? `${combinedIds.length} IDs` : `ID ${combinedIds[0]}`;
+        const filename = multiple ? "sorted-box.txt" : `sorted-box-${combinedIds[0]}.txt`;
         outputs = [{ label, output, filename }];
       }
 

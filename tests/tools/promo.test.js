@@ -10,6 +10,15 @@ function promoHtml(prize) {
   return `<table class="ranks facrew"><tbody><tr><td>Trainer</td><td>${prize}</td></tr></tbody></table>`;
 }
 
+const v9Rewards = `
+  <table class="content-table">
+    <thead><tr><th>Required Rank</th><th>Prize</th><th>Team Points</th><th>Redeem</th></tr></thead>
+    <tbody>
+      <tr><td>Trainer</td><td>DarkBeldum</td><td class="num">???</td><td></td></tr>
+      <tr><td>Private</td><td>Team Boost</td><td class="num">???</td><td></td></tr>
+    </tbody>
+  </table>`;
+
 vi.mock("../../db.js", () => ({ getUserTextRow, setUserText, getDb }));
 vi.mock("../../auth.js", () => ({ isAdminOrPrivileged }));
 vi.mock("../../shared/metrics.js", () => ({ metrics: { increment: vi.fn(), incrementExternalFetch: vi.fn(), incrementSchedulerRun: vi.fn() } }));
@@ -23,7 +32,9 @@ vi.mock("../../rpg/rpg_client.js", () => ({
 
 function makeRegistry() {
   const handlers = new Map();
-  const register = (cmd, fn) => handlers.set(cmd, fn);
+  const register = (cmd, fn, help, { aliases = [] } = {}) => {
+    for (const name of [cmd, ...aliases]) handlers.set(name, fn);
+  };
   return { register, handlers };
 }
 
@@ -76,6 +87,22 @@ describe("tools/promo.js", () => {
       kind: "promo",
     });
     expect(msg.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("!promo loads the v9 Trainer reward on a cold cache and shares it with !p", async () => {
+    getUserTextRow.mockResolvedValueOnce(null);
+    fetchPage.mockResolvedValueOnce(v9Rewards);
+    const handlers = await getHandlers();
+    const msg = makeMessage();
+
+    await handlers.get("!promo")({ message: msg });
+    await handlers.get("!p")({ message: msg });
+
+    expect(fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/team.php");
+    expect(setUserText).toHaveBeenCalledExactlyOnceWith({
+      guildId: "__global__", userId: "__guild__", kind: "promo", text: "DarkBeldum",
+    });
+    expect(msg.reply.mock.calls).toEqual([["Current promo: DarkBeldum"], ["Current promo: DarkBeldum"]]);
   });
 
   it("!promo replies even when storage fails", async () => {
@@ -160,6 +187,24 @@ describe("tools/promo.js", () => {
         </tbody>
       </table>`;
     expect(mod.__testables.parsePromoPrize(html)).toBe("ShinyCarnivine");
+  });
+
+  it("uses the first Trainer prize in the v9 rewards table even when other tables and ranks come first", async () => {
+    const { __testables } = await import("../../tools/promo.js");
+    const unrelated = `<table class="content-table">
+      <tr><th>Name</th><th>Prize</th></tr>
+      <tr><td>Trainer</td><td>Unrelated</td></tr>
+    </table>`;
+    const rewards = v9Rewards.replace("<tbody>", `<tbody>
+      <tr><td>Private</td><td>Team Boost</td><td>5</td><td></td></tr>
+      <tr><td> Trainer </td><td><strong> ShinyAbsol </strong></td><td>1</td><td></td></tr>`);
+    expect(__testables.parsePromoPrize(unrelated + rewards)).toBe("ShinyAbsol");
+  });
+
+  it("returns no promo when the Trainer row or its prize is missing", async () => {
+    const { __testables } = await import("../../tools/promo.js");
+    expect(__testables.parsePromoPrize(v9Rewards.replace("Trainer", "Elite Trainer"))).toBe("");
+    expect(__testables.parsePromoPrize(v9Rewards.replace("DarkBeldum", "&nbsp;"))).toBe("");
   });
 
   it("promo schedule targets Sunday midnight ET", async () => {

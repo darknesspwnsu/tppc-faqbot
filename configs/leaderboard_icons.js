@@ -10,10 +10,12 @@ export const LEADERBOARD_ICONS = Object.freeze({
   speed_hof: "⏱️",
   swarm: "🐝",
   trainers: "🥊",
-  ssanne: "🛳️",
+  gauntlet: "⚔️",
   tc: "🧤",
   roulette: "🎰",
   roulette_weekly: "🎰",
+  roulette_monthly: "🎰",
   pokemon: "🐲",
   faction: "🚩",
+  factionpoints: "🚩",
 });

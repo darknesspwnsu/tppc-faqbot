@@ -481,7 +481,7 @@
       "training challenge end time",
       "when is training challenge over"
     ],
-    "answer": "Training Challenge ends at Sunday 5 AM TPPC time during maintenance. Results are announced at 7 AM TPPC time, and prizes are distributed at 10 AM TPPC time."
+    "answer": "Training Challenge winners are chosen every Sunday at 9 AM TPPC time. All entries are then removed and a new challenge begins."
   },
   {
     "id": "proto_safari_zone_end",
@@ -715,13 +715,18 @@
   },
   {
     "id": "proto_v9_release",
-    "question": "When will version 9 be released?",
+    "question": "When was TPPC Version 9 released?",
     "examples": [
+      "v9",
+      "when was v9 released",
+      "when did v9 come out",
+      "when was version 9 released",
+      "when will version 9 be released",
       "when will v9 be released",
       "v9 release date",
       "when is version 9 coming out"
     ],
-    "answer": "There is no confirmed Version 9 release date unless TPPC staff announce one. Anything else is speculation."
+    "answer": "TPPC Version 9 was released on Sunday, December 20, 2026."
   },
   {
     "id": "proto_fatigue_generic",

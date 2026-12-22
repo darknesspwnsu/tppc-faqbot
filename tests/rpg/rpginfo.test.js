@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const storageMocks = vi.hoisted(() => ({
   getLeaderboard: vi.fn(),
   upsertLeaderboard: vi.fn(),
+  recordGauntletDay: vi.fn(),
 }));
 
 const pokedexMocks = vi.hoisted(() => ({
@@ -51,6 +52,72 @@ function makeMessage() {
   };
 }
 
+const WINNERS_URL = "https://www.tppcrpg.net/winners_circle.php";
+const WINNERS_KEY = "rpginfo:winners_circle";
+const SPEED_URL = "https://www.tppcrpg.net/speed_tower.php";
+const SPEED_TIERS_HTML = `<h2 class="event-subhead">This Month's Tiers</h2>
+  <div class="content-intro"><p>This month's fastest run so far is <strong>25 moves</strong>.</p></div>
+  <table class="content-table">
+    <thead><tr><th>Tier</th><th>Best Run of the Month</th></tr></thead>
+    <tbody>
+      <tr><td>Ninjask Tier</td><td>26 moves or fewer</td></tr>
+      <tr><td>Charizard Tier</td><td>27 moves or fewer</td></tr>
+      <tr><td>Shuckle Tier</td><td>30 moves or fewer</td></tr>
+    </tbody>
+  </table>
+  <h2 class="event-subhead">Records</h2>
+  <table class="content-table"><tr><td>Trainer's Fastest This Month</td><td>32 moves</td></tr></table>`;
+const TC_URL = "https://www.tppcrpg.net/training_challenge.php";
+const TC_KEY = "rpginfo:tc_ineligible";
+const TC_HTML = `<div class="content-intro"><ul>
+  <li><strong>Weekly reset:</strong> winners are chosen every Sunday at 9:00 AM TPPC time.</li>
+  <li><strong>Past winners:</strong> Pok&eacute;mon that have won in the past year cannot be entered:
+    Duraludon, Zygarde (50%), Mr. Mime, Type: Null, Arceus (Normal), Slakoth.</li>
+  </ul></div><blockquote class="error">You do not currently have a Pok&eacute;mon entered.</blockquote>`;
+const TC_NAMES = ["Duraludon", "Zygarde (50%)", "Mr. Mime", "Type: Null", "Arceus (Normal)", "Slakoth"];
+
+function winnerCard(name, results) {
+  return `<article class="choice-card">
+    <div class="choice-card-head">${name}</div>
+    <div class="choice-card-body"><div class="choice-card-info">${results}</div></div>
+    <div class="choice-card-footer"><a>Visit the ${name}</a></div>
+  </article>`;
+}
+
+const WINNERS_HTML = `<div class="content-body"><div class="choice-grid">
+  ${winnerCard("Battle Gauntlet", `
+    <p><strong>Daily Winner</strong> &middot; Monday, December 21st<br>
+      <a href="/profile.php?id=101">Ash</a> and <a href="/profile.php?id=102">Red</a> with 100 wins</p>
+    <p><strong>All-Time Record Holder</strong> &middot; Set December 20th, 2026<br>
+      <a href="/profile.php?id=103">Green</a> with 120 wins</p>`)}
+  ${winnerCard("Safari Zone Catching Contest", `
+    <p><strong>Daily Winner</strong> &middot; Monday, December 21st<br><a href="/profile.php?id=104">Blue</a> with 34,287 points</p>
+    <p><strong>Weekly Winner</strong> &middot; December 13th – 19th<br><a href="/profile.php?id=105">Gold</a> with 168,753 points</p>`)}
+  ${winnerCard("Speed Tower", `
+    <p><strong>Daily Winner</strong> &middot; Monday, December 21st<br><a href="/profile.php?id=106">Silver</a> with 25 moves in 00:41</p>
+    <p><strong>Monthly Winner</strong><br>No winner yet</p>
+    <p><strong>All-Time Record Holder</strong> &middot; Set December 21st, 2026<br><a href="/profile.php?id=106">Silver</a> with 25 moves in 00:41</p>`)}
+  ${winnerCard("Radio Tower Drive", `
+    <p><strong>Weekly Winner</strong><br>No winner yet</p>
+    <p><strong>Weekly Winning Team</strong><br>No winning team yet</p>
+    <p><strong>Weekly Raffle Winner</strong><br>No winner yet</p>`)}
+  ${winnerCard("Battle Roulette", `
+    <p><strong>Daily Winner</strong> &middot; Monday, December 21st<br><a href="/profile.php?id=107">Crystal</a> with 50 wins</p>
+    <p><strong>Weekly Winner</strong><br>No winner yet</p>
+    <p><strong>Monthly Winner</strong><br>No winner yet</p>
+    <p><strong>All-Time Record Holder</strong> &middot; Set December 21st, 2026<br><a href="/profile.php?id=107">Crystal</a> with 50 wins</p>`)}
+</div></div>`;
+
+async function runInfo(rest) {
+  const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
+  const register = makeRegister();
+  registerRpgInfo(register);
+  const message = makeMessage();
+  await getHandler(register, "!rpginfo")({ message, rest });
+  expect(message.reply).toHaveBeenCalledTimes(1);
+  return message.reply.mock.calls[0][0];
+}
+
 const TEST_SWAP_DB = {
   metadata: {
     generatedAt: "2026-03-16T06:28:33.458Z",
@@ -92,6 +159,7 @@ describe("rpginfo command", () => {
     vi.resetModules();
     storageMocks.getLeaderboard.mockReset();
     storageMocks.upsertLeaderboard.mockReset();
+    storageMocks.recordGauntletDay.mockReset();
     pokedexMocks.findPokedexEntry.mockReset();
     pokedexMocks.parsePokemonQuery.mockReset();
     rpgMocks.fetchPage.mockReset();
@@ -105,27 +173,167 @@ describe("rpginfo command", () => {
     vi.useRealTimers();
   });
 
-  it("fetches SS Anne battle requirement", async () => {
-    storageMocks.getLeaderboard.mockResolvedValueOnce(null);
-    rpgMocks.fetchPage.mockResolvedValueOnce(
-      "<p>win the SS Anne Endurance Battle</em> by more than 27,920 battles</p>"
+  const safariResults = [
+    ["Daily Winner", "December 21st", "Blue", "34,287 points"],
+    ["Weekly Winner", "December 13th – 19th", "Gold", "168,753 points"],
+  ];
+  it.each([
+    ["gauntlet", "Battle Gauntlet", [
+      ["Daily Winner", "December 21st", "Ash", "Red", "100 wins"],
+      ["All-Time Record Holder", "Set December 20th, 2026", "Green", "120 wins"],
+    ]],
+    ["safar", "Safari Zone Catching Contest", safariResults],
+    ["safari", "Safari Zone Catching Contest", safariResults],
+    ["speed", "Speed Tower", [
+      ["Daily Winner", "December 21st", "Silver", "25 moves", "00:41"],
+      ["Monthly Winner", "No winner yet"],
+      ["All-Time Record Holder", "Set December 21st, 2026", "Silver", "25 moves", "00:41"],
+    ]],
+    ["radio", "Radio Tower Drive", [
+      ["Weekly Winner", "No winner yet"],
+      ["Weekly Winning Team", "No winning team yet"],
+      ["Weekly Raffle Winner", "No winner yet"],
+    ]],
+    ["br", "Battle Roulette", [
+      ["Daily Winner", "December 21st", "Crystal", "50 wins"],
+      ["Weekly Winner", "No winner yet"],
+      ["Monthly Winner", "No winner yet"],
+      ["All-Time Record Holder", "Set December 21st, 2026", "Crystal", "50 wins"],
+    ]],
+  ])("shows the Winner's Circle card for !info %s", async (rest, title, results) => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
+    const { embeds: [embed] } = await runInfo(rest);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(WINNERS_URL);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ challenge: WINNERS_KEY })
     );
+    expect(embed.title).toContain(title);
+    expect(embed.url).toBe(WINNERS_URL);
+    expect(embed.fields).toHaveLength(results.length);
+    for (const [label, ...values] of results) {
+      const field = embed.fields.find(({ name }) => name.includes(label));
+      expect(field).toBeDefined();
+      for (const value of values) expect(`${field.name} ${field.value}`).toContain(value);
+    }
+  });
 
-    const { registerRpgInfo } = await import("../../rpg/rpginfo.js");
-    const register = makeRegister();
-    registerRpgInfo(register);
-    const handler = getHandler(register, "!rpginfo");
+  it("shows the monthly tier table separately from Speed Tower winners and records", async () => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(SPEED_TIERS_HTML).mockResolvedValueOnce(WINNERS_HTML);
+    const { embeds: [embed] } = await runInfo("speed tiers");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(SPEED_URL);
+    expect(embed.url).toBe(SPEED_URL);
+    expect(embed.title).toContain("This Month’s Tiers");
+    expect(embed.fields).toEqual([
+      { name: "Ninjask Tier", value: "26 moves or fewer", inline: true },
+      { name: "Charizard Tier", value: "27 moves or fewer", inline: true },
+      { name: "Shuckle Tier", value: "30 moves or fewer", inline: true },
+    ]);
+    expect((await runInfo("speed")).embeds[0].url).toBe(WINNERS_URL);
+    expect(storageMocks.upsertLeaderboard.mock.calls.map(([entry]) => entry.challenge))
+      .toEqual(["rpginfo:speed_tiers", WINNERS_KEY]);
+  });
 
-    const message = makeMessage();
-    await handler({ message, rest: "ssanne" });
-
-    expect(message.reply).toHaveBeenCalledWith(
-      "Number of battles required to win GoldenVolcanion: 27,921"
+  it.each([
+    ["after five minutes", "2026-12-21T17:00:00Z", 300_000],
+    ["when the TPPC month changes", "2027-01-01T04:59:00Z", 60_000],
+  ])("refreshes changing tier cutoffs %s", async (_, start, delay) => {
+    vi.useFakeTimers();
+    const updatedAt = Date.parse(start);
+    vi.setSystemTime(updatedAt);
+    rpgMocks.fetchPage.mockResolvedValueOnce(SPEED_TIERS_HTML).mockResolvedValueOnce(
+      SPEED_TIERS_HTML.replace("Month's Tiers", "Month’s Tiers").replace("26 moves", "25 moves")
     );
-    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledWith({
-      challenge: "rpginfo:ssanne",
-      payload: { battles: 27921 },
+    const original = await runInfo("speed tiers");
+    const [{ payload }] = storageMocks.upsertLeaderboard.mock.calls[0];
+    storageMocks.getLeaderboard.mockResolvedValue({ payload, updatedAt });
+    vi.setSystemTime(updatedAt + delay - 1);
+    expect(await runInfo("SpeedTower TIERS")).toEqual(original);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(updatedAt + delay);
+    expect((await runInfo("speed tiers")).embeds[0].fields[0].value).toBe("25 moves or fewer");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["missing section", "<h2>Log in</h2>"],
+    ["wrong month", SPEED_TIERS_HTML.replace("This Month", "Last Month")],
+    ["missing tier", SPEED_TIERS_HTML.replace(/<tr><td>Shuckle.*?<\/tr>/, "")],
+    ["duplicate tier", SPEED_TIERS_HTML.replace("Shuckle", "Ninjask")],
+    ["invalid cutoff", SPEED_TIERS_HTML.replace("27 moves or fewer", "??")],
+  ])("doesn't cache or guess Speed Tower tier cutoffs on %s", async (_, html) => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    expect(await runInfo("speed tiers")).toContain("Unable to load this month’s Speed Tower tiers");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("doesn't cache tiers from a fetch that spans the monthly reset", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-01T04:59:59Z"));
+    rpgMocks.fetchPage.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date("2027-01-01T05:00:01Z"));
+      return SPEED_TIERS_HTML;
     });
+    expect(await runInfo("speed tiers")).toContain("Unable to load");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("reuses a fresh Winner's Circle snapshot across challenges", async () => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
+    await runInfo("gauntlet");
+    const [{ payload }] = storageMocks.upsertLeaderboard.mock.calls[0];
+    storageMocks.getLeaderboard.mockResolvedValueOnce({ payload, updatedAt: Date.now() });
+    const reply = await runInfo("BR");
+    expect(reply.embeds[0].title).toContain("Battle Roulette");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(1);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes at TPPC midnight and counts only the completed day's tied winners", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T05:01:00Z"));
+    storageMocks.getLeaderboard.mockResolvedValueOnce({
+      payload: { gauntlet: [{ label: "Daily Winner", date: "Sunday, December 20th" }] },
+      updatedAt: Date.parse("2026-12-22T04:59:00Z"),
+    });
+    rpgMocks.fetchPage.mockResolvedValueOnce(WINNERS_HTML);
+    const { captureGauntletDay } = await import("../../rpg/winners_circle.js");
+    expect(await captureGauntletDay(rpgMocks)).toBe(true);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(WINNERS_URL);
+    expect(storageMocks.recordGauntletDay).toHaveBeenCalledExactlyOnceWith({
+      date: "2026-12-21",
+      winners: [{ trainerId: "101", trainerName: "Ash" }, { trainerId: "102", trainerName: "Red" }],
+    });
+  });
+
+  it.each([
+    ["an older result", WINNERS_HTML.replace("Monday, December 21st", "Sunday, December 20th")],
+    ["a pending result", WINNERS_HTML.replace(/<a href="\/profile.php\?id=101">.*?100 wins/, "No winner yet")],
+    ["today's result", WINNERS_HTML.replace("Monday, December 21st", "Tuesday, December 22nd")],
+  ])("does not record %s or accidentally count the all-time record", async (_, html) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T05:05:00Z"));
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    const { captureGauntletDay } = await import("../../rpg/winners_circle.js");
+    expect(await captureGauntletDay(rpgMocks)).toBe(false);
+    expect(storageMocks.recordGauntletDay).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a missing card", WINNERS_HTML.replace("Battle Gauntlet", "Other Contest")],
+    ["a login page", '<form action="/login.php"><input name="LoginID"></form>'],
+  ])("reports %s without saving an invalid Winner's Circle snapshot", async (_, html) => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    expect(await runInfo("gauntlet")).toContain("Unable to load");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("retires ssanne without redirecting to the Gauntlet", async () => {
+    const reply = await runInfo("ssanne");
+    expect(reply).toContain("Usage");
+    expect(reply).not.toContain("ssanne");
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    expect(storageMocks.getLeaderboard).not.toHaveBeenCalled();
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
   });
 
   it("registers !info as an alias", async () => {
@@ -249,6 +457,11 @@ describe("rpginfo command", () => {
     await handler({ message, rest: "help" });
 
     const reply = message.reply.mock.calls[0][0];
+    expect(reply).toContain("`!rpginfo gauntlet`");
+    for (const topic of ["safar", "safari", "speed", "speed tiers", "radio", "br"]) {
+      expect(reply).toContain(`\`!info ${topic}\``);
+    }
+    expect(reply).not.toContain("ssanne");
     expect(reply).toContain("`!rpginfo tc eligible <pokemon>`");
     expect(reply).not.toContain("`!rpginfo tc iseligible <pokemon>`");
     expect(reply).toContain("`!info swap <pokemon>`");
@@ -351,6 +564,92 @@ describe("rpginfo command", () => {
     expect(embed.description).toContain(`${exp} EXP/battle`);
     expect(embed.description).toContain(period === "DAY" ? "Trainer #123 · Lvl 1000" : "Trainer #456 · Lvl 2000");
     expect(embed.footer.text).toBe(`TPPC ${period} · Top 1 training gym`);
+  });
+
+  it("reads v9 past winners without swallowing the rule or stripping form punctuation", async () => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(TC_HTML);
+    const reply = await runInfo("trainingchallenge");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(TC_URL);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
+      challenge: TC_KEY, payload: { list: TC_NAMES },
+    });
+    expect(reply.embeds[0].description).toEqual(TC_NAMES.join(", "));
+  });
+
+  it("uses the last v9 list entry for a variant's base-evolution check", async () => {
+    rpgMocks.fetchPage.mockResolvedValueOnce(TC_HTML);
+    pokedexMocks.findPokedexEntry.mockResolvedValueOnce({ entry: null })
+      .mockResolvedValueOnce({ entry: { name: "Slaking" } });
+    pokedexMocks.parsePokemonQuery.mockReturnValue({ base: "Slaking", variant: "golden" });
+    fsMocks.readFile.mockResolvedValueOnce(JSON.stringify({ base_by_name: { slaking: "Slakoth" } }));
+    const { embeds: [embed] } = await runInfo("training iseligible GoldenSlaking");
+    expect(embed.fields).toContainEqual({ name: "Base evolution", value: "Slakoth", inline: true });
+    expect(embed.fields).toContainEqual({ name: "Eligibility", value: "**Ineligible**" });
+  });
+
+  it("still recognizes the older ineligible paragraph", async () => {
+    rpgMocks.fetchPage.mockResolvedValueOnce("<p>Ineligible for the Training Challenge: Ralts, Mr. Mime</p>");
+    const reply = await runInfo("tc");
+    expect(reply.embeds[0].description).toEqual("Ralts, Mr. Mime");
+  });
+
+  it.each([
+    '<form action="login.php">Login</form>',
+    "<li><strong>Past winners:</strong> Results unavailable.</li>",
+    "<li><strong>Past winners:</strong> Pokémon that won cannot be entered: .</li>",
+  ])("rejects invalid restrictions without poisoning the cache (%s)", async html => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    expect(await runInfo("tc")).toContain("Unable to load Training Challenge");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a fresh list at Sunday's 9 AM Eastern reset", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-20T13:59:59Z"));
+    storageMocks.getLeaderboard.mockResolvedValue({
+      payload: { list: ["Ralts"] }, updatedAt: Date.now() - 60000,
+    });
+    rpgMocks.fetchPage.mockResolvedValueOnce(TC_HTML);
+    expect((await runInfo("tc")).embeds[0].description).toBe("Ralts");
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2026-12-20T14:00:00Z"));
+    expect((await runInfo("tc")).embeds[0].description).toBe(TC_NAMES.join(", "));
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(TC_URL);
+  });
+
+  it("refuses to cache an in-flight response from the previous challenge", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.setSystemTime(new Date("2026-12-20T13:59:59Z"));
+    rpgMocks.fetchPage.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date("2026-12-20T14:00:01Z"));
+      return TC_HTML;
+    });
+    expect(await runInfo("tc")).toContain("Unable to load Training Challenge");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed scheduled refresh after the Sunday reset, then reuses the week's list", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.setSystemTime(new Date("2026-07-05T12:50:00Z")); // Eastern daylight time, Sunday 8:50 AM
+    storageMocks.getLeaderboard.mockResolvedValue({ payload: { list: ["Ralts"] }, updatedAt: Date.now() });
+    rpgMocks.fetchPage.mockResolvedValueOnce("<p>Unavailable</p>").mockResolvedValueOnce(TC_HTML);
+    const { registerScheduler } = await import("../../shared/scheduler_registry.js");
+    const { registerRpgInfoScheduler } = await import("../../rpg/rpginfo.js");
+    registerRpgInfoScheduler();
+    registerScheduler.mock.calls.find(([key]) => key === "rpginfo_training_challenge")[1]();
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(TC_URL);
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(2);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
+      challenge: TC_KEY, payload: { list: TC_NAMES },
+    });
   });
 
   it("returns the cached Training Challenge ineligible list", async () => {

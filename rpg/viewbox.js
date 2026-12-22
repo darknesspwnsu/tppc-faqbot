@@ -3,16 +3,15 @@
 // View a trainer's full Pokemon box (DM only).
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
-import { parse } from "node-html-parser";
 
 import { fetchFindMyIdMatches } from "./findmyid.js";
+import { fetchViewboxEntries, parseTrainerBox } from "./profile.js";
 import { createRpgClientFactory } from "./client_factory.js";
 import { requireRpgCredentials } from "./credentials.js";
 import { isAdminOrPrivileged } from "../auth.js";
 import { sendDmBatch } from "../shared/dm.js";
 import { loadUserIds as loadStoredUserIds } from "../shared/user_ids.js";
 
-const VIEWBOX_URL = "https://www.tppcrpg.net/profile.php";
 const COOLDOWN_MS = 60_000;
 const MAX_MESSAGE_LEN = 2000;
 const IDS_KIND = "ids";
@@ -41,77 +40,6 @@ const VIEWBOX_CONFIRM_PREFIX = "viewbox_confirm:";
 
 function mention(id) {
   return `<@${id}>`;
-}
-
-function decodeGenderSymbols(s) {
-  return String(s || "")
-    .replace(/&#9794;|&#x2642;/gi, "\u2642")
-    .replace(/&#9792;|&#x2640;/gi, "\u2640");
-}
-
-function getText(node) {
-  if (!node) return "";
-  return decodeGenderSymbols(String(node.text || ""))
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function getVariantCode(classAttr) {
-  const m = /(?:^|\s)([NSDG])(?:\s|$)/.exec(String(classAttr || ""));
-  return m ? m[1] : "N";
-}
-
-function parseEntryText(text) {
-  const levelMatch = /\(Level:\s*([\d,]+)\)/i.exec(text);
-  if (!levelMatch) return null;
-  const level = levelMatch[1].replace(/,/g, "");
-
-  const hasUnknown = /\(\?\)/.test(text);
-  const hasFemale = text.includes("\u2640");
-  const hasMale = text.includes("\u2642");
-  const gender = hasFemale ? "\u2640" : hasMale ? "\u2642" : "";
-
-  let name = text.replace(levelMatch[0], "");
-  name = name.replace(/\(\?\)/g, "");
-  name = name.replace(/\u2640|\u2642/g, "");
-  name = name.replace(/\s+/g, " ").trim();
-
-  return { name, level, gender, unknown: hasUnknown };
-}
-
-function parseViewboxEntries(html) {
-  const root = parse(String(html || ""));
-  const list = root.querySelector("ul#allPoke");
-  if (!list) return [];
-
-  const entries = [];
-  for (const li of list.querySelectorAll("li")) {
-    const text = getText(li);
-    if (!text) continue;
-    const parsed = parseEntryText(text);
-    if (!parsed) continue;
-    entries.push({
-      variant: getVariantCode(li.getAttribute("class")),
-      ...parsed,
-    });
-  }
-
-  return entries;
-}
-
-function parseTrainerName(html) {
-  const root = parse(String(html || ""));
-  const labels = root.querySelectorAll("strong");
-  for (const label of labels) {
-    if (getText(label).toLowerCase() !== "trainer name:") continue;
-    let node = label.nextSibling;
-    while (node) {
-      const text = getText(node);
-      if (text) return text;
-      node = node.nextSibling;
-    }
-  }
-  return "";
 }
 
 function applyFilter(entries, filter) {
@@ -246,15 +174,6 @@ function combineBlocks(blocks, maxLen = MAX_MESSAGE_LEN) {
   return messages;
 }
 
-async function fetchViewboxEntries(client, id) {
-  const url = `${VIEWBOX_URL}?id=${encodeURIComponent(String(id))}&View=All`;
-  const html = await client.fetchPage(url);
-  return {
-    entries: parseViewboxEntries(html),
-    trainerName: parseTrainerName(html),
-  };
-}
-
 function buildConfirmButtons({ userId, id, filter }) {
   const payload = `${userId}:${id}:${filter || "all"}`;
   return [
@@ -341,7 +260,7 @@ function extractViewboxLabel(messageContent) {
   const content = String(messageContent || "");
   const mention = content.match(/<@(\d+)>/);
   if (mention) return { targetUserId: mention[1] };
-  const mUser = content.match(/entered username "([^"]+)"/i);
+  const mUser = content.match(/(?:entered username|trainer) "([^"]+)"/i);
   if (mUser) return { label: mUser[1] };
   return {};
 }
@@ -391,36 +310,20 @@ async function sendViewboxResults({
   const blocks = buildSectionBlocks(sections);
   const messages = combineBlocks(blocks, MAX_MESSAGE_LEN);
   const header = buildViewboxHeader({ id, targetUserId, trainerName, label });
-  try {
-    const out = [];
-    if (messages.length) {
-      const first = messages[0];
-      const withHeader = `${header}\n\n${first}`;
-      if (withHeader.length <= MAX_MESSAGE_LEN) {
-        out.push(withHeader);
-      } else {
-        out.push(header);
-        out.push(first);
-      }
-      for (let i = 1; i < messages.length; i++) {
-        out.push(messages[i]);
-      }
-    } else {
-      out.push(header);
-    }
+  if (messages.length && header.length + 2 + messages[0].length <= MAX_MESSAGE_LEN) {
+    messages[0] = `${header}\n\n${messages[0]}`;
+  } else {
+    messages.unshift(header);
+  }
 
-    const res = await sendDmBatch({ user: interaction.user, messages: out, feature: "viewbox" });
-    if (!res.ok) {
-      if (res.code === 50007) {
-        await replyEphemeral(interaction, {
-          content: "❌ I couldn't DM you. Please enable DMs from server members and try again.",
-        });
-        return;
-      }
-      throw res.error;
-    }
-  } catch (err) {
-    throw err;
+  const res = await sendDmBatch({ user: interaction.user, messages, feature: "viewbox" });
+  if (!res.ok) {
+    await replyEphemeral(interaction, {
+      content: res.code === 50007
+        ? "❌ I couldn't DM you. Please enable DMs from server members and try again."
+        : "❌ I couldn't send your box results via DM. Please try again later.",
+    });
+    return;
   }
 
   await replyEphemeral(interaction, { content: "✅ Sent your box results via DM." });
@@ -559,21 +462,8 @@ export function registerViewbox(register) {
 
       try {
         if (id) {
-          if (!bypassCooldown && now - last < COOLDOWN_MS) {
-        const remaining = Math.ceil((COOLDOWN_MS - (now - last)) / 1000);
-        await editResponse({
-          content: `⚠️ This command is on cooldown for another ${remaining}s!`,
-        });
-        return;
-      }
-      await sendViewboxResults({
-        interaction,
-        id,
-        filter,
-        bypassCooldown,
-        client: getClient(),
-      });
-      return;
+          await sendViewboxResults({ interaction, id, filter, bypassCooldown, client: getClient() });
+          return;
         }
 
         if (rpgUsername) {
@@ -585,7 +475,13 @@ export function registerViewbox(register) {
             return;
           }
 
-          const matches = await fetchFindMyIdMatches(getClient(), rpgUsername);
+          let matches;
+          try {
+            matches = await fetchFindMyIdMatches(getClient(), rpgUsername);
+          } catch {
+            await editResponse({ content: "❌ Failed to fetch trainer matches. Please try again later." });
+            return;
+          }
           if (!matches.length) {
             await editResponse({
               content: `❌ No trainer matches found for "${rpgUsername}".`,
@@ -603,7 +499,7 @@ export function registerViewbox(register) {
 
           const match = matches[0];
           await editResponse({
-            content: `✅ Located ID ${match.id} for entered username "${rpgUsername}". Proceed with retrieving box contents?`,
+            content: `✅ Located ID ${match.id} for trainer "${match.name}". Proceed with retrieving box contents?`,
             components: buildConfirmButtons({ userId, id: match.id, filter }),
           });
           return;
@@ -653,7 +549,7 @@ export function registerViewbox(register) {
 }
 
 export const __testables = {
-  parseViewboxEntries,
+  parseViewboxEntries: html => parseTrainerBox(html).entries,
   applyFilter,
   collapseEntries,
   buildSections,

@@ -23,6 +23,8 @@ export const RPG_EVENTS = [
     id: "team_rocket",
     name: "Team Rocket Takeover",
     kind: "radio_tower",
+    // v9 lists Team Rocket in ordinary standings. Wait for a confirmed takeover signal.
+    enabled: false,
     description: "Radio Tower takeover with the Secret Key reward.",
   },
   {

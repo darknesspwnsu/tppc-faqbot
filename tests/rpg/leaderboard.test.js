@@ -5,6 +5,8 @@ const storageMocks = vi.hoisted(() => ({
   getLeaderboard: vi.fn(),
   upsertLeaderboard: vi.fn(),
   incrementLeaderboardHistory: vi.fn(),
+  recordGauntletDay: vi.fn(),
+  recordTrainingChallengeWeek: vi.fn(),
   getLeaderboardHistoryTop: vi.fn(),
 }));
 
@@ -17,10 +19,6 @@ const rpgMocks = vi.hoisted(() => ({
   fetchPage: vi.fn(),
 }));
 
-const findMyIdMocks = vi.hoisted(() => ({
-  fetchFindMyIdMatches: vi.fn(),
-}));
-
 const customLbMocks = vi.hoisted(() => ({
   fetchCustomLeaderboardForGuild: vi.fn(),
   fetchCustomLeaderboardEntries: vi.fn(),
@@ -29,7 +27,6 @@ const customLbMocks = vi.hoisted(() => ({
 
 vi.mock("../../rpg/storage.js", () => storageMocks);
 vi.mock("../../rpg/pokedex.js", () => pokedexMocks);
-vi.mock("../../rpg/findmyid.js", () => findMyIdMocks);
 vi.mock("../../contests/custom_leaderboard.js", () => customLbMocks);
 vi.mock("../../shared/metrics.js", () => ({ metrics: { increment: vi.fn(), incrementExternalFetch: vi.fn(), incrementSchedulerRun: vi.fn() } }));
 vi.mock("../../rpg/rpg_client.js", () => ({
@@ -70,6 +67,25 @@ function replyText(message) {
   ).join("\n");
 }
 
+function gauntletTable(rows) {
+  return `<table class="content-table">
+    <thead><tr><th>Rank</th><th>Trainer Name</th><th>Faction</th><th>Wins</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+
+const emptyGauntlet = gauntletTable('<tr><td colspan="4">No one has completed the Battle Gauntlet today.</td></tr>');
+
+function trainingTable(rows, detail = "Pok&eacute;mon", metric = "Level") {
+  return `<div class="rankings-table-wrap"><table class="content-table">
+    <thead><tr><th>Rank</th><th>Trainer Name</th><th>${detail}</th><th>${metric}</th><th>Number</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+function trainingRow(rank, id, pokemon = "Bouffalant", level = "110") {
+  return `<tr><td>${rank}</td><td><a href="/profile.php?id=${id}">Trainer${id}</a></td>
+    <td>${pokemon}</td><td>${level}</td><td><a href="/battle.php?Battle=Trainer&Trainer=${id}">${id}</a></td></tr>`;
+}
+
 describe("rpg leaderboard register", () => {
   const envSnapshot = { ...process.env };
 
@@ -79,7 +95,6 @@ describe("rpg leaderboard register", () => {
     pokedexMocks.findPokedexEntry.mockReset();
     pokedexMocks.parsePokemonQuery.mockReset();
     rpgMocks.fetchPage.mockReset();
-    findMyIdMocks.fetchFindMyIdMatches.mockReset();
     customLbMocks.fetchCustomLeaderboardForGuild.mockReset();
     customLbMocks.fetchCustomLeaderboardEntries.mockReset();
     customLbMocks.fetchCustomLeaderboardEntry.mockReset();
@@ -120,6 +135,10 @@ describe("rpg leaderboard register", () => {
 
     expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("Leaderboard options:"));
     expect(message.reply).toHaveBeenCalledWith(expect.stringContaining("pokemon|poke"));
+    expect(replyText(message)).toContain("!lb safari [daily|weekly]");
+    expect(replyText(message)).toContain("!lb roulette [daily|weekly|monthly]");
+    expect(replyText(message)).toContain("!lb speed hof");
+    expect(replyText(message)).toContain("!lb factionpoints [1-20]");
   });
 
   it("renders custom leaderboards without RPG credentials", async () => {
@@ -236,13 +255,22 @@ describe("rpg leaderboard register", () => {
   });
 
   it.each([
-    ["ssanne", "🛳️"], ["tc", "🧤"], ["roulette", "🎰"], ["speedtower", "⏱️"],
-    ["trainers", "🥊"], ["faction", "🚩"], ["pokemon", "🐲"],
+    ["tc", "🧤"], ["roulette", "🎰"], ["speedtower", "⏱️"],
+    ["trainers", "🥊"], ["faction", "🚩"], ["factionpoints", "🚩"], ["pokemon", "🐲"],
   ])("keeps an empty %s result in the shared embed with its configured icon", async (rest, icon) => {
     process.env.RPG_USERNAME = "user";
     process.env.RPG_PASSWORD = "pass";
     storageMocks.getLeaderboard.mockResolvedValueOnce(null);
-    rpgMocks.fetchPage.mockResolvedValueOnce("<table class=\"ranks\"></table>");
+    const emptyRoulette = `<h2 class="event-subhead">Standings for December 22, 2026</h2>
+      <table class="content-table"><tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Wins</th></tr>
+      <tr><td colspan="4">No one has battled today.</td></tr></table>`;
+    const emptyTc = trainingTable('<tr><td colspan="5">No Pokémon have been ranked yet.</td></tr>');
+    const noTrainers = '<tr><td colspan="5">No trainers have been ranked yet.</td></tr>';
+    const emptyTrainers = trainingTable(noTrainers, "Faction");
+    rpgMocks.fetchPage.mockResolvedValueOnce({
+      roulette: emptyRoulette, tc: emptyTc, pokemon: emptyTc, speedtower: '<table class="ranks"></table>',
+      trainers: emptyTrainers, faction: emptyTrainers, factionpoints: trainingTable(noTrainers, "Faction", "Points"),
+    }[rest]);
     const register = makeRegister();
     registerLeaderboard(register);
     const message = makeMessage();
@@ -252,6 +280,86 @@ describe("rpg leaderboard register", () => {
       color: 0xf0ca67, description: expect.stringContaining("No leaderboard entries found"),
       footer: { text: expect.stringContaining("cached just now") },
     });
+  });
+
+  it.each(["tc", "Training", "trainingchallenge"])("shows the five published TC ranks including ties for %s", async rest => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const ranks = [1, 2, 3, 4, 5, 5, 6];
+    const html = '<table class="content-table"><tr><th>Other</th></tr></table>' +
+      trainingTable(ranks.map((rank, i) => trainingRow(rank, 101 + i,
+        i === 1 ? "ShinyAnorith" : "Bouffalant", i === 0 ? "1,110" : "75")).join(""));
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest });
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/ranks_training.php");
+    const body = replyText(message);
+    expect(body).toContain("🧤 Training Challenge");
+    expect(body).toContain("Trainer101 — **Lv 1,110** · Bouffalant • ID 101");
+    expect(body).toContain("Trainer102 — **Lv 75** · ShinyAnorith • ID 102");
+    expect(body).toContain("Trainer106");
+    expect(body).not.toContain("Trainer107");
+    expect(body).toContain("7 AM TPPC time");
+    expect(storageMocks.upsertLeaderboard.mock.calls[0][0].payload.rows).toHaveLength(7);
+  });
+
+  it.each([
+    '<form action="login.php"></form>',
+    trainingTable('<tr><td>1</td><td>Missing level</td></tr>'),
+    trainingTable(trainingRow(1, 42, "Luxray", "unknown")),
+  ])("keeps a broken rankings response out of the TC cache", async html => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest: "tc" });
+    expect(replyText(message)).toContain("Unable to load Training Challenge");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it("expires a fresh TC cache when TPPC publishes the next morning's rankings", async () => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const cutoff = Date.parse("2026-07-05T11:00:00Z"); // 7 AM EDT
+    const now = vi.spyOn(Date, "now").mockReturnValue(cutoff - 1);
+    storageMocks.getLeaderboard.mockResolvedValue({
+      updatedAt: cutoff - 60000, payload: { rows: [{ trainer: "Old", rank: "1", level: "99" }] },
+    });
+    rpgMocks.fetchPage.mockResolvedValueOnce(trainingTable(trainingRow(1, 51)));
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const handler = getHandler(register, "!leaderboard");
+    const message = makeMessage();
+    await handler({ message, rest: "tc" });
+    expect(replyText(message)).toContain("Old");
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    now.mockReturnValue(cutoff);
+    await handler({ message, rest: "tc" });
+    expect(replyText(message)).toContain("Trainer51");
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("records only published first places after Sunday's 9 AM reset, even if levels match", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-20T13:50:00Z"));
+      rpgMocks.fetchPage.mockResolvedValue(trainingTable(trainingRow(1, 51) + trainingRow(1, 52) + trainingRow(2, 53)));
+      __testables.scheduleTrainingChallenge(rpgMocks);
+      expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/ranks_training.php");
+      expect(storageMocks.recordTrainingChallengeWeek).toHaveBeenCalledExactlyOnceWith({
+        date: "2026-12-20",
+        winners: [{ trainerId: "51", trainerName: "Trainer51" }, { trainerId: "52", trainerName: "Trainer52" }],
+      });
+      expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects invalid trainer counts", async () => {
@@ -290,6 +398,86 @@ describe("rpg leaderboard register", () => {
     expect(message.reply).toHaveBeenCalledWith(
       "❌ `num_rows` must be an integer between 1 and 5."
     );
+  });
+
+  it.each([
+    ["trainers 20", "ranks_team", "Level", 20],
+    ["faction", "top_trainers", "Level", 5],
+    ["factionpoints", "ranks_faction", "Points", 5],
+    ["factionpoints 20", "ranks_faction", "Points", 20],
+  ])("loads the right v9 page, metric and row count for %s", async (rest, path, metric, count) => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const points = metric === "Points";
+    const rows = Array.from({ length: 21 }, (_, i) => trainingRow(
+      `${i + 1}<br><small>(Up 1)</small>`, 501 + i, "Team Galactic", points ? "10,007,784,997 (Commander)" : "23,711"
+    ));
+    rpgMocks.fetchPage.mockResolvedValueOnce(trainingTable(rows.join(""), "Faction", metric));
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest });
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(`https://www.tppcrpg.net/${path}.php`);
+    const body = replyText(message);
+    expect(body.match(/ID \d+/g)).toHaveLength(count);
+    expect(body).toContain("🥇 Trainer501");
+    expect(body).not.toContain("Up 1");
+    expect(body).toContain(points ? "10,007,784,997 points" : "Lv 23,711");
+    expect(body).toContain(points ? "Team Galactic) • Commander • ID 501" : "Team Galactic) • ID 501");
+    expect(storageMocks.upsertLeaderboard.mock.calls[0][0].challenge).toBe(rest.split(" ")[0]);
+  });
+
+  it.each(["factionpoints", "faction", "gauntlet"])("keeps a pre-existing custom %s board accessible with quotes", async name => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    customLbMocks.fetchCustomLeaderboardForGuild.mockResolvedValue({ id: 2, name, metric: "Coins" });
+    customLbMocks.fetchCustomLeaderboardEntries.mockResolvedValue([{ name: "Haunter", score: 7 }]);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const handler = getHandler(register, "!leaderboard");
+    const message = makeMessage();
+    if (name === "gauntlet") {
+      storageMocks.getLeaderboardHistoryTop.mockResolvedValueOnce([]);
+      await handler({ message, rest: "gauntlet history" });
+      expect(replyText(message)).toContain("Battle Gauntlet — History");
+    } else {
+      await handler({ message, rest: name + " 21" });
+      expect(replyText(message)).toContain("must be an integer");
+    }
+    expect(customLbMocks.fetchCustomLeaderboardForGuild).not.toHaveBeenCalled();
+    await handler({ message, rest: `"${name}"` });
+    expect(replyText(message)).toContain("Haunter");
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+  });
+
+  it.each(["trainers", "faction", "factionpoints", "poke"])("rejects %s history before looking up any results", async name => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest: name + " history" });
+    expect(replyText(message)).toContain("History is not tracked");
+    expect(storageMocks.getLeaderboardHistoryTop).not.toHaveBeenCalled();
+    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["trainers", '<table class="ranks"></table>'],
+    ["faction", '<form action="login.php"></form>'],
+    ["factionpoints", trainingTable(trainingRow(1, 42, "Team TPPC"), "Faction", "Level")],
+    ["factionpoints", trainingTable(trainingRow(1, 42, "Team TPPC", "unknown"), "Faction", "Points")],
+    ["pokemon", trainingTable(trainingRow(1, 42, "Team TPPC"), "Faction")],
+  ])("does not save unreadable %s standings as empty", async (rest, html) => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    rpgMocks.fetchPage.mockResolvedValueOnce(html);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest });
+    expect(replyText(message)).toContain("Unable to load");
+    expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
   });
 
   it("renders trainers from cached data", async () => {
@@ -357,7 +545,7 @@ describe("rpg leaderboard register", () => {
     expect(body).toContain("Team Galactic");
   });
 
-  it("renders history for ssanne", async () => {
+  it("renders history for gauntlet", async () => {
     delete process.env.RPG_USERNAME;
     delete process.env.RPG_PASSWORD;
 
@@ -374,12 +562,130 @@ describe("rpg leaderboard register", () => {
     ]);
 
     const message = makeMessage();
-    await handler({ message, rest: "ssanne history" });
+    await handler({ message, rest: "gauntlet history" });
 
     const body = replyText(message);
-    expect(body).toContain("🛳️ SS Anne — History");
+    expect(storageMocks.getLeaderboardHistoryTop).toHaveBeenCalledExactlyOnceWith({ challenge: "gauntlet", limit: 5 });
+    expect(body).toContain("⚔️ Battle Gauntlet — History");
     expect(body).toContain("🥇 100 — **3 wins**");
     expect(body).toContain("🥈 200 — **1 win**");
+  });
+
+  it("shows all five v9 Gauntlet scores in the supplied rank order and saves the new cache key", async () => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const rows = [
+      ["Runner 30", "TPPC", 100],
+      ["Silver", "TPPC", 94],
+      ["Ace5", "Aqua", 85],
+      ["Team Training", "Galactic", 84],
+      ["2nd Normal Vault", "Aqua", 62],
+    ];
+    const html = gauntletTable(rows.map(([name, team, score], index) =>
+      `<tr><td>${index + 1}</td><td><a href="/profile.php?id=${index + 10}">${name}</a></td><td>Team ${team}</td><td>${score}</td></tr>`
+    ).join(""));
+    rpgMocks.fetchPage.mockResolvedValueOnce('<table class="content-table"><tr><th>Info</th></tr></table>' + html);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest: "Gauntlet" });
+
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/gauntlet.php");
+    const embed = message.reply.mock.lastCall[0].embeds[0];
+    expect(embed.title).toBe("⚔️ Battle Gauntlet");
+    const lines = embed.description.split("\n").slice(2);
+    expect(lines).toHaveLength(5);
+    rows.forEach(([name, team, score], index) => {
+      expect(lines[index]).toContain(`${name} — **${score} wins** · (Team ${team})`);
+    });
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({
+      challenge: "gauntlet",
+      payload: { rows: rows.map(([trainer, team, score], i) => ({
+        rank: String(i + 1), trainer, trainerId: String(i + 10), faction: `Team ${team}`, wins: String(score),
+      })) },
+    });
+  });
+
+  it("respects the daily rollover and caches the explicit empty Gauntlet table", async () => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    const now = Date.parse("2026-12-22T05:01:00Z");
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    storageMocks.getLeaderboard.mockResolvedValueOnce({
+      updatedAt: now - 120000, payload: { rows: [{ trainer: "Yesterday", wins: "5" }] },
+    }).mockResolvedValueOnce({ updatedAt: now, payload: { rows: [] } });
+    rpgMocks.fetchPage.mockResolvedValueOnce(emptyGauntlet);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    const handler = getHandler(register, "!leaderboard");
+    await handler({ message, rest: "gauntlet" });
+    await handler({ message, rest: "gauntlet" });
+    expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(1);
+    expect(storageMocks.upsertLeaderboard).toHaveBeenCalledExactlyOnceWith({ challenge: "gauntlet", payload: { rows: [] } });
+    for (const [reply] of message.reply.mock.calls) {
+      expect(reply.embeds[0].description).toContain("No one has completed the Battle Gauntlet today.");
+    }
+  });
+
+  it.each(["<form>Login</form>", gauntletTable("<tr><td>1</td><td>Missing score</td></tr>")])(
+    "does not cache an unreadable Gauntlet page as an empty day", async (html) => {
+      process.env.RPG_USERNAME = "user";
+      process.env.RPG_PASSWORD = "pass";
+      rpgMocks.fetchPage.mockResolvedValueOnce(html);
+      const register = makeRegister();
+      registerLeaderboard(register);
+      const message = makeMessage();
+      await getHandler(register, "!leaderboard")({ message, rest: "gauntlet" });
+      expect(replyText(message)).toContain("Unable to load Battle Gauntlet");
+      expect(storageMocks.upsertLeaderboard).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["ssanne", "ss", "anne", "ssanne history", "ss history", "anne history"])(
+    "does not route retired challenge shortcut %s", async rest => {
+      process.env.RPG_USERNAME = "user";
+      process.env.RPG_PASSWORD = "pass";
+      const register = makeRegister();
+      registerLeaderboard(register);
+      const message = makeMessage();
+      await getHandler(register, "!leaderboard")({ message, rest });
+      expect(replyText(message)).toContain("Usage:");
+      expect(replyText(message)).not.toContain("ssanne");
+      expect(storageMocks.getLeaderboard).not.toHaveBeenCalled();
+      expect(storageMocks.getLeaderboardHistoryTop).not.toHaveBeenCalled();
+      expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    }
+  );
+
+  it("never credits a provisional Gauntlet leader from live standings", async () => {
+    const rows = [{ trainerId: "4", trainer: "A", wins: "100" }];
+    expect(await recordChallengeWinner({ challengeKey: "gauntlet", rows })).toBe(false);
+    expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
+  });
+
+  it("checks Winner's Circle again if the new day's results are delayed, then stops", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T05:01:00Z"));
+      const card = (result) => `<article class="choice-card">
+        <div class="choice-card-head">Battle Gauntlet</div>
+        <div class="choice-card-info"><p><strong>Daily Winner</strong> · Monday, December 21st<br>
+          ${result}</p></div></article>`;
+      rpgMocks.fetchPage.mockResolvedValueOnce(card("No winner yet"))
+        .mockResolvedValueOnce(card('<a href="/profile.php?id=1">Ace</a> with 100 wins'));
+      __testables.scheduleHistoryCapture(rpgMocks);
+      await vi.advanceTimersByTimeAsync(50 * 60_000);
+      expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/winners_circle.php");
+      expect(storageMocks.recordGauntletDay).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      expect(rpgMocks.fetchPage).toHaveBeenCalledTimes(2);
+      expect(storageMocks.recordGauntletDay).toHaveBeenCalledExactlyOnceWith({
+        date: "2026-12-21", winners: [{ trainerId: "1", trainerName: "Ace" }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders history with trainer names when available", async () => {
@@ -399,55 +705,14 @@ describe("rpg leaderboard register", () => {
     ]);
 
     const message = makeMessage();
-    await handler({ message, rest: "ssanne history" });
+    await handler({ message, rest: "gauntlet history" });
 
     const body = replyText(message);
     expect(body).toContain("🥇 Ceci and Hailey — **2 wins**");
     expect(body).toContain("🥈 2 — **1 win**");
   });
 
-  it("resolves SS Anne winner IDs via findmyid", async () => {
-    const rows = [
-      { rank: "1", trainer: "mike123", trainerId: "" },
-    ];
-    findMyIdMocks.fetchFindMyIdMatches.mockResolvedValueOnce([
-      { name: "mike12345", id: "999" },
-      { name: "mike123", id: "123" },
-    ]);
-
-    const recorded = await recordChallengeWinner({
-      challengeKey: "ssanne",
-      rows,
-      client: {},
-    });
-
-    expect(recorded).toBe(true);
-    expect(storageMocks.incrementLeaderboardHistory).toHaveBeenCalledWith({
-      challenge: "ssanne",
-      trainerId: "123",
-      trainerName: "mike123",
-    });
-  });
-
-  it("does not record SS Anne history when no exact findmyid match", async () => {
-    const rows = [
-      { rank: "1", trainer: "mike123", trainerId: "" },
-    ];
-    findMyIdMocks.fetchFindMyIdMatches.mockResolvedValueOnce([
-      { name: "mike12345", id: "999" },
-    ]);
-
-    const recorded = await recordChallengeWinner({
-      challengeKey: "ssanne",
-      rows,
-      client: {},
-    });
-
-    expect(recorded).toBe(false);
-    expect(storageMocks.incrementLeaderboardHistory).not.toHaveBeenCalled();
-  });
-
-  it("records non-SS Anne winners by name when ID is missing", async () => {
+  it("records winners by name when ID is missing", async () => {
     const rows = [
       { rank: "1", trainer: "Ace", trainerId: "" },
     ];
@@ -464,7 +729,50 @@ describe("rpg leaderboard register", () => {
       trainerId: "",
       trainerName: "Ace",
     });
-    expect(findMyIdMocks.fetchFindMyIdMatches).not.toHaveBeenCalled();
+  });
+
+  it("credits Saturday's weekly Safari leader to the existing history, never the daily leader", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-20T03:01:00Z")); // Saturday 10:01 PM in TPPC time
+      const board = (title, id) => `<h2 class="event-subhead">${title}</h2>
+        <table class="content-table">
+          <tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Points</th></tr>
+          <tr><td>1</td><td><a href="/profile.php?id=${id}">Trainer${id}</a></td><td>Team Aqua</td><td>500</td></tr>
+        </table>`;
+      rpgMocks.fetchPage.mockResolvedValueOnce(board("Today's Standings", 1) + board("This Week's Standings", 2));
+      storageMocks.getLeaderboard.mockResolvedValueOnce({
+        payload: { gauntlet: [{ label: "Daily Winner", date: "", trainers: [] }] }, updatedAt: Date.now(),
+      });
+      __testables.scheduleHistoryCapture(rpgMocks);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/safari_zone.php");
+      expect(storageMocks.incrementLeaderboardHistory).toHaveBeenCalledExactlyOnceWith({
+        challenge: "safarizone", trainerId: "2", trainerName: "Trainer2",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["safari history", "safarizone"], ["sz weekly history", "safarizone"],
+    ["br history", "roulette"], ["br WEEKLY history", "roulette_weekly"],
+    ["br monthly history", null], ["safari daily history", null], ["swarm history", null],
+  ])("routes %s only to its own history", async (rest, challenge) => {
+    process.env.RPG_USERNAME = "user";
+    process.env.RPG_PASSWORD = "pass";
+    storageMocks.getLeaderboardHistoryTop.mockResolvedValue([]);
+    const register = makeRegister();
+    registerLeaderboard(register);
+    const message = makeMessage();
+    await getHandler(register, "!leaderboard")({ message, rest });
+    if (challenge) {
+      expect(storageMocks.getLeaderboardHistoryTop).toHaveBeenCalledExactlyOnceWith({ challenge, limit: 5 });
+    } else {
+      expect(storageMocks.getLeaderboardHistoryTop).not.toHaveBeenCalled();
+      expect(replyText(message)).toMatch(/not tracked|Usage/);
+    }
   });
 
   it("offers pokemon suggestions with variant buttons", async () => {
@@ -630,24 +938,24 @@ describe("rpg leaderboard register", () => {
     expect(pokedexMocks.findPokedexEntry).not.toHaveBeenCalled();
   });
 
-  it("parses speed hall of fame rows", () => {
+  it("excludes both the personal record and the retired week from Speed Tower records", () => {
     const html = `
-      <table class="ranks">
+      <h2 class="event-subhead">Records</h2>
+      <table class="content-table">
+        <thead><tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Total Moves</th><th>Total Time</th></tr></thead>
         <tbody>
           <tr><td>Fastest Ever</td><td><a href="profile.php?id=1">Alpha</a></td><td>Team TPPC</td><td>39</td><td>00:23</td></tr>
           <tr><td>March's Fastest</td><td><a href="profile.php?id=2">Beta</a></td><td>Team Aqua</td><td>40</td><td>00:30</td></tr>
           <tr><td>This Week's Fastest</td><td><a href="profile.php?id=3">Gamma</a></td><td>Team Rocket</td><td>41</td><td>00:31</td></tr>
+          <tr><td>Bot's Fastest This Month</td><td><a href="profile.php?id=5">Bot</a></td><td>Team Aqua</td><td>66</td><td>00:59</td></tr>
           <tr><td>Yesterday's Fastest</td><td><a href="profile.php?id=4">Delta</a></td><td>Team Magma</td><td>42</td><td>00:32</td></tr>
         </tbody>
       </table>
     `;
 
     const rows = parseSpeedHallOfFame(html);
-    expect(rows).toHaveLength(4);
-    expect(rows[0].kind).toBe("ever");
-    expect(rows[1].kind).toBe("month");
-    expect(rows[2].kind).toBe("week");
-    expect(rows[3].kind).toBe("yesterday");
+    expect(rows.map(row => row.kind)).toEqual(["ever", "month", "yesterday"]);
+    expect(rows.map(row => row.trainerId)).toEqual(["1", "2", "4"]);
   });
 
   it("renders speed hall of fame results with placeholders", async () => {
@@ -707,10 +1015,10 @@ describe("rpg leaderboard register", () => {
     expect(body).toContain("⏱️ Speed Tower Hall of Fame");
     expect(body).toContain("Fastest Ever");
     expect(body).toContain("February's Fastest — **not set**");
-    expect(body).toContain("This Week's Fastest");
+    expect(body).not.toContain("This Week's Fastest");
     expect(body).toContain("Yesterday's Fastest");
     const entries = message.reply.mock.lastCall[0].embeds[0].description.split("\n");
-    expect(entries).toHaveLength(4);
+    expect(entries).toHaveLength(3);
     expect(entries.every(line => line.startsWith("• "))).toBe(true);
     expect(entries.join("\n")).not.toMatch(/🥇|🥈|🥉|\*\*#\d/);
 

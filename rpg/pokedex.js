@@ -149,16 +149,58 @@ function parseTypeTable(table) {
   };
 }
 
+const SPRITE_VARIANTS = ["normal", "shiny", "dark", "golden"];
+
+function parseGallery(gallery) {
+  const sprites = {};
+  for (const figure of gallery.querySelectorAll("figure")) {
+    const caption = getText(figure.querySelector("figcaption"));
+    const label = /^(normal|shiny|dark|golden)\s*([♂♀MF])?$/i.exec(caption);
+    if (!label) continue;
+    const variant = label[1].toLowerCase();
+    const gender = label[2]?.replace("♂", "M").replace("♀", "F").toUpperCase();
+    const url = normalizeSpriteUrl(figure.querySelector("img")?.getAttribute("src")).split(/[?#]/)[0];
+    // Catch-status balls and navigation images are not Pokémon sprites.
+    const file = /^https:\/\/graphics\.tppcrpg\.net\/xy\/(normal|shiny|dark|golden)\/\d+([MF])(?:-\d+)?\.gif$/i.exec(url);
+    if (!file || file[1].toLowerCase() !== variant || (gender && gender !== file[2])) continue;
+
+    // Genderless entries also use an M filename. Only the caption identifies
+    // which genders are offered. Store ASCII keys to match the database cache.
+    if (gender) sprites[variant + " " + gender] = url;
+    if (!sprites[variant] || gender === "M") sprites[variant] = url;
+  }
+  return sprites;
+}
+
+function hasCompleteGallery(sprites) {
+  // A missing image for just one gender would otherwise affect that lookup
+  // for the full cache lifetime. Genderless galleries have no M/F keys.
+  const genders = [" M", " F"].filter(suffix =>
+    SPRITE_VARIANTS.some(variant => sprites[variant + suffix])
+  );
+  return SPRITE_VARIANTS.every(variant =>
+    sprites[variant] && genders.every(suffix => sprites[variant + suffix])
+  );
+}
+
 function parsePokedexEntryHtml(html) {
   const root = parse(String(html || ""));
-  const title = getText(root.querySelector("h3"));
-  const tables = root.querySelectorAll("table");
+  const entry = root.querySelector(".dex-entry") || root;
+  const heading = entry.previousElementSibling;
+  const title = getText(heading?.tagName === "H2"
+    ? heading : root.querySelector("h2.page-section-heading") || root.querySelector("h3"));
+  const tables = entry.querySelectorAll("table");
   let stats = null;
   let types = null;
   for (const table of tables) {
     if (!stats) stats = parseStatsTable(table);
     if (!types) types = parseTypeTable(table);
     if (stats && types) break;
+  }
+
+  const gallery = entry.querySelector(".dex-gallery");
+  if (gallery) {
+    return { title, stats, types, sprites: parseGallery(gallery), gallery: true };
   }
 
   const sprites = {};
@@ -168,7 +210,9 @@ function parsePokedexEntryHtml(html) {
     const url = parseSpriteUrl(node.getAttribute("style"));
     if (!url) continue;
     const labelNode = node.querySelector("p") || node.nextElementSibling;
-    const labelText = labelNode?.rawTagName === "p" ? getText(labelNode).toLowerCase() : "";
+    const labelText = labelNode?.rawTagName === "p"
+      ? getText(labelNode).toLowerCase().replace("♂", "M").replace("♀", "F")
+      : "";
     const labelBase = labelText.split(/\s+/)[0] || "";
     if (labelBase && !sprites[labelBase]) sprites[labelBase] = url;
     if (labelText && !sprites[labelText]) sprites[labelText] = url;
@@ -299,7 +343,18 @@ async function getCachedPokedexEntry({ cacheKey, url, client }) {
   if (!cached || stale || !cached.payload || !hasSprites) {
     const html = await client.fetchPage(url);
     const payload = parsePokedexEntryHtml(html);
-    await upsertPokedexEntry({ entryKey: cacheKey, payload });
+    const hasImages = Object.keys(payload.sprites).length > 0;
+    const dexNumber = /^#(\d+)\b/.exec(payload.title)?.[1];
+    if ((!payload.stats && !hasImages) ||
+        (dexNumber && Number(dexNumber) !== Number(new URL(url).searchParams.get("id")))) {
+      throw new Error("Invalid Pokédex entry page.");
+    }
+    // A partial page can still answer a sprite or stats request. Keep it out
+    // of the shared 30-day cache so the next lookup can recover.
+    const complete = payload.gallery ? hasCompleteGallery(payload.sprites) : hasImages;
+    if (payload.stats && payload.types && complete) {
+      await upsertPokedexEntry({ entryKey: cacheKey, payload });
+    }
     return { payload, updatedAt: Date.now() };
   }
   return { payload: cached.payload, updatedAt: cached.updatedAt || null };
@@ -312,15 +367,11 @@ function parseEntryKey(entryKey) {
   return { id, form };
 }
 
-function pickSpriteUrl(sprites, variant) {
+function pickSpriteUrl(sprites, variant, gender) {
   const key = String(variant || "normal").toLowerCase();
   if (!sprites) return "";
-  if (sprites[key]) return sprites[key];
-  const fallback = Object.entries(sprites).find(([label]) => label.startsWith(key));
-  if (fallback?.[1]) return fallback[1];
-  if (sprites.normal) return sprites.normal;
-  const first = Object.values(sprites)[0];
-  return first || "";
+  if (gender && sprites[`${key} ${gender}`]) return sprites[`${key} ${gender}`];
+  return sprites[`${key} M`] || sprites[key] || sprites[`${key} F`] || "";
 }
 
 function normalizeSpriteOptions(tokens, raw) {
@@ -349,7 +400,7 @@ function normalizeSpriteOptions(tokens, raw) {
   const isMega = rawText.includes("(mega");
 
   return {
-    gender: gender || "M",
+    gender,
     library: library || "xy",
     name: remaining.join(" ").trim(),
     isMega,
@@ -415,11 +466,10 @@ const LEGACY_FORM_BASE_NAMES = new Set(
 );
 
 function allowsLegacyForms(nameRaw) {
-  const parsed = parsePokemonQuery(nameRaw);
-  const base = String(parsed.base || nameRaw || "").trim();
-  const match = base.match(/^(.*?)\s*\(/);
-  const baseName = (match ? match[1] : base).trim().toLowerCase();
-  return LEGACY_FORM_BASE_NAMES.has(baseName);
+  // The first letter of Deoxys, Giratina or Shaymin can also be a variant shortcut.
+  const species = stripFormModifier(nameRaw).name;
+  return LEGACY_FORM_BASE_NAMES.has(species.toLowerCase()) ||
+    LEGACY_FORM_BASE_NAMES.has(parsePokemonQuery(species).base.toLowerCase());
 }
 
 function stripFormModifier(nameRaw) {
@@ -513,7 +563,7 @@ function buildPokedexEmbed({ title, url, stats, types, spriteUrl, variant }) {
   if (spriteUrl) {
     embed.thumbnail = { url: spriteUrl };
   }
-  if (variant && variant !== "normal") {
+  if (spriteUrl && variant && variant !== "normal") {
     embed.footer = { text: `Sprite: ${variant.charAt(0).toUpperCase() + variant.slice(1)}` };
   }
   return embed;
@@ -664,6 +714,25 @@ async function fetchBasePayload(entry, payload, client) {
   return { baseEntry, baseName, basePayload };
 }
 
+async function pokedexEggField(entry, payload, client) {
+  const name = "Egg Time";
+  if (formatEggGroups(payload.types) === "None") return { name, value: "Cannot breed" };
+
+  // The base form can require a second page. A failed lookup should only
+  // affect egg time, leaving the requested Pokémon's card available.
+  try {
+    const { baseEntry, baseName, basePayload } = await fetchBasePayload(entry, payload, client);
+    const time = baseEntry && formatEggTimeFromTotal(sumBaseStats(basePayload?.stats));
+    return {
+      name: baseName && baseName !== entry.name ? `${name} (Base: ${baseName})` : name,
+      value: time ? `${time.normal} (normal)\n${time.pp} (Power Plant)` : "Unknown",
+    };
+  } catch (err) {
+    console.error("[rpg] pokedex egg time lookup failed:", err);
+    return { name, value: "Unknown" };
+  }
+}
+
 async function disableInteractionButtons(interaction) {
   const rows = interaction.message?.components || [];
   if (!rows.length) {
@@ -748,21 +817,7 @@ export function registerPokedex(register) {
           variant,
         });
 
-        const { baseEntry, baseName, basePayload } = await fetchBasePayload(entry, payload, getClient());
-        if (baseEntry) {
-          const total = sumBaseStats(basePayload?.stats);
-          const eggTime = formatEggTimeFromTotal(total);
-          const eggGroup = formatEggGroups(payload?.types);
-          const canBreed = eggGroup !== "None";
-          let eggValue = !canBreed
-            ? "Cannot breed"
-            : eggTime
-              ? `${eggTime.normal} (normal)\n${eggTime.pp} (Power Plant)`
-              : "Unknown";
-          if (typeof eggValue !== "string") eggValue = String(eggValue);
-          const baseLabel = baseName && baseName !== entry.name ? ` (Base: ${baseName})` : "";
-          embed.fields.push({ name: `Egg Time${baseLabel}`, value: eggValue });
-        }
+        embed.fields.push(await pokedexEggField(entry, payload, getClient()));
         await message.reply({ embeds: [embed], components: pokedexWikiComponents(entry) });
       } catch (err) {
         console.error("[rpg] pokedex fetch failed:", err);
@@ -988,18 +1043,23 @@ export function registerPokedex(register) {
         const title = String(payload?.title || entry.name || "");
         const isMega =
           parsed.isMega || /\(mega/i.test(title) || /\bmega\b/i.test(title);
-        const spriteUrl = applySpriteOptions(
-          pickSpriteUrl(payload?.sprites, variant),
-          { gender: parsed.gender, library: parsed.library, isMega }
-        );
+        const sprite = pickSpriteUrl(payload.sprites, variant, parsed.gender);
+        const spriteUrl = applySpriteOptions(sprite, {
+          gender: payload.gallery ? "" : parsed.gender, library: parsed.library, isMega,
+        });
         if (!spriteUrl) {
-          await message.reply("❌ No sprite found for that Pokemon.");
+          await message.reply(`❌ No sprite found for ${formatVariantName(variant, entry.name)}.`);
           return;
         }
-        const footnote = strippedForm
-          ? "\n_(this sprite library does not support forms, falling back to displaying original sprite.)_"
-          : "";
-        await message.reply(`${spriteUrl}${footnote}`);
+        const lines = [spriteUrl];
+        if (payload.gallery && parsed.gender && !payload.sprites[`${variant} ${parsed.gender}`]) {
+          const requested = parsed.gender === "F" ? "female" : "male";
+          lines.push(`_(TPPC lists no ${requested} sprite for this Pokémon. Showing the available sprite.)_`);
+        }
+        if (strippedForm) {
+          lines.push("_(this sprite library does not support forms, falling back to displaying original sprite.)_");
+        }
+        await message.reply(lines.join("\n"));
       } catch (err) {
         console.error("[rpg] pokedex sprite failed:", err);
         await message.reply("❌ Failed to fetch sprite. Please try again later.");

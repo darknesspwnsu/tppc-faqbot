@@ -159,6 +159,7 @@ Shows current and upcoming TPPC events.
 - Events list shows **Active** and **Upcoming** sections.
 - Recurring events are marked with `*` and explained in the footer.
 - Random events show “timing varies”.
+- Team Rocket takeover alerts are paused while the v9 event is unconfirmed. Saved subscriptions remain in place and can still be removed.
 
 ### `/subscriptions` (Event subscriptions)
 Manage event subscriptions (DMs required).
@@ -215,56 +216,58 @@ TPPC standings, challenge history, Hall of Fame, and custom boards use the share
 gold embed style. Source ranks and cache ages stay visible; long custom `--all`
 results split into numbered pages without dropping participants.
 - **Usage (standings):**
-  - `!lb ssanne`
-  - `!lb safarizone`
-  - `!lb tc`
-  - `!lb roulette` or `!lb roulette weekly`
-  - `!lb speedtower`
-  - `!lb trainers [1-20]`
-  - `!lb faction [1-5]`
-  - `!lb pokemon [1-20]` (top Pokemon)
-  - `!lb pokemon <name> [1-20]` or `!lb poke <name> [1-20]`
+  - `!lb gauntlet` — today’s Battle Gauntlet standings
+  - `!lb safari` — today’s Safari Zone points. Use `!lb safari weekly` for this week. `safarizone` and `sz` also work.
+  - `!lb tc` — top five places in the [Training Challenge rankings](https://www.tppcrpg.net/ranks_training.php), including ties. The RPG updates these rankings daily around 7 AM TPPC time.
+  - `!lb roulette` or `!lb br` — today’s Battle Roulette wins. Add `weekly` or `monthly` for standings with battle dates.
+  - `!lb speed` or `!lb speedtower` — today’s Speed Tower standings with moves and time
+  - `!lb speed hof` — public Speed Tower records for all time, this month and yesterday
+  - `!lb trainers [1-20]` — [trainers by team level](https://www.tppcrpg.net/ranks_team.php), calculated from the combined experience of each trainer’s starting six
+  - `!lb faction [1-5]` — [the highest-level trainer in each faction](https://www.tppcrpg.net/top_trainers.php)
+  - `!lb factionpoints [1-20]` — [individual trainers by faction points](https://www.tppcrpg.net/ranks_faction.php), with their faction and title
+  - `!lb pokemon [1-20]` — [individual Pokémon by level](https://www.tppcrpg.net/ranks_individual.php)
+  - `!lb pokemon <name> [1-20]` or `!lb poke <name> [1-20]` — filter by species, form or variant. For example, `!lb poke g.bulbasaur 2` returns the two highest-ranked GoldenBulbasaur with their global ranks.
   - `!lb <customlb> [participant]` — custom leaderboard (top 5; quote names with spaces)
   - Admin: `!lb <customlb> --all` or `!lb <customlb> --10` (quote names with spaces)
+- Safari Zone and Battle Roulette accept `daily` explicitly and show every trainer tied in the top five places.
+- Trainer, faction and Pokémon rankings show five results by default. If your server already has a custom board named `gauntlet`, `faction` or `factionpoints`, use quotes to select it, as in `!lb "gauntlet"`.
 - **History:**
-  - `!lb ssanne history`
-  - `!lb tc history`
+  - `!lb gauntlet history` — daily titles recorded from Winner’s Circle. Each tied winner gets one win.
+  - `!lb safari history` or `!lb safari weekly history` — recorded weekly contest wins
+  - `!lb tc history` — first-place finishes recorded from the Sunday rankings
   - `!lb roulette history`
   - `!lb roulette weekly history`
   - `!lb speedtower history`
 
 **Invalid input:**
 - Unknown subcommand → usage block
-- Invalid count (not 1–20, or 1–5 for faction) → error
-- History for trainers/pokemon → “History is not tracked for this challenge.”
+- Counts outside 1–20 for trainers, faction points or Pokémon, or outside 1–5 for faction leaders → error
+- History for trainers, faction leaders, faction points or Pokémon → “History is not tracked for this challenge.”
 
-### `!powerplant`
-Shows current TPPC power plant control.
+### `!powerplant` / `!pp`
+Shows the current [Power Plant](https://www.tppcrpg.net/power_plant.php) controller and ranks each faction by energy produced this month. Last month’s winner controls the plant until the end of this month.
 
 ### `/findmyid`
-Find TPPC RPG trainer IDs by name.
-- **Usage:** `/findmyid name:<trainer name>`
+Use `/findmyid name:<trainer name>` to search by all or part of a name. Only you can see the matching names and trainer IDs. If several names match, use the ID you want with `/viewbox` or `/sortbox`.
 
 ### `!pokedex` (aliases: `!dex`, `!pd`)
-Fetches TPPC pokedex info (stats, types, egg groups, sprites, breeding time).
-- Supports forms and modifiers (shiny/dark/golden), including Mega and regional forms.
-- Shows egg time based on base evolution.
-- The title opens the RPG entry; a **TPPC Wiki** button below the card opens the species' wiki page, shared by forms and shiny/dark/golden variants.
- - Accepts numeric dex input (example: `!pokedex 123`).
- - Some sprite libraries have limited coverage (e.g., HGSS up to #493, Black/White up to #649).
+Shows a Pokémon’s sprite, stats, types, egg groups and breeding times. Try `!dex ShinyPikachu` or `!pokedex #25`.
+- Supports Shiny, Dark and Golden variants, including Mega and regional forms.
+- Egg times use the base evolution’s stats. If that entry is unavailable, the rest of the card still works.
+- The title opens the RPG entry. The **TPPC Wiki** button opens the species page, shared by its forms and variants.
 
 **Common responses:**
 - `Unknown Pokémon name` + “Did you mean” buttons (clickable).
 
 ### `!sprite` (aliases: `!pokesprite`, `!gif`)
-Returns a TPPC sprite URL.
+Returns a TPPC sprite URL. Try `!sprite GoldenPikachu F` or `!gif Rotom (Heat) hgss`.
 - `!sprite <pokemon> [xy|hgss|bw|blackwhite] [M|F]`
-- If the requested library lacks coverage, you’ll get a helpful error.
+- XY is the default. HGSS covers up to #493 and Black/White up to #649.
+- The default is male when both genders appear in the gallery. If you request an unavailable gender, the bot shows the listed sprite with a note.
+- If the selected library lacks a form, the bot explains when it falls back to the original form.
 
 ### `!stats <pokemon>`
-Shows a stats card with total base stats (unmodified), a title linking to the RPG entry, and a **TPPC Wiki** button below.
-Wiki links are generated from matched species names without a separate link list;
-future entries recognized by the Pokédex lookup get them automatically once their wiki pages exist.
+Shows the selected sprite, six stats and the unmodified base stat total. Variant bonuses appear in parentheses. The title opens the RPG entry and the **TPPC Wiki** button opens the species page.
 
 ### `!eggtime <pokemon>` (aliases: `!egg`, `!eggtimes`, `!breedtime`, `!breedtimes`)
 Returns breeding time (normal + Power Plant).
@@ -273,21 +276,30 @@ Returns breeding time (normal + Power Plant).
 ### `!dexname <dex #>` (alias: `!pokedexname`)
 Returns the Pokemon name for a numeric Pokedex entry.
 
-### `/viewbox` (and `!viewbox` if available)
-DMs a trainer’s Pokémon box.
-- Returns a header: “Viewing box contents for … (RPG username: … | RPG ID: …)”
-- If DMs are closed: you’ll receive a friendly ephemeral error.
+### `/viewbox`
+Sends the trainer’s Pokémon box to you by DM. The header identifies the trainer and ID. Identical entries show a count.
+- Enter `id` or search by `rpgusername`. For a single name match, check the trainer and ID before choosing **Continue** or **Cancel**.
+- Omit both to use your saved ID, or choose a Discord member with `user`. If several IDs are saved, pick one from the buttons.
+- Use `filter` for Golden, Shiny, Dark, Normal, Shiny / Dark, level 4, or Pokémon marked `(?)`. The default includes all Pokémon.
+- If your DMs are closed, the bot tells you privately.
 
-### `!rpginfo`
-RPG informational helpers.
-- `!rpginfo ssanne` → battles needed for Golden Volcanion
-- `!rpginfo tc` → current Training Challenge ineligible list
-- `!rpginfo tc eligible <pokemon>` (or `iseligible`) → checks TC eligibility
+### `!rpginfo` / `!info`
+These commands show the latest results from [Winner’s Circle](https://www.tppcrpg.net/winners_circle.php).
+- `!info gauntlet` → Battle Gauntlet daily winners and all-time record
+- `!info safar` or `!info safari` → Safari Zone daily and weekly winners
+- `!info speed` → Speed Tower daily and monthly winners and all-time record
+- `!info radio` → Radio Tower Drive weekly winner, winning team and raffle winner
+- `!info br` → Battle Roulette daily, weekly and monthly winners and all-time record
+
+Other RPG lookups
+- `!info speed tiers` → this month’s move limits for each tier on the [Speed Tower page](https://www.tppcrpg.net/speed_tower.php). The bot checks for changes when you ask, using results cached for up to five minutes.
+- `!info tc` → Pokémon excluded from the [Training Challenge](https://www.tppcrpg.net/training_challenge.php) because they won in the past year. The challenge resets Sunday at 9 AM TPPC time.
+- `!info tc eligible <pokemon>` (or `iseligible`) → checks the Pokémon’s base evolution against the current list
 - `!info swap <pokemon>` (aliases: `swap`, `isswap`, `secretswap`, `issecretswap`, `isss`, `ss`) → checks Secret Swap status with swap/map/former-swap notes
 
 **Eligibility logic:**
 - If base evolution is banned → ineligible
-- If base evolution not banned → “might be eligible if it evolves through the Pokémon Center”
+- If the base evolution is absent from the list → “Might be eligible”
 - Non-existent Pokémon → error
 
 ---
@@ -360,7 +372,7 @@ Golden market preference tooling (base-stage Goldens only).
 - No slash commands are provided for MarketPoll.
 
 ### `!promo` / `!p` (Promo)
-Shows the current weekly promo Pokémon/item.
+Shows the weekly promo from the first Trainer-rank prize on the team rewards page.
 - **Usage:** `!promo` or `!p`
 - **Admin:** `!setpromo <text>` (see Admin Appendix)
 
@@ -406,7 +418,7 @@ Adds voting reactions to the message you reply to, or the latest message before 
 ### `/sortbox`
 Sorts a TPPC trainer box and DMs you BBCode as a text file.
 - **Input:** `id` or `ids` (comma/space-separated). If omitted, uses saved IDs for you (or `user`).
-- **Lookup:** `rpgusername` to resolve a trainer ID
+- Use `rpgusername` to search by name. If several trainers match, the bot lists them privately so you can choose an ID.
 - **Multiple IDs:** set `all_saved` or pass `ids`
 - **Split output:** set `split_outputs` to DM one file per ID
 - **Options:** combine dupes, plain levels, combine Shiny/Dark, dedicated Unknown/Legends, filter junk maps/swaps
@@ -446,11 +458,11 @@ leaderboard directory use the same layout.
 | Speed Tower, including Hall of Fame | ⏱️ |
 | Swarm | 🐝 |
 | Top trainers | 🥊 |
-| SS Anne | 🛳️ |
+| Battle Gauntlet | ⚔️ |
 | Training Challenge | 🧤 |
-| Battle Roulette, including weekly | 🎰 |
+| Battle Roulette, including weekly and monthly | 🎰 |
 | Pokémon / Poke | 🐲 |
-| Faction | 🚩 |
+| Faction leaders and faction points | 🚩 |
 | Unlisted boards, including custom boards | 🏆 (fallback) |
 
 Challenge history uses the same icon as its challenge.

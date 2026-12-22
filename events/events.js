@@ -26,6 +26,14 @@ const SPECIAL_DAY_RETRY_MS = 15 * 60_000;
 
 const weeklyPromoAnnouncements = new Map(); // startMs -> bounded attempt state
 
+function enabledRpgEvents() {
+  return RPG_EVENTS.filter((event) => event.enabled !== false);
+}
+
+function radioTowerEvent() {
+  return enabledRpgEvents().find((event) => event.kind === "radio_tower");
+}
+
 function mention(id) {
   return `<@${id}>`;
 }
@@ -84,7 +92,7 @@ async function listSubscribers(eventId) {
 
 async function recordSubscriptionSnapshot() {
   const db = getDb();
-  const allIds = await listAllEventIds();
+  const allIds = listAllEventIds();
   const [[usersWithAny]] = await db.execute(
     `SELECT COUNT(DISTINCT user_id) AS count FROM event_subscriptions`
   );
@@ -94,11 +102,12 @@ async function recordSubscriptionSnapshot() {
     FROM (
       SELECT user_id
       FROM event_subscriptions
+      WHERE event_id IN (${allIds.map(() => "?").join(", ")})
       GROUP BY user_id
       HAVING COUNT(DISTINCT event_id) = ?
     ) AS all_subs
   `,
-    [allIds.length]
+    [...allIds, allIds.length]
   );
   const [byEvent] = await db.execute(
     `
@@ -274,6 +283,7 @@ function describeEventId(id) {
   }
   const entry = RPG_EVENTS.find((event) => event.id === id);
   if (!entry) return `• \`${id}\``;
+  if (entry.enabled === false) return `• \`${id}\` — ${entry.name} (paused)`;
   const desc = entry.description || entry.name;
   return `• \`${id}\` — ${desc}`;
 }
@@ -617,7 +627,7 @@ async function announceEvent({
 
 async function checkScheduledEvents(client, reason = "scheduled") {
   const now = new Date();
-  for (const event of RPG_EVENTS) {
+  for (const event of enabledRpgEvents()) {
     if (event.kind === "radio_tower") continue;
     const window = computeEventWindow(event, now);
     if (!window) continue;
@@ -635,6 +645,8 @@ async function checkScheduledEvents(client, reason = "scheduled") {
 }
 
 async function checkRadioTowerEvent(client, reason = "scheduled") {
+  const takeover = radioTowerEvent();
+  if (!takeover) return;
   try {
     const hit = await detectRadioTower();
     if (!hit) {
@@ -645,8 +657,8 @@ async function checkRadioTowerEvent(client, reason = "scheduled") {
     const start = startOfDayInZone(now, RPG_EVENT_TIMEZONE);
     const end = new Date(start.getTime() + 24 * 60 * 60_000);
     const event = {
-      id: "team_rocket",
-      name: "Team Rocket Takeover",
+      id: takeover.id,
+      name: takeover.name,
       description: buildRadioTowerMessage(),
     };
     const exists = await hasOccurrence(event.id, start.getTime());
@@ -717,7 +729,7 @@ async function checkSpecialDays(client, reason = "scheduled") {
 
 function computeNextEventTick(now = new Date()) {
   const starts = [];
-  for (const event of RPG_EVENTS) {
+  for (const event of enabledRpgEvents()) {
     if (event.kind === "radio_tower") continue;
     const next = computeNextStart(event, now);
     if (next) starts.push(next.getTime());
@@ -773,20 +785,22 @@ export function registerEventSchedulers({ client } = {}) {
     scheduleEventLoop(client);
   });
 
-  registerScheduler("radio_tower_event", () => {
-    void checkRadioTowerEvent(client, "startup");
-    const now = new Date();
-    const next = nextMidnightEt(now);
-    let delay = next.getTime() - now.getTime();
-    if (!Number.isFinite(delay) || delay < 0) delay = 60_000;
-    scheduleTimeout(function tick() {
-      void checkRadioTowerEvent(client, "scheduled");
-      const nextRun = nextMidnightEt(new Date());
-      let nextDelay = nextRun.getTime() - Date.now();
-      if (!Number.isFinite(nextDelay) || nextDelay < 0) nextDelay = 60_000;
-      scheduleTimeout(tick, nextDelay);
-    }, delay);
-  });
+  if (radioTowerEvent()) {
+    registerScheduler("radio_tower_event", () => {
+      void checkRadioTowerEvent(client, "startup");
+      const now = new Date();
+      const next = nextMidnightEt(now);
+      let delay = next.getTime() - now.getTime();
+      if (!Number.isFinite(delay) || delay < 0) delay = 60_000;
+      scheduleTimeout(function tick() {
+        void checkRadioTowerEvent(client, "scheduled");
+        const nextRun = nextMidnightEt(new Date());
+        let nextDelay = nextRun.getTime() - Date.now();
+        if (!Number.isFinite(nextDelay) || nextDelay < 0) nextDelay = 60_000;
+        scheduleTimeout(tick, nextDelay);
+      }, delay);
+    });
+  }
 
   registerScheduler("special_days", () => {
     void (async function tick(reason = "startup") {
@@ -868,8 +882,9 @@ function formatUpcomingLine(event, now) {
   return `• **${name}** — starts <t:${Math.floor(event.start.getTime() / 1000)}:R> (${label}) (eventid: \`${event.id}\`)`;
 }
 
-async function listAllEventIds() {
-  return [...RPG_EVENTS.map((e) => e.id), ADMIN_ANNOUNCEMENT_EVENT_ID];
+function listAllEventIds({ includePaused = false } = {}) {
+  const events = includePaused ? RPG_EVENTS : enabledRpgEvents();
+  return [...events.map((e) => e.id), ADMIN_ANNOUNCEMENT_EVENT_ID];
 }
 
 async function resolveEventsForList(now = new Date(), { includeAll = false } = {}) {
@@ -878,7 +893,8 @@ async function resolveEventsForList(now = new Date(), { includeAll = false } = {
   const limit = new Date(now.getTime());
   limit.setMonth(limit.getMonth() + 2);
 
-  for (const event of RPG_EVENTS) {
+  const events = enabledRpgEvents();
+  for (const event of events) {
     if (event.kind === "radio_tower") continue;
     const window = computeEventWindow(event, now);
     if (!window) continue;
@@ -887,13 +903,14 @@ async function resolveEventsForList(now = new Date(), { includeAll = false } = {
     }
   }
 
-  const rocket = await getLatestOccurrence("team_rocket");
+  const takeover = radioTowerEvent();
+  const rocket = takeover && await getLatestOccurrence(takeover.id);
   if (rocket && now >= rocket.start && now < rocket.end) {
-    active.push({ id: "team_rocket", name: "Team Rocket Takeover", start: rocket.start, end: rocket.end });
+    active.push({ id: takeover.id, name: takeover.name, start: rocket.start, end: rocket.end });
   }
 
   if (includeAll) {
-    for (const event of RPG_EVENTS) {
+    for (const event of events) {
       if (event.kind === "radio_tower") {
         upcoming.push({
           id: event.id,
@@ -927,20 +944,22 @@ async function resolveEventsForList(now = new Date(), { includeAll = false } = {
       return a.name.localeCompare(b.name);
     });
   } else {
-    for (const event of RPG_EVENTS) {
+    for (const event of events) {
       if (event.kind === "radio_tower") continue;
       const next = computeNextStart(event, now);
       if (next && next.getTime() <= limit.getTime()) {
         upcoming.push({ ...event, start: next });
       }
     }
-    upcoming.push({
-      id: "team_rocket",
-      name: "Team Rocket Takeover (random) *",
-      start: now,
-      kind: "radio_tower",
-      noDate: true,
-    });
+    if (takeover) {
+      upcoming.push({
+        id: takeover.id,
+        name: `${takeover.name} (random) *`,
+        start: now,
+        kind: "radio_tower",
+        noDate: true,
+      });
+    }
     upcoming.sort((a, b) => a.start.getTime() - b.start.getTime());
   }
 
@@ -1102,7 +1121,15 @@ export function registerEvents(register) {
         return;
       }
 
-      const all = await listAllEventIds();
+      // Keep existing choices while a detector is paused, including the option to opt out.
+      const all = listAllEventIds({ includePaused: sub === "unsubscribe" });
+      if (sub === "subscribe" && !ids.includes("all")) {
+        const paused = RPG_EVENTS.find((event) => event.enabled === false && ids.includes(event.id));
+        if (paused) {
+          await interaction.reply({ content: `${paused.name} alerts are currently paused.`, flags: MessageFlags.Ephemeral });
+          return;
+        }
+      }
       const targetIds = ids.includes("all") ? all : ids;
       const unknown = targetIds.filter((id) => !all.includes(id));
       if (unknown.length) {

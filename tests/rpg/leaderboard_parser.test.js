@@ -4,7 +4,7 @@ import { __testables } from "../../rpg/leaderboard.js";
 import { __testables as pokedexTestables } from "../../rpg/pokedex.js";
 
 const {
-  parseSsAnne,
+  parseGauntlet,
   parseSafariZone,
   parseSpeedTower,
   parseRoulette,
@@ -34,14 +34,15 @@ describe("rpg leaderboard parsing", () => {
     const rows = parseSpeedTower(html);
     expect(rows.length).toBe(2);
     expect(rows[0].trainerId).toBe("3181487");
-    expect(rows[0].floor).toBe("45");
+    expect(rows[0]).toMatchObject({ moves: "45", time: "00:40" });
+    expect(rows[0]).not.toHaveProperty("floor");
   });
 
-  it("parses SS Anne rows", () => {
+  it("parses Battle Gauntlet rows", () => {
     const html = `
-      <table class="ranks">
+      <table class="content-table">
         <tbody>
-          <tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Wins</th></tr>
+          <tr><th>Rank</th><th>Trainer Name</th><th>Faction</th><th>Wins</th></tr>
           <tr class="r0">
             <td class="Team TPPC">1</td>
             <td class="Team TPPC"><a href="profile.php?id=3181487">the infinity stones</a></td>
@@ -51,7 +52,7 @@ describe("rpg leaderboard parsing", () => {
         </tbody>
       </table>
     `;
-    const rows = parseSsAnne(html);
+    const rows = parseGauntlet(html);
     expect(rows.length).toBe(1);
     expect(rows[0]).toEqual({
       rank: "1",
@@ -62,13 +63,14 @@ describe("rpg leaderboard parsing", () => {
     });
   });
 
-  it("parses safari zone rows", () => {
+  it("parses v9 Safari Zone factions and points even without profile links", () => {
     const html = `
-      <table class="ranks">
+      <h2 class="event-subhead">Today's Standings</h2>
+      <table class="content-table">
         <tbody>
-          <tr><th>Standing</th><th>Trainer Name</th><th>Pok&eacute;mon</th><th>Points</th></tr>
-          <tr class="r1"><td>1</td><td>Space  Cowboy</td><td>Sunkern</td><td>7,719,200</td></tr>
-          <tr class="r0"><td>2</td><td>LucaBrasi3</td><td>Sunkern</td><td>7,534,184</td></tr>
+          <tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Points</th></tr>
+          <tr><td>1</td><td>Space  Cowboy</td><td>Team Aqua</td><td>7,719,200</td></tr>
+          <tr><td>2</td><td>LucaBrasi3</td><td>Team TPPC</td><td>7,534,184</td></tr>
         </tbody>
       </table>
     `;
@@ -78,34 +80,35 @@ describe("rpg leaderboard parsing", () => {
       rank: "1",
       trainer: "Space Cowboy",
       trainerId: null,
-      pokemon: "Sunkern",
+      faction: "Team Aqua",
       points: "7,719,200",
     });
   });
 
-  it("parses roulette daily and weekly tables", () => {
+  it("parses daily and weekly Roulette across a year boundary", () => {
     const html = `
-      <h3>Standings for December 30, 2025</h3>
-      <table class="ranks">
+      <h2 class="event-subhead">Standings for December 30, 2025</h2>
+      <table class="content-table">
         <tbody>
           <tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Wins</th></tr>
           <tr class="r0"><td class="Team TPPC">1</td><td class="Team TPPC"><a href="profile.php?id=3491889">blazinxd</td><td class="Team TPPC">Team TPPC</td><td class="Team TPPC">36</td></tr>
           <tr class="r1"><td class="Team Galactic">2</td><td class="Team Galactic"><a href="profile.php?id=3476908">zeyny</td><td class="Team Galactic">Team Galactic</td><td class="Team Galactic">34</td></tr>
         </tbody>
       </table>
-      <h3>Standings for December 28, 2025 through January 03, 2026</h3>
-      <table class="ranks">
+      <h2 class="event-subhead">Standings for December 28, 2025 through January 03, 2026</h2>
+      <table class="content-table">
         <tbody>
           <tr><th>Standing</th><th>Trainer Name</th><th>Faction</th><th>Battle Date</th><th>Wins</th></tr>
           <tr class="r0"><td>1</td><td><a href="profile.php?id=1475582">Kuroyukihime</td><td>Team TPPC</td><td>December 29, 2025</td><td>96</td></tr>
         </tbody>
       </table>
     `;
-    const tables = parseRoulette(html);
-    expect(tables.daily.length).toBe(2);
-    expect(tables.daily[0].trainerId).toBe("3491889");
-    expect(tables.weekly.length).toBe(1);
-    expect(tables.weekly[0].battleDate).toBe("December 29, 2025");
+    const daily = parseRoulette(html);
+    const weekly = parseRoulette(html, "weekly");
+    expect(daily.length).toBe(2);
+    expect(daily[0].trainerId).toBe("3491889");
+    expect(weekly.length).toBe(1);
+    expect(weekly[0].battleDate).toBe("December 29, 2025");
   });
 
   it("parses training challenge rows", () => {
@@ -131,8 +134,8 @@ describe("rpg leaderboard parsing", () => {
     expect(lines[0]).toMatchObject({ rank: "1", name: "A", valueText: "Lv 100", detail: "Luxray • ID 123" });
   });
 
-  it("renders top rows for SS Anne", () => {
-    const lines = standingsRows("ssanne", [
+  it("renders top rows for Battle Gauntlet", () => {
+    const lines = standingsRows("gauntlet", [
       {
         rank: "1",
         trainer: "the infinity stones",
@@ -144,11 +147,19 @@ describe("rpg leaderboard parsing", () => {
     expect(lines[0]).toEqual({ rank: "1", name: "the infinity stones", valueText: "28 wins", detail: "(Team TPPC)" });
   });
 
-  it("renders top rows for safari zone", () => {
+  it("can still render a cached pre-v9 Safari row", () => {
     const lines = standingsRows("safarizone", [
       { rank: "1", trainer: "Space Cowboy", pokemon: "Sunkern", points: "7,719,200" },
     ]);
     expect(lines[0]).toEqual({ rank: "1", name: "Space Cowboy", valueText: "7,719,200 points", detail: "Sunkern" });
+  });
+
+  it("keeps every trainer tied in the first five places without showing sixth place", () => {
+    const rows = [1, 2, 2, 3, 4, 5, 5, 5, 6].map((rank, i) => ({
+      rank: String(rank), trainer: "Trainer" + i, faction: "Team TPPC", wins: String(30 - rank),
+    }));
+    expect(standingsRows("roulette_monthly", rows).map(row => row.rank))
+      .toEqual(["1", "2", "2", "3", "4", "5", "5", "5"]);
   });
 
   it("renders top rows for roulette with wins and faction", () => {
@@ -171,7 +182,7 @@ describe("rpg leaderboard parsing", () => {
     expect(lines[0]).toEqual({ rank: "1", name: "Anavel", valueText: "64 wins", detail: "(Team Magma) • Jan 12, 2026" });
   });
 
-  it("renders top rows for speed tower without floor label", () => {
+  it("labels cached Speed Tower floor values as moves and retains the time", () => {
     const lines = standingsRows("speedtower", [
       {
         rank: "Today's #1",
@@ -181,7 +192,7 @@ describe("rpg leaderboard parsing", () => {
         time: "00:40",
       },
     ]);
-    expect(lines[0]).toEqual({ rank: "Today's #1", name: "the infinity stones", valueText: "45", detail: "(Team TPPC) • 00:40" });
+    expect(lines[0]).toEqual({ rank: "Today's #1", name: "the infinity stones", valueText: "45 moves", detail: "(Team TPPC) • 00:40" });
   });
 
   it("parses trainer ranks", () => {

@@ -18,9 +18,7 @@ const MAX_PARTICIPANT_NAME_LEN = 128;
 const USER_MENTION_ONLY = { allowedMentions: { parse: ["users"] } };
 
 const RESERVED_LEADERBOARD_NAMES = new Set([
-  "ssanne",
-  "ss",
-  "anne",
+  "gauntlet",
   "tc",
   "training",
   "trainingchallenge",
@@ -34,6 +32,8 @@ const RESERVED_LEADERBOARD_NAMES = new Set([
   "br",
   "swarm",
   "trainers",
+  "faction",
+  "factionpoints",
   "pokemon",
   "poke",
   "leaderboard",
