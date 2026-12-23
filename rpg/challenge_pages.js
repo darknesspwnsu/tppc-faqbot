@@ -25,8 +25,13 @@ export function parseTrainerCell(cell) {
   return { trainerId: m?.[1] || null, name };
 }
 
+const SPEED_COLUMNS = "standing|trainer name|faction|total moves|total time";
+const SCORE = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
+
+export class ChallengeTableError extends Error {}
+
 export function parseSpeedTower(html) {
-  const rows = eventTableRows(html, /^Today's Fastest$/i, "standing|trainer name|faction|total moves|total time");
+  const rows = eventTableRows(html, /^Today's Fastest$/i, SPEED_COLUMNS, "today's speed tower standings");
   if (rows.length === 1 && rows[0].length === 1 &&
       /^Set today['’]s fastest time and get a special prize!$/i.test(getText(rows[0][0]))) return [];
   return rows.map(cells => {
@@ -34,8 +39,8 @@ export function parseSpeedTower(html) {
     const { trainerId, name } = parseTrainerCell(cells[1]);
     const moves = getText(cells[3]);
     const time = getText(cells[4]);
-    if (cells.length !== 5 || !rank || !name || !/^\d+$/.test(moves) || !time) {
-      throw new Error("Invalid Speed Tower standings row.");
+    if (cells.length !== 5 || !rank || !name || !SCORE.test(moves) || !time) {
+      throw new ChallengeTableError("Invalid Speed Tower standings row.");
     }
     return { rank, trainer: name, trainerId, faction: getText(cells[2]), moves, time };
   });
@@ -43,21 +48,29 @@ export function parseSpeedTower(html) {
 
 // Each event page has several tables with the same CSS class. On Roulette
 // even the columns are identical for weekly and monthly results.
-export function eventTableRows(html, heading, columns) {
+export function eventTableRows(html, heading, columns, label) {
   const root = tableRoot(html);
-  const table = root.querySelectorAll("table.content-table, table.ranks").find(candidate => {
-    if (heading && !heading.test(getText(candidate.previousElementSibling).replace(/’/g, "'"))) return false;
-    const headers = candidate.querySelectorAll("th").map(cell => getText(cell).toLowerCase().replace("pokémon", "pokemon"));
-    return headers.join("|") === columns;
+  const tables = root.querySelectorAll(label ? "table" : "table.content-table, table.ranks");
+  // Speed Tower labels identify each table even when a notice sits between
+  // it and its heading. Older pages only have the heading.
+  const tableLabel = node => node.getAttribute("aria-label")?.replace(/’/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+  const labeled = label && tables.find(node => tableLabel(node) === label);
+  const hasColumns = table => table.querySelectorAll("th")
+    .map(cell => getText(cell).toLowerCase().replace("pokémon", "pokemon")).join("|") === columns;
+  const table = labeled || tables.find(candidate => {
+    if (label && tableLabel(candidate)) return false;
+    let previous = candidate.previousElementSibling;
+    if (label && previous?.classList.contains("content-intro")) previous = previous.previousElementSibling;
+    return (!heading || heading.test(getText(previous).replace(/’/g, "'"))) && hasColumns(candidate);
   });
-  if (!table) throw new Error("Missing challenge standings table.");
+  if (!table || (labeled && !hasColumns(labeled))) throw new ChallengeTableError("Missing challenge standings table.");
   const rows = table.querySelectorAll("tr").map(row => row.querySelectorAll("td")).filter(cells => cells.length);
-  if (!rows.length) throw new Error("Missing challenge standings rows.");
+  if (!rows.length) throw new ChallengeTableError("Missing challenge standings rows.");
   return rows;
 }
 
 export function parseSpeedHallOfFame(html) {
-  const rows = eventTableRows(html, /^Records$/i, "standing|trainer name|faction|total moves|total time");
+  const rows = eventTableRows(html, /^Records$/i, SPEED_COLUMNS, "speed tower records");
   const out = [];
   let foundRecord = false;
   for (const cells of rows) {
@@ -73,7 +86,7 @@ export function parseSpeedHallOfFame(html) {
     const { trainerId, name } = parseTrainerCell(cells[1]);
     const moves = getText(cells[3]);
     const time = getText(cells[4]);
-    if (cells.length !== 5 || !name || !/^\d+$/.test(moves) || !time) {
+    if (cells.length !== 5 || !name || !SCORE.test(moves) || !time) {
       throw new Error("Invalid Speed Tower record.");
     }
     out.push({ standing, kind, trainer: name, trainerId, faction: getText(cells[2]), moves, time });
@@ -89,16 +102,8 @@ function validSpeedTiers(tiers) {
 }
 
 function parseSpeedTiers(html) {
-  const root = tableRoot(html);
-  const heading = root.querySelectorAll("h2").find(node => /^This Month['’]s Tiers$/i.test(getText(node)));
-  let table = heading?.nextElementSibling;
-  if (table?.classList.contains("content-intro")) table = table.nextElementSibling;
-  if (table?.tagName !== "TABLE" ||
-      table.querySelectorAll("th").map(getText).join("|").toLowerCase() !== "tier|best run of the month") {
-    throw new Error("Missing Speed Tower tier table.");
-  }
-  const tiers = table.querySelectorAll("tr").filter(row => !row.querySelector("th")).map(row => {
-    const cells = row.querySelectorAll("td");
+  const rows = eventTableRows(html, /^This Month's Tiers$/i, "tier|best run of the month", "this month's speed tower tiers");
+  const tiers = rows.map(cells => {
     if (cells.length !== 2) throw new Error("Invalid Speed Tower tier row.");
     return { tier: getText(cells[0]), limit: getText(cells[1]) };
   });
@@ -120,7 +125,7 @@ function parseScoreTable(html, heading, scoreKey, dated = false) {
     const { trainerId, name } = parseTrainerCell(cells[1]);
     const score = getText(cells.at(-1));
     if (cells.length !== (dated ? 5 : 4) || !/^#?\d+$/.test(rank) || !name ||
-        !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(score)) {
+        !SCORE.test(score)) {
       throw new Error("Invalid challenge standings row.");
     }
     return {
@@ -150,6 +155,7 @@ const TIERS = "rpginfo:speed_tiers";
 export const SPEED_PAGE = {
   prepare: tableRoot,
   url: "https://www.tppcrpg.net/speed_tower.php",
+  fetchOptions: { retryGatewayErrors: true },
   parsers: {
     speedtower: html => ({ rows: parseSpeedTower(html) }),
     speed_hof: html => ({ rows: parseSpeedHallOfFame(html) }),

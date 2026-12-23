@@ -261,7 +261,7 @@ describe("rpginfo command", () => {
     expectButtons(reply, "Standings", "Hall of Fame", "Tiers", "Winner’s Circle");
     expect(reply.components[0].components.find(button => button.disabled).label).toBe("Tiers");
     const [embed] = reply.embeds;
-    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(SPEED_URL);
+    expect(rpgMocks.fetchPage).toHaveBeenCalledExactlyOnceWith(SPEED_URL, { retryGatewayErrors: true });
     expect(embed.url).toBe(SPEED_URL);
     expect(embed.title).toContain("This Month’s Tiers");
     expect(embed.fields).toEqual([

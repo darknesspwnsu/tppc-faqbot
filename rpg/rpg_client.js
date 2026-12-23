@@ -3,6 +3,7 @@
 // Lightweight client for TPPC RPG pages.
 // Logs in and reuses cookies for scraping leaderboards.
 
+import { setTimeout as delay } from "node:timers/promises";
 import { logger } from "../shared/logger.js";
 import { metrics } from "../shared/metrics.js";
 
@@ -177,24 +178,31 @@ export class RpgClient {
     return true;
   }
 
-  async fetchPage(pathOrUrl) {
+  async fetchPage(pathOrUrl, { retryGatewayErrors = false } = {}) {
     return withRpgLock(this.timeoutMs, async signal => {
       await this.login({ signal });
       const ctx = {
         pathOrUrl, method: "GET", headers: {}, body: null, signal,
         allowLoginRetry: true, redirectsRemaining: MAX_RPG_REDIRECTS,
       };
-      let res;
+      // Read the body inside the same retry budget. A connection can drop
+      // after the headers arrive. Keep login and redirect handling outside it.
+      let res, body;
       try {
         res = await this._fetch(pathOrUrl, ctx);
+        if (res.ok) body = await res.text();
       } catch (error) {
-        // Retry one dropped read connection within the original deadline.
-        // Never retry a login, form submission or HTTP rejection here.
         const code = error.cause?.code ?? error.code;
         if (signal.aborted || !["ECONNRESET", "EPIPE", "EAI_AGAIN", "UND_ERR_SOCKET"].includes(code)) throw error;
+        return this._resolveResponse(await this._fetch(pathOrUrl, ctx), ctx);
+      }
+      if (retryGatewayErrors && [502, 503, 504].includes(res.status) &&
+          !res.headers.has("retry-after") && !res.headers.has("cf-mitigated")) {
+        await res.body?.cancel();
+        await delay(250, undefined, { signal });
         res = await this._fetch(pathOrUrl, ctx);
       }
-      return this._resolveResponse(res, ctx);
+      return this._resolveResponse(res, ctx, body);
     });
   }
 
@@ -222,9 +230,9 @@ export class RpgClient {
     });
   }
 
-  async _resolveResponse(res, ctx) {
+  async _resolveResponse(res, ctx, body) {
     if (res.ok) {
-      const html = await res.text();
+      const html = body ?? await res.text();
       // An expired session can also land directly on the sign-in form.
       // Only replay reads when the response itself is a login page.
       if (ctx.method === "GET" && /<input\b[^>]*\bname\s*=\s*["']?LoginID\b/i.test(html)
@@ -273,7 +281,7 @@ export class RpgClient {
       reason: "http-error",
       url: String(ctx.pathOrUrl),
     });
-    throw new Error(`RPG fetch failed (HTTP ${res.status}).`);
+    throw Object.assign(new Error(`RPG fetch failed (HTTP ${res.status}).`), { status: res.status });
   }
 }
 

@@ -22,7 +22,9 @@ function cacheError(operation, challenge, error) {
 }
 
 async function fetchViews(client, page, started) {
-  const html = await client.fetchPage(page.url);
+  const html = page.fetchOptions
+    ? await client.fetchPage(page.url, page.fetchOptions)
+    : await client.fetchPage(page.url);
   const updatedAt = Date.now();
   const rollover = !started.hasSame(tppcTime(updatedAt), "day");
   if (rollover && !page.allowUncachedRollover) throw new Error("TPPC day changed while fetching standings.");

@@ -174,7 +174,7 @@ describe("v9 challenge standings", () => {
       payload: { rows: [{ rank: "Today's #1", trainer: "Storm Training", moves: "25", time: "00:41" }] },
     });
     expect(await run("speed", speedDay)).toContain("TodayOnly");
-    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/speed_tower.php");
+    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/speed_tower.php", { retryGatewayErrors: true });
   });
 
   it("does not serve or cache a Speed Tower response spanning TPPC midnight", async () => {
@@ -185,6 +185,19 @@ describe("v9 challenge standings", () => {
     });
     expect(await run("speed")).toContain("Unable to load Speed Tower");
     expect(mocks.upsertLeaderboard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new DOMException("private context", "TimeoutError"), "timed out"],
+    [Object.assign(new Error("private context"), { status: 503 }), "HTTP 503"],
+    [null, "readable daily standings"],
+  ])("explains a failed Speed Tower refresh without exposing or caching the response (%s)", async (error, reason) => {
+    if (error) mocks.fetchPage.mockRejectedValueOnce(error);
+    const reply = await run("speed", "<html>private context</html>");
+    expect(reply).toContain(reason);
+    expect(reply).not.toContain("private context");
+    expect(mocks.upsertLeaderboard).not.toHaveBeenCalled();
+    expect(await run("speed", speedDay)).toContain("TodayOnly");
   });
 
   it("uses the singular for a one-move run", async () => {
@@ -200,7 +213,7 @@ describe("v9 challenge standings", () => {
       row("Gamma", "TPPC", ["27", "00:43"], "Yesterday's Fastest"),
     ].join(""));
     const body = await run("speed HoF", speedDay + records);
-    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/speed_tower.php");
+    expect(mocks.fetchPage).toHaveBeenCalledExactlyOnceWith("https://www.tppcrpg.net/speed_tower.php", { retryGatewayErrors: true });
     expect(body).toMatch(/Ever.*Alpha.*25 moves.*00:41/);
     expect(body).toMatch(/December.*Beta.*26 moves.*00:42/);
     expect(body).toMatch(/Yesterday.*Gamma.*27 moves.*00:43/);

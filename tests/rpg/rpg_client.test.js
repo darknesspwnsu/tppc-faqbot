@@ -4,6 +4,11 @@ vi.mock("../../shared/metrics.js", () => ({
   metrics: { increment: vi.fn(), incrementExternalFetch: vi.fn(), incrementSchedulerRun: vi.fn() },
 }));
 
+// Route the imported delay through the fake clock installed by each retry test.
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value)),
+}));
+
 import { RpgClient, __testables } from "../../rpg/rpg_client.js";
 
 const { parseCookiePair, getSetCookiesFromResponse } = __testables;
@@ -280,6 +285,75 @@ describe("shared TPPC session recovery", () => {
     vi.advanceTimersByTime(11 * 60_000);
     expect(await client.fetchPage("/speed_tower.php")).toBe("Speed Tower");
     expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "GET", "GET"]);
+  });
+
+  function mockPageResponses(...responses) {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(login("current"));
+    for (const response of responses) fetch.mockResolvedValueOnce(response);
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it.each([502, 503, 504])("retries an opted-in Speed Tower GET once after HTTP %i using the original deadline", async status => {
+    const failed = new Response("Gateway error", { status });
+    const fetch = mockPageResponses(failed, new Response("Speed Tower"));
+    const client = new RpgClient(config);
+    const result = client.fetchPage("/speed_tower.php", { retryGatewayErrors: true });
+    const checkTiming = async () => {
+      await vi.advanceTimersByTimeAsync(249);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    };
+    await Promise.all([expect(result).resolves.toBe("Speed Tower"), checkTiming()]);
+    expect(failed.bodyUsed).toBe(true);
+    expect(fetch.mock.calls.map(([url, options]) => [new URL(url).pathname, options.method])).toEqual([
+      ["/login.php", "POST"], ["/speed_tower.php", "GET"], ["/speed_tower.php", "GET"],
+    ]);
+    expect(fetch.mock.calls[1][1].signal).toBeInstanceOf(AbortSignal);
+    expect(fetch.mock.calls[2][1].signal).toBe(fetch.mock.calls[1][1].signal);
+  });
+
+  it.each([
+    ["a default GET", 503, {}, undefined],
+    ["forbidden access", 403, {}, { retryGatewayErrors: true }],
+    ["a rate limit", 429, {}, { retryGatewayErrors: true }],
+    ["Retry-After", 503, { "Retry-After": "60" }, { retryGatewayErrors: true }],
+    ["a Cloudflare challenge", 503, { "cf-mitigated": "challenge" }, { retryGatewayErrors: true }],
+  ])("does not retry %s", async (_, status, headers, options) => {
+    const fetch = mockPageResponses(new Response(null, { status, headers }));
+    const client = new RpgClient(config);
+    const rejected = expect(client.fetchPage("/speed_tower.php", options)).rejects.toThrow(`HTTP ${status}`);
+    await Promise.all([rejected, vi.advanceTimersByTimeAsync(250)]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  function droppedBody() {
+    const res = makeRes();
+    res.text.mockRejectedValueOnce(new TypeError("terminated", { cause: { code: "UND_ERR_SOCKET" } }));
+    return res;
+  }
+
+  it("recovers a dropped Speed Tower response body without another login", async () => {
+    const fetch = mockPageResponses(droppedBody(), new Response("Speed Tower"));
+    const client = new RpgClient(config);
+    const result = client.fetchPage("/speed_tower.php", { retryGatewayErrors: true });
+    await Promise.all([expect(result).resolves.toBe("Speed Tower"), vi.advanceTimersByTimeAsync(250)]);
+    expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(["POST", "GET", "GET"]);
+    expect(fetch.mock.calls[2][1].signal).toBe(fetch.mock.calls[1][1].signal);
+  });
+
+  it.each([
+    ["two gateway errors", () => new Response(null, { status: 502 }), "HTTP 502"],
+    ["a gateway error followed by a dropped body", droppedBody, "terminated"],
+  ])("exhausts a single retry budget for %s", async (_, nextResponse, error) => {
+    const fetch = mockPageResponses(new Response(null, { status: 503 }), nextResponse());
+    const client = new RpgClient(config);
+    const result = client.fetchPage("/speed_tower.php", { retryGatewayErrors: true });
+    const rejected = expect(result).rejects.toThrow(error);
+    await Promise.all([rejected, vi.advanceTimersByTimeAsync(500)]);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry a dropped form submission or a rejected login", async () => {

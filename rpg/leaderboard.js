@@ -7,7 +7,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import { loadChallengeView, rememberStandings } from "./challenge_cache.js";
 import {
-  SPEED_PAGE, SAFARI_PAGE, ROULETTE_PAGE, getText, normalizeHtml, parseTrainerCell, eventTableRows,
+  SPEED_PAGE, SAFARI_PAGE, ROULETTE_PAGE, ChallengeTableError, getText, normalizeHtml, parseTrainerCell, eventTableRows,
   parseSpeedTower, parseSpeedHallOfFame, parseSafariZone, parseRoulette,
 } from "./challenge_pages.js";
 import { findPokedexEntry, parsePokemonQuery } from "./pokedex.js";
@@ -407,6 +407,13 @@ function numericValue(raw) {
 function formatMoves(raw) {
   const moves = numericValue(raw);
   return `${moves} move${moves === "1" ? "" : "s"}`;
+}
+
+function speedFailure(error) {
+  if (error instanceof ChallengeTableError) return "TPPC’s page didn’t contain readable daily standings.";
+  if (error?.name === "TimeoutError") return "The request to TPPC timed out.";
+  if (Number.isInteger(error?.status)) return `TPPC returned HTTP ${error.status}.`;
+  return "Please try again in a moment.";
 }
 
 function standingsRows(challengeKey, rows, limit = 5) {
@@ -1053,7 +1060,8 @@ export function registerLeaderboard(register) {
         res = await getCachedOrFetch(key, getClient());
       } catch (err) {
         logger.warn("leaderboard.fetch.failed", { challenge: key, error: logger.serializeError(err) });
-        await message.reply(`❌ Unable to load ${CHALLENGES[key].name} standings right now.`);
+        const reason = key === "speedtower" ? ` ${speedFailure(err)}` : "";
+        await message.reply(`❌ Unable to load ${CHALLENGES[key].name} standings right now.${reason}`);
         return;
       }
       if (!res) {
