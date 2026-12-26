@@ -161,6 +161,8 @@ describe("rpg leaderboard register", () => {
     expect(replyText(message)).toContain("!lb safari [daily|weekly]");
     expect(replyText(message)).toContain("!lb roulette [daily|weekly|monthly]");
     expect(replyText(message)).toContain("!lb speed hof");
+    expect(replyText(message)).toContain("swarm [1-10]");
+    expect(replyText(message)).not.toMatch(/swarm.*Saturdays only/i);
     expect(replyText(message)).toContain("!lb factionpoints [1-20]");
   });
 
@@ -1188,29 +1190,89 @@ describe("rpg leaderboard register", () => {
     vi.useRealTimers();
   });
 
-  it("blocks swarm outside Saturday", async () => {
-    delete process.env.RPG_USERNAME;
-    delete process.env.RPG_PASSWORD;
+  describe("v9 swarm standings", () => {
+    function swarmPage(rows, species = "Scatterbug") {
+      return `<section id="content" aria-label="Swarming ${species}">
+        <h1 class="stage-title">Swarming ${species}</h1>
+        <p class="event-center">You have already found <strong>0</strong> ${species}!</p>
+        <table class="content-table" aria-label="Top ${species} reporters">
+          <thead><tr><th>Rank</th><th>Trainer Name</th><th>${species} Spotted</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </section>`;
+    }
 
-    const register = makeRegister();
-    registerLeaderboard(register);
-    const handler = getHandler(register, "!leaderboard");
+    async function runSwarm(rest = "swarm") {
+      process.env.RPG_USERNAME = "user";
+      process.env.RPG_PASSWORD = "pass";
+      const register = makeRegister();
+      registerLeaderboard(register);
+      const message = { ...makeMessage(), author: { id: "123456789012345678" } };
+      await getHandler(register, "!leaderboard")({ message, rest });
+      expect(message.reply).toHaveBeenCalledOnce();
+      expect(rpgMocks.fetchPage).toHaveBeenCalledOnce();
+      expect(rpgMocks.fetchPage.mock.calls[0][0]).toBe("https://www.tppcrpg.net/swarms.php");
+      const [reply] = message.reply.mock.calls[0];
+      expect(reply.components ?? []).toHaveLength(0);
+      return { body: replyText(message), embed: reply.embeds?.[0] };
+    }
 
-    process.env.RPG_USERNAME = "user";
-    process.env.RPG_PASSWORD = "pass";
+    afterEach(() => vi.useRealTimers());
 
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2024-06-14T16:00:00Z"));
+    it.each([
+      ["Saturday", "2026-12-26T05:45:00Z"],
+      ["Friday", "2026-12-25T16:00:00Z"],
+    ])("uses live public reports on %s and ignores the signed-in trainer's count", async (_, timestamp) => {
+      vi.useFakeTimers().setSystemTime(new Date(timestamp));
+      rpgMocks.fetchPage.mockResolvedValueOnce(swarmPage(
+        '<tr><td>1</td><td><a href="/profile.php?id=1">notdemonboi</a></td><td>1</td></tr>'
+      ));
+      const { body, embed } = await runSwarm();
+      expect(embed.title).toContain("Scatterbug");
+      expect(embed.description).toMatch(/🥇.*notdemonboi.*1 spotted/i);
+      expect(body).not.toMatch(/0 spotted|already found|no active swarm/i);
+    });
 
-    const message = makeMessage();
-    await handler({ message, rest: "swarm" });
+    it("uses the current species and honors the requested count with grouped scores", async () => {
+      rpgMocks.fetchPage.mockResolvedValueOnce(swarmPage(
+        '<tr><td>1</td><td><a href="/profile.php?id=1">Ace</a></td><td>1,234</td></tr>' +
+        '<tr><td>2</td><td><a href="/profile.php?id=2">Blue</a></td><td>99</td></tr>', "Combee"
+      ));
+      const { body, embed } = await runSwarm("swarm 1");
+      expect(embed.title).toContain("Combee");
+      expect(body).toMatch(/Ace.*1,234 spotted/i);
+      expect(body).not.toMatch(/Blue|Scatterbug/);
+    });
 
-    expect(message.reply).toHaveBeenCalledWith(
-      "❌ Swarm leaderboard is only available on Saturdays."
-    );
-    expect(rpgMocks.fetchPage).not.toHaveBeenCalled();
+    it.each(["", '<tr><td colspan="3">No sightings yet.</td></tr>'])("recognizes a live swarm with no reports (%s)", async rows => {
+      rpgMocks.fetchPage.mockResolvedValueOnce(swarmPage(rows));
+      const { body, embed } = await runSwarm();
+      expect(embed.title).toContain("Scatterbug");
+      expect(body).toMatch(/no .*?(report|sighting|spott|yet)/i);
+      expect(body).not.toMatch(/no active swarm/i);
+    });
 
-    vi.useRealTimers();
+    it.each([
+      "There is currently no active swarm.",
+      "No Pokémon are currently swarming.",
+      "There isn't currently a swarm.",
+    ])("shows inactivity when TPPC says %s", async notice => {
+      rpgMocks.fetchPage.mockResolvedValueOnce(`<section id="content"><p>${notice}</p></section>`);
+      expect((await runSwarm()).body).toMatch(/no active swarm/i);
+    });
+
+    it.each([
+      ["a login page", '<form action="/login.php">Login</form>'],
+      ["an unrelated ranking", swarmPage("").replace("Scatterbug Spotted", "Total Wins")],
+      ["an invalid report", swarmPage("<tr><td>1</td><td>Ace</td><td>1,2</td></tr>")],
+      ["a failed request", null],
+    ])("reports %s as unavailable instead of claiming the swarm has ended", async (_, html) => {
+      if (html === null) rpgMocks.fetchPage.mockRejectedValueOnce(new Error("Offline"));
+      else rpgMocks.fetchPage.mockResolvedValueOnce(html);
+      const { body } = await runSwarm();
+      expect(body).toMatch(/unable|unavailable|couldn.t|failed/i);
+      expect(body).not.toMatch(/no active swarm|Offline/i);
+    });
   });
 });
 

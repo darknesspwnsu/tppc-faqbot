@@ -194,23 +194,6 @@ function isHeaderRow(row) {
   return false;
 }
 
-function parseRanksTable(html, { minCells, parseRow }) {
-  const root = parse(normalizeHtml(html));
-  const table = root.querySelector("table.ranks");
-  if (!table) return [];
-  const rows = table.querySelectorAll("tr");
-  const out = [];
-  for (const row of rows) {
-    const cells = row.querySelectorAll("td");
-    if (cells.length < minCells) continue;
-    const rank = getText(cells[0]);
-    if (isHeaderRank(rank)) continue;
-    const parsed = parseRow(cells);
-    if (parsed) out.push(parsed);
-  }
-  return out;
-}
-
 function parseGauntlet(html) {
   const root = parse(normalizeHtml(html));
   const table = root.querySelectorAll("table.content-table").find((candidate) => {
@@ -279,19 +262,40 @@ function parseFactionPoints(html) {
   return parseRankings(html, "faction", "points");
 }
 
-function parseSwarm(html) {
-  return parseRanksTable(html, {
-    minCells: 3,
-    parseRow(cells) {
-      const { trainerId, name } = parseTrainerCell(cells[1]);
-      return {
-        rank: getText(cells[0]),
-        trainer: name,
-        trainerId,
-        spotted: getText(cells[2]),
-      };
-    },
-  });
+function parseSwarmPage(html) {
+  const root = parse(normalizeHtml(html));
+  const content = root.querySelector("#content") || root;
+  // The signed-in trainer's count is separate from the public reporters table.
+  const table = content.querySelectorAll("table.content-table, table[aria-label]").find(candidate => {
+    const headers = candidate.querySelectorAll("th").map(getText);
+    return headers.length === 3 && /^rank$/i.test(headers[0]) &&
+      /^trainer name$/i.test(headers[1]) && /^.+ spotted$/i.test(headers[2]);
+  }) || content.querySelector("table.ranks");
+  if (!table) {
+    const notice = getText(content);
+    if (/\bno (?:active |current |ongoing )?swarms?\b/i.test(notice) ||
+        /\bno pok[eé]mon (?:are |is )?(?:currently )?swarming\b/i.test(notice) ||
+        /\b(?:swarm has ended|(?:is not|isn['’]t) (?:currently )?a swarm)\b/i.test(notice)) {
+      return null;
+    }
+    throw new ChallengeTableError("Missing swarm standings table.");
+  }
+
+  const species = /^(.+) spotted$/i.exec(getText(table.querySelectorAll("th")[2]))?.[1];
+  const rows = [];
+  for (const row of table.querySelectorAll("tr")) {
+    const cells = row.querySelectorAll("td");
+    const rank = getText(cells[0]);
+    if (!cells.length || isHeaderRank(rank)) continue;
+    if (cells.length === 1 && /^(?:no (?:one|reports?|sightings?|trainers?)\b|nobody\b)/i.test(rank)) continue;
+    const { trainerId, name } = parseTrainerCell(cells[1]);
+    const spotted = getText(cells[2]);
+    if (cells.length !== 3 || !/^#?\d+$/.test(rank) || !name || !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(spotted)) {
+      throw new ChallengeTableError("Invalid swarm standings row.");
+    }
+    rows.push({ rank, trainer: name, trainerId, spotted });
+  }
+  return { species, rows };
 }
 
 function parsePokemonPager(html) {
@@ -567,15 +571,6 @@ function firstPlaceTrainers(rows) {
     .map(row => ({ trainerId: row.trainerId, trainerName: row.trainer }));
 }
 
-function getEtDayOfWeek() {
-  const short = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    weekday: "short",
-  }).format(new Date());
-  const map = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-  return map[short] ?? null;
-}
-
 function scheduleHistoryCapture(client) {
   const schedules = [
     { key: "gauntlet", hour: 23, minute: 58 },
@@ -796,7 +791,7 @@ export function registerLeaderboard(register) {
             "• `!lb speed` or `!lb speedtower` — today’s Speed Tower standings with moves and time",
             "• `!lb speed hof` — all-time, this month and yesterday’s Speed Tower records",
             "• `!info speed tiers` — this month’s Speed Tower move limits",
-            `• \`${primaryCmd} swarm [1-10]\` — Swarm standings (Saturdays only)`,
+            "• `!lb swarm [1-10]` — live swarm standings by Pokémon spotted",
             "• `!lb trainers [1-20]` — trainers by combined team level",
             "• `!lb faction [1-5]` — top trainer in each faction by level",
             "• `!lb factionpoints [1-20]` — trainers by faction points",
@@ -1013,12 +1008,6 @@ export function registerLeaderboard(register) {
       }
 
       if (sub === "swarm") {
-        const day = getEtDayOfWeek();
-        if (day !== 6) {
-          await message.reply("❌ Swarm leaderboard is only available on Saturdays.");
-          return;
-        }
-
         const countRaw = parts[1] || "";
         const hasCount = countRaw !== "";
         if (parts.length > 2) {
@@ -1035,9 +1024,19 @@ export function registerLeaderboard(register) {
           return;
         }
 
-        const html = await getClient().fetchPage("https://www.tppcrpg.net/swarms.php");
-        const rows = parseSwarm(html);
-        await replyStandings(message, { title: "Swarm", key: "swarm", rows, count, emptyText: "There is currently no active swarm." });
+        let swarm;
+        try {
+          swarm = parseSwarmPage(await getClient().fetchPage("https://www.tppcrpg.net/swarms.php"));
+        } catch (err) {
+          logger.warn("leaderboard.fetch.failed", { challenge: "swarm", error: logger.serializeError(err) });
+          await message.reply("❌ Unable to load Swarm standings right now.");
+          return;
+        }
+        await replyStandings(message, {
+          title: swarm?.species ? `${swarm.species} Swarm` : "Swarm",
+          key: "swarm", rows: swarm?.rows, count,
+          emptyText: swarm ? "No sightings have been reported yet." : "There is currently no active swarm.",
+        });
         return;
       }
 
@@ -1121,7 +1120,7 @@ export const __testables = {
   parseTrainingChallenge: parsePokemonRanks,
   parseTrainerRanks,
   parseFactionPoints,
-  parseSwarm,
+  parseSwarm: html => parseSwarmPage(html)?.rows ?? [],
   parsePokemonRanks,
   parsePokemonPageCount,
   standingsRows,

@@ -230,6 +230,7 @@ results split into numbered pages without dropping participants.
   - `!lb radio lastweek` — last week’s raffle winner, winning team and antenna result. Unannounced results show as pending.
   - `!lb speed` or `!lb speedtower` — today’s Speed Tower standings with moves and time
   - `!lb speed hof` — public Speed Tower records for all time, this month and yesterday
+  - `!lb swarm [1-10]` — the top reporters in the [current swarm](https://www.tppcrpg.net/swarms.php), ranked by Pokémon spotted. Defaults to five trainers. Use `!lb swarm 10` for the full top ten.
   - `!lb trainers [1-20]` — [trainers by team level](https://www.tppcrpg.net/ranks_team.php), calculated from the combined experience of each trainer’s starting six
   - `!lb faction [1-5]` — [the highest-level trainer in each faction](https://www.tppcrpg.net/top_trainers.php)
   - `!lb factionpoints [1-20]` — [individual trainers by faction points](https://www.tppcrpg.net/ranks_faction.php), with their faction and title
